@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-06T01:20:00.000Z",
+  "title": "Design System: Dindin",
+  "extensions": {
+    "colorMeta": {
+      "accent-limao": {
+        "role": "primary",
+        "displayName": "Limão Sobra (Claro)",
+        "canonical": "#1FB874",
+        "tonalRamp": ["#062B1A", "#09482C", "#0D7044", "#15955C", "#1FB874", "#55CE96", "#A4E6C6", "#E4F6EC"]
+      },
+      "accent-limao-text": {
+        "role": "primary",
+        "displayName": "Limão Profundo (Claro)",
+        "canonical": "#0D7044",
+        "tonalRamp": ["#052617", "#084027", "#0D7044", "#168F59", "#2FB377", "#6AD1A1", "#B1E8CE", "#E8F7F0"]
+      },
+      "accent-limao-soft": {
+        "role": "primary",
+        "displayName": "Névoa Limão (Claro)",
+        "canonical": "#E4F6EC",
+        "tonalRamp": ["#0C301F", "#165236", "#237850", "#389E6E", "#65BF94", "#9FDAC0", "#C8ECD9", "#E4F6EC"]
+      },
+      "dark-accent-limao": {
+        "role": "primary",
+        "displayName": "Limão Sobra (Escuro)",
+        "canonical": "#2CE08B",
+        "tonalRamp": ["#062415", "#0B3F26", "#12643D", "#198C56", "#22B570", "#2CE08B", "#7BEBB4", "#D5F7E6"]
+      },
+      "dark-accent-limao-soft": {
+        "role": "primary",
+        "displayName": "Névoa Limão (Escuro)",
+        "canonical": "#132B22",
+        "tonalRamp": ["#0A1712", "#132B22", "#1D4435", "#29614C", "#398266", "#5DA689", "#94C9B4", "#D3ECE2"]
+      },
+      "flavor-goiaba": {
+        "role": "secondary",
+        "displayName": "Goiaba · Moradia (Claro)",
+        "canonical": "#E85D75",
+        "tonalRamp": ["#3B0E17", "#6B1929", "#A1283F", "#C93A54", "#E85D75", "#F0899B", "#F7BEC8", "#FCECEF"]
+      },
+      "flavor-maracuja": {
+        "role": "secondary",
+        "displayName": "Maracujá · Mercado (Claro)",
+        "canonical": "#E69F00",
+        "tonalRamp": ["#3B2600", "#694500", "#966300", "#B47800", "#E69F00", "#F0BA42", "#F7D992", "#FDF4DF"]
+      },
+      "flavor-ceu": {
+        "role": "secondary",
+        "displayName": "Céu · Transporte (Claro)",
+        "canonical": "#2E86DE",
+        "tonalRamp": ["#0A223B", "#123D6B", "#1B599C", "#1E6BB8", "#2E86DE", "#66A6E8", "#A9CDF3", "#E8F2FC"]
+      },
+      "flavor-acai": {
+        "role": "secondary",
+        "displayName": "Açaí · Lazer (Claro)",
+        "canonical": "#7A3EB1",
+        "tonalRamp": ["#200E33", "#3B1B5C", "#542682", "#672F9B", "#7A3EB1", "#9D6DC9", "#C8ACE2", "#F2EBF9"]
+      },
+      "flavor-cupuacu": {
+        "role": "secondary",
+        "displayName": "Cupuaçu · Assinaturas (Claro)",
+        "canonical": "#5E7187",
+        "tonalRamp": ["#161C24", "#27323F", "#394859", "#4A5B6F", "#5E7187", "#8394A7", "#B6C2CF", "#EDF1F5"]
+      },
+      "dark-flavor-goiaba": {
+        "role": "secondary",
+        "displayName": "Goiaba · Moradia (Escuro)",
+        "canonical": "#FF6B84",
+        "tonalRamp": ["#2B1820", "#591A2A", "#8F253D", "#C43958", "#FF6B84", "#FF93A5", "#FFC2CC", "#FFE8EC"]
+      },
+      "dark-flavor-maracuja": {
+        "role": "secondary",
+        "displayName": "Maracujá · Mercado (Escuro)",
+        "canonical": "#FFB020",
+        "tonalRamp": ["#2B2214", "#543B0B", "#855A08", "#BA7E0A", "#FFB020", "#FFC65C", "#FFDF9E", "#FFF3D9"]
+      },
+      "dark-flavor-ceu": {
+        "role": "secondary",
+        "displayName": "Céu · Transporte (Escuro)",
+        "canonical": "#4DA3FF",
+        "tonalRamp": ["#152336", "#153863", "#1A5296", "#2B75CC", "#4DA3FF", "#7DBDFF", "#B5D9FF", "#E5F2FF"]
+      },
+      "dark-flavor-acai": {
+        "role": "secondary",
+        "displayName": "Açaí · Lazer (Escuro)",
+        "canonical": "#A26BFF",
+        "tonalRamp": ["#231A34", "#3B2266", "#58309C", "#7B45D1", "#A26BFF", "#BC94FF", "#DAC4FF", "#F2EBFF"]
+      },
+      "dark-flavor-cupuacu": {
+        "role": "secondary",
+        "displayName": "Cupuaçu · Assinaturas (Escuro)",
+        "canonical": "#7E94AE",
+        "tonalRamp": ["#1C232E", "#2B3646", "#3E4E63", "#5A6E85", "#7E94AE", "#9EB2C9", "#C5D2E0", "#EBF0F5"]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Gelo Alabastro",
+        "canonical": "#F6F8FA",
+        "tonalRamp": ["#1A2028", "#313B47", "#4D5A6B", "#6F7E91", "#9AA7B8", "#C4CEDB", "#E2E9F0", "#F6F8FA"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Branco Puro",
+        "canonical": "#FFFFFF",
+        "tonalRamp": ["#1C1F24", "#363B42", "#555C66", "#78808C", "#9FA7B2", "#C7CDD6", "#E6EAEF", "#FFFFFF"]
+      },
+      "surface-frost": {
+        "role": "neutral",
+        "displayName": "Fosco Frio",
+        "canonical": "#EDF2F6",
+        "tonalRamp": ["#171E26", "#2B3642", "#455466", "#64768A", "#8CA0B5", "#B5C4D4", "#D6E0EA", "#EDF2F6"]
+      },
+      "tube-track": {
+        "role": "neutral",
+        "displayName": "Trilha Gelo",
+        "canonical": "#E5EDF3",
+        "tonalRamp": ["#141D24", "#253440", "#3D5163", "#5A7287", "#8199AE", "#A9BDD0", "#CBD8E4", "#E5EDF3"]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Linha Gelo",
+        "canonical": "#E2E9F0",
+        "tonalRamp": ["#161D24", "#2A3642", "#435363", "#607387", "#8799AC", "#B1BFCB", "#D0DAE4", "#E2E9F0"]
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Linha Gelo Forte",
+        "canonical": "#CFD9E4",
+        "tonalRamp": ["#151D26", "#273545", "#3E5166", "#596F87", "#7D93AB", "#A2B4C7", "#BCC9D8", "#CFD9E4"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Grafite Profundo",
+        "canonical": "#11151C",
+        "tonalRamp": ["#0A0D12", "#11151C", "#1F2633", "#343E50", "#525F75", "#7B889E", "#B2BCCB", "#E6EAF0"]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Ardósia Neutra",
+        "canonical": "#58667A",
+        "tonalRamp": ["#171C24", "#28303D", "#3F4B5E", "#58667A", "#77869C", "#9CA8BA", "#C7D0DC", "#EBEEF3"]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Névoa de Centavos",
+        "canonical": "#7C8A9D",
+        "tonalRamp": ["#1B2028", "#303845", "#4A5566", "#647285", "#7C8A9D", "#9DA9B8", "#C8D0DA", "#EDF0F4"]
+      },
+      "dark-ground": {
+        "role": "neutral",
+        "displayName": "Obsidiana Aveludada",
+        "canonical": "#0D1015",
+        "tonalRamp": ["#07090C", "#0D1015", "#171C26", "#262E3D", "#3F4B61", "#64738C", "#9CA8BD", "#DCE2EB"]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Ardósia Ancorada",
+        "canonical": "#151A22",
+        "tonalRamp": ["#0B0E13", "#151A22", "#222A37", "#343F52", "#4F5D75", "#74839C", "#A8B4C7", "#DFE5EE"]
+      },
+      "dark-surface-frost": {
+        "role": "neutral",
+        "displayName": "Fosco Noturno",
+        "canonical": "#1C2330",
+        "tonalRamp": ["#0E1219", "#1C2330", "#2A3548", "#3C4B66", "#586B8C", "#7E91B0", "#B1BFD4", "#E2E8F0"]
+      },
+      "dark-surface-deep": {
+        "role": "neutral",
+        "displayName": "Poço Profundo",
+        "canonical": "#0E131B",
+        "tonalRamp": ["#07090E", "#0E131B", "#18212F", "#28354A", "#40526E", "#657999", "#9CAEC7", "#DCE3EE"]
+      },
+      "dark-tube-track": {
+        "role": "neutral",
+        "displayName": "Trilha Noturna",
+        "canonical": "#18202B",
+        "tonalRamp": ["#0C1016", "#18202B", "#263344", "#394B63", "#546B87", "#7B92AD", "#AEC0D4", "#E2EAF2"]
+      },
+      "dark-border": {
+        "role": "neutral",
+        "displayName": "Linha Ardósia",
+        "canonical": "#242C3A",
+        "tonalRamp": ["#11151C", "#242C3A", "#354155", "#4A5973", "#677996", "#8B9CB8", "#B9C5D9", "#E5EAF2"]
+      },
+      "dark-border-strong": {
+        "role": "neutral",
+        "displayName": "Linha Ardósia Forte",
+        "canonical": "#2E394C",
+        "tonalRamp": ["#141A24", "#2E394C", "#41516B", "#586C8C", "#768CAE", "#99ADC9", "#C2D0E3", "#E8EEF5"]
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Pérola Clara",
+        "canonical": "#F4F6F9",
+        "tonalRamp": ["#191D24", "#303744", "#4E586B", "#717E94", "#98A4B8", "#C1CAD8", "#E0E6EE", "#F4F6F9"]
+      },
+      "dark-ink-muted": {
+        "role": "neutral",
+        "displayName": "Ardósia Clara",
+        "canonical": "#94A0B3",
+        "tonalRamp": ["#1A1F28", "#2F3746", "#4A5569", "#6B7890", "#94A0B3", "#B4BECA", "#D4DBE3", "#EFF2F6"]
+      },
+      "dark-ink-soft": {
+        "role": "neutral",
+        "displayName": "Névoa Noturna",
+        "canonical": "#7D8BA0",
+        "tonalRamp": ["#171C24", "#2C3544", "#455166", "#617087", "#7D8BA0", "#9FAABC", "#C6CEDB", "#EBEEF3"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Numérico", "purpose": "Sobra mensal principal no Painel do Mês." },
+      "display-input": { "displayName": "Display Lançamento", "purpose": "Valor digitado em tempo real na tela Lançar Gasto." },
+      "headline": { "displayName": "Título Hero", "purpose": "Chamada da Página Inicial, cabeçalhos de Login/Cadastro e renda mensal." },
+      "title": { "displayName": "Título & Métricas", "purpose": "Wordmark dindin, cabeçalhos de tela, valores em poços e teclado." },
+      "body": { "displayName": "Corpo", "purpose": "Subtítulos, descrições de apoio e textos corridos." },
+      "body-semibold": { "displayName": "Corpo Semibold", "purpose": "Nomes de categorias, lançamentos recentes e botões principais." },
+      "label": { "displayName": "Rótulos & Badges", "purpose": "Rótulos de campos, badges de sobra, links e abas do dock." },
+      "caption": { "displayName": "Legenda & Percentual", "purpose": "Percentuais de gasto, contadores e datas secundárias." }
+    },
+    "shadows": [
+      { "name": "device-frame-light", "value": "0 24px 60px rgba(17, 21, 28, 0.10)", "purpose": "Elevação exclusiva da moldura externa do celular no canvas claro; nunca usada em cartões internos." },
+      { "name": "device-frame-dark", "value": "0 24px 60px rgba(0, 0, 0, 0.28)", "purpose": "Elevação exclusiva da moldura externa do celular no canvas escuro; nunca usada em cartões internos." }
+    ],
+    "motion": [
+      { "name": "ease-tactile", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "Transições curtas de seleção de chip, troca de aba no dock, subida do bottom sheet e atualização dos segmentos do Tubo de Sobra." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "390px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Pill (Claro)",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "CTA principal em modo claro com selo Limão à direita para iniciar o mês, entrar ou confirmar um lançamento.",
+      "html": "<button class=\"ds-btn-primary\"><span>Começar meu mês</span><span class=\"ds-btn-primary-badge\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span></button>",
+      "css": ".ds-btn-primary { width: 100%; height: 54px; border-radius: 999px; background: #11151C; color: #FFFFFF; border: none; padding: 0 12px 0 22px; font-family: 'Onest', sans-serif; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; justify-content: space-between; cursor: pointer; transition: background 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: #1B222E; transform: translateY(-1px); } .ds-btn-primary:focus-visible { outline: 2px solid #1FB874; outline-offset: 3px; } .ds-btn-primary-badge { width: 32px; height: 32px; border-radius: 999px; background: #1FB874; color: #11151C; display: inline-flex; align-items: center; justify-content: center; }"
+    },
+    {
+      "name": "Primary Action Pill (Escuro)",
+      "kind": "button",
+      "refersTo": "button-primary-dark",
+      "description": "CTA principal invertido em Pérola Clara no Companion Noturno com selo Obsidiana e seta em Limão Escuro.",
+      "html": "<div class=\"ds-dark-stage\"><button class=\"ds-btn-primary-dark\"><span>Entrar no dindin</span><span class=\"ds-btn-primary-dark-badge\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></span></button></div>",
+      "css": ".ds-dark-stage { background: #151A22; padding: 14px; border-radius: 18px; } .ds-btn-primary-dark { width: 100%; height: 54px; border-radius: 999px; background: #F4F6F9; color: #0D1015; border: none; padding: 0 12px 0 22px; font-family: 'Onest', sans-serif; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; justify-content: space-between; cursor: pointer; transition: background 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.18s cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary-dark:hover { background: #FFFFFF; transform: translateY(-1px); } .ds-btn-primary-dark:focus-visible { outline: 2px solid #2CE08B; outline-offset: 3px; } .ds-btn-primary-dark-badge { width: 32px; height: 32px; border-radius: 999px; background: #0D1015; color: #2CE08B; display: inline-flex; align-items: center; justify-content: center; }"
+    },
+    {
+      "name": "Auth Input (Claro & Escuro)",
+      "kind": "input",
+      "refersTo": "auth-input",
+      "description": "Campo de formulário de 48px para Login e Cadastro com borda hairline em repouso e destaque Limão no estado ativo.",
+      "html": "<div class=\"ds-auth-stack\"><div class=\"ds-auth-field ds-auth-field-light\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#0D7044\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"/><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\"/></svg><input type=\"email\" value=\"voce@exemplo.com\" aria-label=\"E-mail modo claro\" /></div><div class=\"ds-dark-stage\"><div class=\"ds-auth-field ds-auth-field-dark\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#2CE08B\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"/><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\"/></svg><input type=\"email\" value=\"voce@exemplo.com\" aria-label=\"E-mail modo escuro\" /></div></div></div>",
+      "css": ".ds-auth-stack { display: flex; flex-direction: column; gap: 10px; font-family: 'Onest', sans-serif; } .ds-auth-field { height: 48px; border-radius: 14px; padding: 0 14px; display: flex; align-items: center; gap: 10px; transition: border-color 0.15s ease; } .ds-auth-field input { border: none; background: transparent; outline: none; font-family: inherit; font-size: 14px; font-weight: 500; width: 100%; } .ds-auth-field-light { background: #FFFFFF; border: 1.5px solid #1FB874; } .ds-auth-field-light input { color: #11151C; } .ds-auth-field-dark { background: #0E131B; border: 1.5px solid #2CE08B; } .ds-auth-field-dark input { color: #F4F6F9; }"
+    },
+    {
+      "name": "Tubo de Sobra (Claro & Escuro)",
+      "kind": "custom",
+      "refersTo": "stat-well",
+      "description": "Barra segmentada assinatura do Dindin exibindo as 5 categorias de gasto em sabores naturais e a sobra livre em Limão.",
+      "html": "<div class=\"ds-tube-pair\"><div class=\"ds-tube ds-tube-light\"><span class=\"ds-tube-seg\" style=\"width:30%;background:#E85D75\"></span><span class=\"ds-tube-seg\" style=\"width:15%;background:#E69F00\"></span><span class=\"ds-tube-seg\" style=\"width:8%;background:#2E86DE\"></span><span class=\"ds-tube-seg\" style=\"width:7%;background:#7A3EB1\"></span><span class=\"ds-tube-seg\" style=\"width:5%;background:#5E7187\"></span><span class=\"ds-tube-seg\" style=\"width:35%;background:#1FB874\"></span></div><div class=\"ds-dark-stage\"><div class=\"ds-tube ds-tube-dark\"><span class=\"ds-tube-seg\" style=\"width:30%;background:#FF6B84\"></span><span class=\"ds-tube-seg\" style=\"width:15%;background:#FFB020\"></span><span class=\"ds-tube-seg\" style=\"width:8%;background:#4DA3FF\"></span><span class=\"ds-tube-seg\" style=\"width:7%;background:#A26BFF\"></span><span class=\"ds-tube-seg\" style=\"width:5%;background:#7E94AE\"></span><span class=\"ds-tube-seg\" style=\"width:35%;background:#2CE08B\"></span></div></div></div>",
+      "css": ".ds-tube-pair { display: flex; flex-direction: column; gap: 10px; } .ds-tube { width: 100%; height: 24px; border-radius: 999px; padding: 4px; display: flex; gap: 3px; align-items: center; } .ds-tube-light { background: #E5EDF3; } .ds-tube-dark { background: #18202B; } .ds-tube-seg { height: 100%; border-radius: 999px; transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1); }"
+    },
+    {
+      "name": "Category Row (Claro & Escuro)",
+      "kind": "card",
+      "refersTo": "category-row",
+      "description": "Linha de categoria com cápsula vertical de sabor, caixa suave de ícone Lucide, total gasto e participação percentual.",
+      "html": "<div class=\"ds-cat-pair\"><div class=\"ds-cat-row\" tabindex=\"0\"><div class=\"ds-cat-left\"><span class=\"ds-cat-bar\" style=\"background:#E85D75\"></span><span class=\"ds-cat-icon\" style=\"background:#FCECEF;color:#C93A54\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg></span><div><div class=\"ds-cat-name\">Moradia</div><div class=\"ds-cat-sub\">Aluguel, luz e internet</div></div></div><div class=\"ds-cat-right\"><div class=\"ds-cat-amt\">R$ 1.550</div><div class=\"ds-cat-pct\">46%</div></div></div><div class=\"ds-cat-row ds-cat-row-dark\" tabindex=\"0\"><div class=\"ds-cat-left\"><span class=\"ds-cat-bar\" style=\"background:#FF6B84\"></span><span class=\"ds-cat-icon\" style=\"background:#2B1820;color:#FF7D93\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg></span><div><div class=\"ds-cat-name\">Moradia</div><div class=\"ds-cat-sub\">Aluguel, luz e internet</div></div></div><div class=\"ds-cat-right\"><div class=\"ds-cat-amt\">R$ 1.550</div><div class=\"ds-cat-pct\">46%</div></div></div></div>",
+      "css": ".ds-cat-pair { display: flex; flex-direction: column; gap: 10px; font-family: 'Onest', sans-serif; } .ds-cat-row { background: #FFFFFF; border: 1px solid #E2E9F0; border-radius: 15px; padding: 11px 14px; display: flex; align-items: center; justify-content: space-between; color: #11151C; transition: border-color 0.16s ease; } .ds-cat-row:hover { border-color: #C7D4E0; } .ds-cat-row:focus-visible { outline: 2px solid #1FB874; outline-offset: 2px; } .ds-cat-row-dark { background: #151A22; border-color: #242C3A; color: #F4F6F9; } .ds-cat-row-dark:hover { border-color: #364359; } .ds-cat-row-dark:focus-visible { outline-color: #2CE08B; } .ds-cat-left { display: flex; align-items: center; gap: 10px; } .ds-cat-bar { width: 5px; height: 28px; border-radius: 999px; } .ds-cat-icon { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; } .ds-cat-name { font-size: 14px; font-weight: 600; } .ds-cat-sub { font-size: 12px; color: #58667A; } .ds-cat-row-dark .ds-cat-sub, .ds-cat-row-dark .ds-cat-pct { color: #94A0B3; } .ds-cat-right { text-align: right; } .ds-cat-amt { font-size: 14px; font-weight: 700; } .ds-cat-pct { font-size: 11px; color: #58667A; }"
+    },
+    {
+      "name": "Category Chip",
+      "kind": "chip",
+      "refersTo": "category-chip",
+      "description": "Chip compacto de seleção de categoria na tela de lançamento rápido, com estado selecionado tinturado no sabor.",
+      "html": "<div class=\"ds-chip-group\"><button class=\"ds-chip\"><span class=\"ds-chip-dot\" style=\"background:#E85D75\"></span>Moradia</button><button class=\"ds-chip ds-chip-active\"><span class=\"ds-chip-dot\" style=\"background:#E69F00\"></span>Mercado</button></div>",
+      "css": ".ds-chip-group { display: flex; gap: 8px; } .ds-chip { width: 110px; height: 42px; border-radius: 13px; background: #FFFFFF; border: 1px solid #E2E9F0; color: #11151C; font-family: 'Onest', sans-serif; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; transition: border-color 0.15s ease, background 0.15s ease; } .ds-chip:hover { border-color: #B8C7D6; } .ds-chip:focus-visible { outline: 2px solid #1FB874; outline-offset: 2px; } .ds-chip-active { background: #FDF4DF; border: 1.5px solid #E69F00; font-weight: 700; } .ds-chip-dot { width: 8px; height: 8px; border-radius: 999px; }"
+    },
+    {
+      "name": "Floating Dock & FAB",
+      "kind": "nav",
+      "refersTo": "floating-dock",
+      "description": "Barra inferior em pílula com 3 abas acompanhada pelo botão circular + destacado à direita.",
+      "html": "<div class=\"ds-dock\"><nav class=\"ds-nav-pill\"><button class=\"ds-nav-item\">Início</button><button class=\"ds-nav-item ds-nav-active\">Painel</button><button class=\"ds-nav-item\">Renda</button></nav><button class=\"ds-fab\" aria-label=\"Lançar gasto\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\"><path d=\"M12 5v14\"/><path d=\"M5 12h14\"/></svg></button></div>",
+      "css": ".ds-dock { display: flex; align-items: center; gap: 10px; font-family: 'Onest', sans-serif; } .ds-nav-pill { flex: 1; height: 54px; background: #FFFFFF; border: 1px solid #E2E9F0; border-radius: 999px; padding: 5px; display: flex; align-items: center; gap: 4px; } .ds-nav-item { flex: 1; height: 42px; border: none; border-radius: 999px; background: transparent; color: #58667A; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.16s ease, color 0.16s ease; } .ds-nav-item:hover { color: #11151C; } .ds-nav-active { background: #EDF2F6; color: #11151C; } .ds-fab { width: 54px; height: 54px; border-radius: 999px; border: none; background: #11151C; color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.16s ease, transform 0.16s ease; } .ds-fab:hover { background: #1B222E; transform: scale(1.03); } .ds-fab:focus-visible, .ds-nav-item:focus-visible { outline: 2px solid #1FB874; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Gelado Fosco & Companion Noturno",
+    "overview": "Dindin traduz o duplo sentido brasileiro da palavra — o doce gelado em saquinho e o apelido afetuoso para dinheiro — em uma interface minimalista, fria ao toque e imediata de ler no celular, tanto de dia (Gelado Fosco) quanto à noite (Companion Noturno). Em vez de empilhar cartões brilhantes de fintech ou gráficos de rosca decorativos, o sistema sustenta toda a experiência em superfícies foscas bem contrastadas, tipografia expressiva para valores em reais e acentos de cor inspirados em sabores naturais brasileiros.\n\nA identidade visual é conduzida pelo Dindin Bot, um mascote geométrico contemporâneo (na linhagem minimalista de Dot e Muse) cuja silhueta oficial combina corpo alongado de saquinho de dindin, boca franzida apertada em três dobras no topo com lacre Limão e base suavemente curvada entre duas pontinhas. O mascote atua estritamente como assinatura visual e companhia silenciosa — jamais como chatbot intrusivo — deixando o protagonismo funcional para o Tubo de Sobra, uma barra horizontal segmentada que revela em um segundo quanto cada categoria consumiu e quanto resta livre no fim do mês.",
+    "keyCharacteristics": [
+      "Sistema de tema duplo com paridade estrutural: Gelado Fosco no modo claro (#F6F8FA / #FFFFFF / #EDF2F6) e Companion Noturno no modo escuro (#0D1015 / #151A22 / #1C2330).",
+      "Números financeiros em destaque absoluto com Bricolage Grotesque e interface ultra-legível em Onest, sempre com contraste mínimo ≥4,5:1 em textos, rótulos, links e placeholders.",
+      "Categorias codificadas por 5 sabores naturais brasileiros (Goiaba, Maracujá, Céu, Açaí, Cupuaçu) e sobra livre reservada exclusivamente ao Limão.",
+      "Operação mobile-first pensada para o polegar: painel inferior ancorado nas telas de entrada e acesso, teclado numérico tátil, chips de categoria em grade 3×2 e dock flutuante com ação + destacada."
+    ],
+    "rules": [
+      {
+        "name": "The Flavor-Has-Meaning Rule",
+        "body": "Cores saturadas pertencem estritamente às 5 categorias de gasto (Goiaba, Maracujá, Céu, Açaí, Cupuaçu) e à sobra livre (Limão); nunca use Limão como cor de categoria padrão nem aplique cores de sabor em elementos neutros de navegação.",
+        "section": "colors"
+      },
+      {
+        "name": "The Accessible Mint Rule",
+        "body": "No modo claro, o verde-limão vivo (#1FB874) só carrega texto escuro (#11151C) ou elementos gráficos; qualquer texto positivo, link ou ícone ativo sobre superfícies claras usa obrigatoriamente Limão Profundo (#0D7044). No modo escuro, #2CE08B carrega texto positivo sobre superfícies escuras (#0D1015, #151A22, #132B22) e texto #0D1015 quando usado como selo sobre o CTA claro.",
+        "section": "colors"
+      },
+      {
+        "name": "The Centavos Recede Rule",
+        "body": "Em valores gigantes de saldo ou renda (R$ 1.840,00), a parte inteira lidera em peso 800 enquanto ,00 recua em escala (~63%) e tom (ink-soft no claro / dark-ink-soft no escuro), acelerando a leitura instantânea do montante.",
+        "section": "typography"
+      },
+      {
+        "name": "The Single-Elevation Rule",
+        "body": "Um container declara elevação de uma única forma: preenchimento tonal fosco sem borda (surface-frost / dark-surface-frost) OU superfície elevada com borda hairline de 1px (surface + 1px solid border). Nunca combine borda 1px com sombra difusa em linhas, cartões ou sheets internos.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do preservar a leitura imediata da sobra do mês usando o Tubo de Sobra segmentado pelos 5 sabores de categoria e encerrado em Limão (#1FB874 claro / #2CE08B escuro).",
+      "Do usar exclusivamente um mecanismo de elevação por superfície (poço fosco surface-frost sem borda OU superfície surface com borda hairline 1px border).",
+      "Do manter o Dindin Bot como assinatura visual silenciosa — limpo, geométrico e vetorial — sem balões de fala ou textos conversacionais.",
+      "Do manter o contraste do nó superior do Dindin Bot alto em ambos os temas (#36C783 / #085734 / #0D7044 no claro; #D5F7E6 / #2CE08B no escuro).",
+      "Do usar ícones vetoriais da biblioteca Lucide em traço uniforme (14–22px) acompanhados de caixas suaves tinturadas no sabor da categoria.",
+      "Do rotular valores demonstrativos com transparência (Prévia · Dezembro, Ver painel com exemplo) enquanto o app usar dados fictícios."
+    ],
+    "donts": [
+      "Don't usar Limão em pontos ou chips de categoria padrão (a 5ª categoria é Cupuaçu #5E7187 / #7E94AE; Limão pertence apenas à sobra livre e ao foco).",
+      "Don't substituir o Tubo de Sobra por gráficos de rosca/pizza genéricos nem empilhar vários cartões com brilho neon no modo escuro.",
+      "Don't colocar texto branco sobre Limão vivo (#1FB874), nem usar #1FB874 como cor de texto pequeno sobre fundo claro (use sempre #0D7044).",
+      "Don't adicionar eyebrows/kickers acima de títulos, numeração decorativa de seções, texto com gradiente ou emojis no lugar de ícones vetoriais.",
+      "Don't combinar borda 1px com sombra difusa em linhas de lista, inputs, sheets ou cards internos."
+    ]
+  }
+}
