@@ -6,6 +6,7 @@ import type {
   CategoryFlavorId,
   CategoryIconId,
   Competencia,
+  CreateCategoryInput,
   Entry,
   EntryKind,
   MascotFlavorId,
@@ -283,6 +284,38 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return (data ?? []).map(mapCategoryRow);
+  }
+
+  async createCategories(
+    userId: string,
+    inputs: readonly CreateCategoryInput[],
+  ): Promise<Category[]> {
+    if (inputs.length === 0) {
+      return [];
+    }
+
+    const rows = inputs.map((input) => ({
+      user_id: userId,
+      name: input.name.trim(),
+      icon: input.icon,
+      flavor: input.flavor,
+      is_default: input.isDefault,
+      sort_order: input.sortOrder,
+    }));
+
+    const { data, error } = await this.client
+      .from("categories")
+      .insert(rows)
+      .select("*")
+      .returns<CategoryRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao criar categorias: ${error.message}`);
+    }
+
+    return (data ?? [])
+      .map(mapCategoryRow)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
   }
 
   async listCards(userId: string): Promise<Card[]> {

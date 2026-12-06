@@ -2,6 +2,7 @@ import type {
   Card,
   Category,
   Competencia,
+  CreateCategoryInput,
   Entry,
   Profile,
   Recurrence,
@@ -22,6 +23,11 @@ export interface StorageAdapter {
   getProfile(userId: string): Promise<Profile | null>;
   upsertProfile(profile: Profile): Promise<Profile>;
   listCategories(userId: string): Promise<Category[]>;
+  createCategories(
+    userId: string,
+    categories: readonly CreateCategoryInput[],
+    now?: Date,
+  ): Promise<Category[]>;
   listCards(userId: string): Promise<Card[]>;
   listEntriesByCompetencia(
     userId: string,
