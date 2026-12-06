@@ -139,3 +139,23 @@ Lista simples das histórias de usuário previstas até o momento, agrupadas por
 **Critérios de aceitação:**
 - O usuário pode selecionar um sabor favorito entre as 10 variantes visuais criadas para o mascote.
 - A escolha atualiza o mascote exibido no app (e futuramente o ícone/avatar).
+
+---
+
+## 7. Lançamentos Fixos e Fatura do Cartão
+
+### HU-17 · Marcar entradas e gastos como fixos mensais
+**Eu como usuário**, quero marcar entradas (como meu salário) e gastos (como aluguel e assinaturas) como fixos, **para** que eles se repitam automaticamente todos os meses sem eu precisar redigitar.
+
+**Critérios de aceitação:**
+- Ao lançar um ganho ou gasto, existe a opção **Fixo (repete todo mês)**.
+- Ao abrir um novo mês, os itens fixos ativos aparecem automaticamente nos totais, categorias e no **Tubo de Sobra**.
+- Ao editar ou excluir um item fixo, posso escolher entre aplicar **"Só neste mês"** ou **"Deste mês em diante"**, sem alterar meses passados.
+
+### HU-18 · Destrinchar a fatura do cartão de crédito
+**Eu como usuário**, quero agrupar minhas assinaturas fixas (ex.: Netflix, Google AI Pro) e gastos do cartão dentro de uma **Fatura**, **para** visualizar o total da fatura e abrir o detalhe de tudo que está dentro dela sem somar valores duas vezes.
+
+**Critérios de aceitação:**
+- Posso cadastrar cartões (ex.: Nubank) e vincular lançamentos fixos ou avulsos a um cartão.
+- Na aba **Renda e mês**, vejo cada fatura com seu total calculado e posso expandi-la para consultar, adicionar, editar ou excluir os itens internos (destacando os fixos).
+- Cada item da fatura contabiliza normalmente em sua categoria no **Painel do Mês** e no **Tubo de Sobra**, sem dupla contagem.

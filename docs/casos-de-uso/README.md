@@ -16,3 +16,4 @@ Casos de uso da primeira versão do **dindin**, separados em arquivos individuai
 | **UC-08** | [Consultar fechamento e gerenciar lançamentos](./uc-08-consultar-fechamento-e-lancamentos.md) | `04 · Ganho & Fechamento` | HU-14 |
 | **UC-09** | [Alternar o mês visualizado](./uc-09-alternar-mes.md) | `02 · Painel do Mês` | HU-15 |
 | **UC-10** | [Personalizar tema e sabor do mascote](./uc-10-personalizar-tema-e-sabor.md) | Preferências / Tema | HU-04, HU-16 |
+| **UC-11** | [Gerenciar lançamentos fixos e destrinchar fatura do cartão](./uc-11-lancamentos-fixos-e-fatura-cartao.md) | `03 · Lançar Gasto` / `04 · Ganho & Fechamento` | HU-17, HU-18 |
