@@ -67,7 +67,7 @@
   --dindin-device-shadow: 0 24px 60px rgba(17, 21, 28, 0.1);
   --dindin-emerald-mist: radial-gradient(
     circle at 50% 30%,
-    rgba(31, 184, 116, 0.12) 0%,
+    rgba(31, 184, 116, 0.07) 0%,
     rgba(31, 184, 116, 0) 68%
   );
 }
@@ -102,7 +102,7 @@
   --dindin-device-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
   --dindin-emerald-mist: radial-gradient(
     circle at 50% 30%,
-    rgba(44, 224, 139, 0.12) 0%,
+    rgba(44, 224, 139, 0.14) 0%,
     rgba(44, 224, 139, 0) 68%
   );
 }
