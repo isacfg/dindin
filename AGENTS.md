@@ -5,7 +5,7 @@ Instruções permanentes para qualquer agente trabalhando no repositório do **d
 ## Sobre o projeto
 
 - **Produto:** aplicativo mobile-first (`390×844`) minimalista brasileiro de gestão financeira pessoal (ganho mensal, gastos por categoria e sobra no fim do mês via **Tubo de Sobra**, com o **Dindin Bot** atuando estritamente como identidade visual silenciosa).
-- **Stack definida:** React + Vite + Tailwind CSS (PWA mobile-first) + Capacitor (Google Play Store) + Supabase (Auth, Postgres com RLS, Edge Functions) + Mercado Pago (Web/PWA) + Google Play Billing (Android).
+- **Stack definida:** React + Vite + Tailwind CSS + TypeScript (PWA mobile-first) + Capacitor (Google Play Store) + API Hono em Cloudflare Workers (deploy unificado com Static Assets) + Supabase (Postgres com RLS e Auth) + Mercado Pago (Web/PWA) + Google Play Billing (Android). Ver [docs/arquitetura-e-stack.md](./docs/arquitetura-e-stack.md).
 
 ## Fluxo obrigatório de desenvolvimento
 
@@ -20,6 +20,7 @@ Sempre que uma tarefa envolver **desenvolvimento de código, correção de bug c
 ## Documentação de referência
 
 - [docs/flow-development.md](./docs/flow-development.md) — fluxo oficial de engenharia e mapa de skills.
+- [docs/arquitetura-e-stack.md](./docs/arquitetura-e-stack.md) — stack definida, arquitetura Cloudflare Workers + Hono + Supabase, deploy e testes.
 - [PRODUCT.md](./PRODUCT.md) — verdade de produto, público e princípios.
 - [DESIGN.md](./DESIGN.md) — sistema de design completo (Claro + Escuro, cores, tipografia, regras e componentes).
 - [docs/README.md](./docs/README.md) — índice de histórias de usuário, casos de uso (`docs/casos-de-uso/`) e planos/monetização (`docs/planos-e-monetizacao.md`).

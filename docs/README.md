@@ -7,6 +7,7 @@ Documentação simples de produto para guiar o início do desenvolvimento do **d
 - [Histórias de Usuário](./historias-de-usuario.md) — o que o usuário quer fazer no dia a dia e os critérios de aceitação.
 - [Casos de Uso](./casos-de-uso/README.md) — fluxos principais, alternativos e regras simples de cada ação do app, separados por arquivo.
 - [Planos e Monetização](./planos-e-monetizacao.md) — precificação no conceito "preço de um dindin", escada de planos (incluindo Open Finance) e viabilidade de infraestrutura em fases.
+- [Arquitetura e Stack](./arquitetura-e-stack.md) — React + Vite + Tailwind + Capacitor, API Hono em Cloudflare Workers (deploy único), Supabase, segurança e estratégia de testes.
 - [Flow Development](./flow-development.md) — fluxo oficial de engenharia com as skills do Matt Pocock (`/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/implement-spec`, `/tdd`, `/code-review`, `/pr`), Impeccable e Mercado Pago.
 
 ## Referências do projeto

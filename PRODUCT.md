@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Indefinida para implementação em código. O primeiro entregável confirmado é um protótipo visual navegável no Kite (via MCP do Kite, atualmente pausado aguardando reconexão).
+React + Vite + Tailwind CSS + TypeScript (PWA mobile-first) + Capacitor (Google Play Store) + API HTTP em Hono na Cloudflare Workers (deploy unificado com Workers Static Assets) + Supabase (Postgres com RLS e Auth) + Mercado Pago (Web/PWA) + Google Play Billing (Android). Ver detalhes em `docs/arquitetura-e-stack.md`.
 
 ## Users
 
@@ -16,39 +16,41 @@ Pessoas que querem controlar finanças pessoais de forma simples e ultra-rápida
 
 ## Product Purpose
 
-Ferramenta simples de gestão financeira pessoal onde o usuário informa quanto ganha no mês, lança e separa gastos por categorias, e acompanha o total gasto, a distribuição por categoria e quanto sobra no final do mês. A primeira etapa entrega um protótipo visual navegável (página inicial + aba/painel de visualização e preenchimento) com dados fictícios para validar o visual e a experiência antes da lógica.
+Ferramenta simples e acessível (*low-cost*, ancorada no conceito "pelo preço de um dindin por mês") de gestão financeira pessoal onde o usuário informa quanto ganha no mês, lança e separa gastos por categorias, e acompanha o total gasto, a distribuição por categoria e quanto sobra no final do mês.
 
 ## Positioning
 
-Combina registro financeiro pessoal ultra-rápido para celular com uma identidade brasileira leve e criativa baseada no duplo sentido de **dindin** (o doce gelado popular no Brasil e o apelido para dinheiro), acompanhada por um mascote estilo bot contemporâneo como assinatura visual.
+Combina registro financeiro pessoal ultra-rápido para celular com uma identidade brasileira leve e criativa baseada no duplo sentido de **dindin** (o doce gelado popular no Brasil e o apelido para dinheiro), acompanhada por um mascote estilo bot contemporâneo como assinatura visual silenciosa e pelo **Tubo de Sobra** como leitura imediata do mês.
 
 ## Operating Context
 
-Uso cotidiano mobile-first com lançamentos rápidos e conferência mensal do saldo. O protótipo inicial cobre duas superfícies:
-- Página inicial (apresentação do Dindin e entrada para o painel).
-- Aba principal de gestão (visualização de ganhos, gastos por categoria, totais, quanto sobra no mês e preenchimento de novos valores).
+Uso cotidiano mobile-first (`390×844`, modos claro e escuro) com lançamentos rápidos e conferência mensal do saldo. Superfícies principais:
+- Página inicial (`01 · Página Inicial` Claro/Escuro) — apresentação do Dindin, prévia do Tubo de Sobra e entrada para cadastro/login ou exploração com exemplo.
+- Acesso (`05 · Login` e `06 · Cadastro` Claro/Escuro) — E-mail + senha e acesso rápido com Google.
+- Painel do mês (`02 · Painel do Mês`) — sobra do mês, Tubo de Sobra segmentado, totais e ranking por categoria.
+- Lançamento rápido (`03 · Lançar Gasto`) — alternância Gasto/Ganho, teclado numérico tátil, prévia instantânea da sobra e grade 3×2 de categorias.
+- Renda e fechamento (`04 · Ganho & Fechamento`) — fontes de renda mensal, métricas de fechamento, últimos lançamentos e gestão de categorias.
 
 ## Capabilities and Constraints
 
-- Fluxos essenciais a representar: cadastro/login de usuário, informar ganho mensal, registrar gastos por categoria, visualizar totais (ganhos, gastos e saldo restante no mês) e consultar a divisão por categorias.
-- Escopo atual: protótipo visual navegável concluído no Kite com dados fictícios; documentação funcional em `docs/` já prevê cadastro e login de conta para a etapa de desenvolvimento.
-- Papel do mascote: bot contemporâneo (na linha cultural de mascotes-bot como Grok bots, Muse, Dot) atuando apenas como identidade visual, sem falas ou coaching conversacional.
-- Restrição de ferramenta: protótipo visual inicial solicitado no Kite via MCP do Kite (pausado aguardando reconexão do MCP).
-- Decisões em aberto: referência de estilização que o usuário mencionou (chegou vazia na primeira mensagem e deve ser enviada antes da direção visual) e stack de código para uma etapa posterior.
+- Fluxos essenciais do MVP: cadastro/login de usuário (`UC-01`), exploração com exemplo (`UC-02`), informar/editar ganho mensal e fontes (`UC-03`), lançar gasto e ganho rápido (`UC-04`, `UC-05`), visualizar painel e categorias (`UC-06`), gerenciar categorias (`UC-07`), consultar fechamento e lançamentos (`UC-08`), alternar meses (`UC-09`) e personalizar tema/sabor do mascote (`UC-10`).
+- Monetização planejada em escada (`docs/planos-e-monetizacao.md`): Degustação (grátis), Dindin Tradicional (R$ 3/mês na Play Store ou R$ 36/ano no Pix), Dindin Gourmet (R$ 9,90/mês) e Dindin Automático com Open Finance na Fase 2.
+- Papel do mascote (**Dindin Bot**): bot contemporâneo com silhueta alongada de saquinho de dindin, boca franzida apertada e base curvada (10 sabores oficiais), atuando estritamente como identidade visual silenciosa — sem falas ou coaching conversacional.
+- Design System consolidado em `DESIGN.md` (*Gelado Fosco* claro + *Companion Noturno* escuro) e protótipo visual no Kite (`https://kite.new/p/mk79zver9jvjxf3z`).
 
 ## Brand Commitments
 
-- Nome: **dindin**.
-- Conceito de marca: explorar de forma criativa o duplo sentido brasileiro de "dindin" (doce gelado + apelido para dinheiro).
-- Restrições visuais voluntariadas pelo usuário: abordagem minimalista, mascote estilo bot apenas como identidade visual, e uma referência de estilização adicional ainda pendente de envio pelo usuário.
+- Nome: **dindin** (sempre em minúsculo no wordmark).
+- Conceito de marca: explorar de forma criativa o duplo sentido brasileiro de "dindin" (doce gelado + apelido para dinheiro), inclusive na precificação acessível.
+- Restrições visuais confirmadas: abordagem minimalista, elevação única sem cartões fantasma, mascote estilo bot apenas como identidade visual silenciosa e sobra livre reservada exclusivamente ao verde Limão.
 
 ## Evidence on Hand
 
-Diretório inicial vazio (`/home/ryanpaulista/git/dindin`). Não há código, dados reais de usuários, métricas ou ativos de marca prontos; o protótipo usará dados financeiros fictícios claramente ilustrativos.
+Documentação funcional (`docs/`), sistema de design completo (`DESIGN.md` + `.impeccable/design.json`), fluxo oficial de engenharia (`docs/flow-development.md`) e protótipo visual no Kite validados antes do início do código em `ryanpaulista/dindin`.
 
 ## Product Principles
 
 - Captura mobile sem atrito: registrar um gasto ou ganho no celular deve exigir o mínimo de passos.
 - Clareza imediata do fechamento do mês: ganhos, gastos por categoria e quanto sobra devem ficar legíveis de relance.
 - Minimalismo com personalidade brasileira: interface limpa e enxuta, deixando o conceito "dindin" e o mascote-bot trazerem carisma sem poluir a operação.
-- Escopo honesto de protótipo: validar fluxos reais com dados fictícios transparentes, sem inventar promessas ou funcionalidades fora do combinado.
+- Honestidade nos dados e estados: rotular valores de exemplo com transparência e manter cálculos e cobranças claros para o usuário.

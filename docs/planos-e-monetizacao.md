@@ -35,7 +35,7 @@ Usado nas campanhas de marketing (Instagram/TikTok/Web), para vender planos anua
   - Liquidação imediata na conta, gerando QR Code / Copia e Cola via API (`/v1/payments`) para plano anual ou passe mensal.
 - **Cartão de crédito recorrente (`~3% a 4,98%`):**
   - Integração via API de assinaturas (`/preapproval`) ou **Checkout Pro** hospedado pelo Mercado Pago (sem manipular dados sensíveis de cartão no app).
-- **Segurança de confirmação:** toda liberação de plano ocorre via **Webhook** em **Supabase Edge Function**, validando assinatura da requisição e consultando o status real (`approved` / `authorized`) na API do Mercado Pago antes de atualizar o banco.
+- **Segurança de confirmação:** toda liberação de plano ocorre via **Webhook** na **API Hono (Cloudflare Workers)**, validando assinatura da requisição e consultando o status real (`approved` / `authorized`) na API do Mercado Pago antes de atualizar o banco.
 
 ### 2. App Android (Google Play Store) — **Google Play Billing**
 Obrigatório para assinaturas concluídas dentro do app baixado pela Play Store.
@@ -57,7 +57,7 @@ Obrigatório para assinaturas concluídas dentro do app baixado pela Play Store.
 Como o núcleo do **dindin** é leve (registros financeiros em texto, data e valor), o custo marginal por usuário nos planos manuais é mínimo.
 
 ### Fase 1 — Validação e primeiros pagantes
-- **Frontend (Web/PWA + empacotamento Android):** Cloudflare Pages (plano gratuito, uso comercial permitido) ou Vercel + publicação na conta Google Play já existente.
+- **Frontend + API Backend (Web/PWA + empacotamento Android):** **Cloudflare Workers + Static Assets** em deploy único com API Hono (plano gratuito com 100 mil req/dia na API e estáticos ilimitados; quando escalar, Workers Paid por US$ 5/mês) + publicação na conta Google Play já existente via Capacitor.
 - **Banco de dados + Autenticação (E-mail e Google):**
   - *Validação inicial:* Supabase Free (500 MB de banco e 50 mil MAUs — atenção: pausa após 7 dias sem uso).
   - *Produção com pagantes:* **Supabase Pro (~US$ 25/mês ≈ R$ 150/mês)** — 8 GB de banco, 100 mil MAUs, backups diários e sem pausa.
