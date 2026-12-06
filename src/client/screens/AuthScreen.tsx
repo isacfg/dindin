@@ -290,7 +290,7 @@ export function AuthScreen({
         <button
           type="button"
           onClick={isRecoveryOpen ? closeRecovery : onBack}
-          aria-label="Voltar"
+          aria-label={isRecoveryOpen ? "Voltar para entrar" : "Voltar ao início"}
           className="dindin-card-frost inline-flex h-10 w-10 items-center justify-center rounded-full text-ink transition-opacity hover:opacity-85 active:scale-95"
         >
           <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={2} />
@@ -317,7 +317,7 @@ export function AuthScreen({
           {isRecoveryOpen
             ? "Recuperar acesso"
             : isSignup
-              ? "Criar sua conta"
+              ? "Criar conta"
               : "Entrar no dindin"}
         </h1>
 

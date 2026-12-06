@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 describe("Seam 2 · App Shell, Design System e Alternância de Tema", () => {
-  it("renderiza o shell mobile-first com wordmark dindin, Dindin Bot silencioso e status da API", async () => {
+  it("renderiza o shell mobile-first com wordmark dindin, Dindin Bot silencioso e prévia da Página Inicial", () => {
     const storage = createMemoryStorage();
     const apiClient = createTestApiClient();
 
@@ -62,10 +62,12 @@ describe("Seam 2 · App Shell, Design System e Alternância de Tema", () => {
     expect(
       screen.getByRole("img", { name: /Dindin Bot/i }),
     ).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(screen.getByText("API conectada")).toBeInTheDocument();
-    });
+    expect(
+      screen.getByRole("button", { name: /Começar meu mês/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Ver painel com exemplo/i }),
+    ).toBeInTheDocument();
   });
 
   it("alterna entre tema Claro (Gelado Fosco) e Escuro (Companion Noturno) e persiste no storage", async () => {

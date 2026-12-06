@@ -140,7 +140,7 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
       <App apiClient={apiClient} authClient={authClient} storage={storage} />,
     );
 
-    await user.click(screen.getByRole("button", { name: /Entrar/i }));
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
 
     const passwordInput = screen.getByLabelText(/^Senha/i);
     expect(passwordInput).toHaveAttribute("type", "password");
@@ -158,7 +158,7 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
     expect(screen.getByText("Moradia")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
-    await user.click(screen.getByRole("button", { name: /Entrar/i }));
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
 
     await user.click(
       screen.getByRole("button", { name: /Continuar com Google/i }),
@@ -178,7 +178,7 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
       <App apiClient={apiClient} authClient={authClient} storage={storage} />,
     );
 
-    await user.click(screen.getByRole("button", { name: /Entrar/i }));
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
     await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
 
     // Troca para Cadastro preservando o e-mail digitado
