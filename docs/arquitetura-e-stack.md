@@ -79,6 +79,17 @@ dindin/
 - **Web/PWA (Mercado Pago)** e **Android (Google Play Billing)** gravam na mesma tabela `subscriptions` no Supabase (vinculada ao `user_id`).
 - O acesso a recursos pagos sempre é verificado pelo backend/API a partir dessa fonte única da verdade, garantindo que quem assina pelo site acesse o app Android liberado e vice-versa.
 
+### 4. Checklist obrigatório de segurança em pagamentos (Mercado Pago)
+Toda implementação de checkout, assinatura ou webhook do Mercado Pago deve cumprir as 6 travas abaixo:
+- **Zero dado de cartão nos nossos servidores (PCI DSS / SAQ-A):** utilizar apenas **Checkout Pro**, **Checkout Transparente com Secure Fields** ou **Pix**; nunca trafegar, logar ou persistir número de cartão ou CVV no Worker ou no Supabase.
+- **Isolamento de credenciais e ambientes:** `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET` ficam exclusivamente em `wrangler secret` (nunca em código, `.git`, variáveis `VITE_*` ou APK); apenas a `Public Key` pode existir no frontend. Desenvolvimento e homologação usam estritamente credenciais de **Teste** (sandbox).
+- **Preço e liberação somente no servidor:** o frontend envia apenas `plan_id` (nunca o valor em reais); a API Hono resolve o preço oficial no servidor. A `back_url` de retorno nunca libera plano — apenas consulta o estado confirmado no banco.
+- **Validação dupla em Webhooks (`/api/webhooks/mercadopago`):**
+  1. Verificar assinatura HMAC-SHA256 do header `x-signature` sobre `id:<payment_id>;request-id:<x-request-id>;ts:<ts>;` com comparação em tempo constante e janela de tolerância de `ts` (anti-*replay*).
+  2. Consultar a API do Mercado Pago na fonte para confirmar `status` (`approved` / `authorized`), valor exato pago e `external_reference` (`user_id` + `plan_id`) antes de atualizar o banco, respondendo `HTTP 200` rapidamente sobre HTTPS.
+- **Idempotência ponta a ponta:** enviar `X-Idempotency-Key` único por tentativa de cobrança ao criar pagamentos e registrar eventos/IDs de pagamento com restrição `UNIQUE` no Postgres para tolerar reenvios de webhook sem duplicidade.
+- **RLS somente leitura para o cliente + Quality Evaluation:** no Supabase, o usuário autenticado tem apenas `SELECT` em `subscriptions` (`auth.uid() = user_id`), sem escrita pelo frontend; aplicar rate limiting na Cloudflare nas rotas de criação de checkout/Pix e validar a integração via `quality_checklist` / `quality_evaluation` no MCP do Mercado Pago antes de ativar produção.
+
 ---
 
 ## Estratégia de testes (alinhada ao TDD)
