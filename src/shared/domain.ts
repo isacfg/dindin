@@ -1,0 +1,147 @@
+import { z } from "zod";
+import {
+  CARD_COLOR_IDS,
+  CATEGORY_FLAVOR_IDS,
+  MASCOT_FLAVOR_IDS,
+  type CardColorId,
+  type CategoryFlavorId,
+  type MascotFlavorId,
+} from "./flavors.ts";
+import { CURATED_CATEGORY_ICONS, type CategoryIconId } from "./icons.ts";
+
+export const THEME_MODES = ["light", "dark"] as const;
+export type ThemeMode = (typeof THEME_MODES)[number];
+export const themeSchema = z.enum(THEME_MODES);
+
+export const ENTRY_KINDS = ["expense", "income"] as const;
+export type EntryKind = (typeof ENTRY_KINDS)[number];
+export const entryKindSchema = z.enum(ENTRY_KINDS);
+
+export const RECURRENCE_SCOPES = ["single_month", "this_and_future"] as const;
+export type RecurrenceScope = (typeof RECURRENCE_SCOPES)[number];
+export const recurrenceScopeSchema = z.enum(RECURRENCE_SCOPES);
+
+export const RECURRENCE_EXCEPTION_ACTIONS = ["skip", "override"] as const;
+export type RecurrenceExceptionAction =
+  (typeof RECURRENCE_EXCEPTION_ACTIONS)[number];
+export const recurrenceExceptionActionSchema = z.enum(
+  RECURRENCE_EXCEPTION_ACTIONS,
+);
+
+export const categoryFlavorSchema = z.enum(CATEGORY_FLAVOR_IDS);
+export const cardColorSchema = z.enum(CARD_COLOR_IDS);
+export const mascotFlavorSchema = z.enum(MASCOT_FLAVOR_IDS);
+export const categoryIconSchema = z.enum(CURATED_CATEGORY_ICONS);
+
+export const COMPETENCIA_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+export const competenciaSchema = z
+  .string()
+  .regex(COMPETENCIA_REGEX, "Competência deve seguir o formato YYYY-MM.");
+export type Competencia = z.infer<typeof competenciaSchema>;
+
+export const ISO_DATE_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+export const isoDateSchema = z
+  .string()
+  .regex(ISO_DATE_REGEX, "Data deve seguir o formato YYYY-MM-DD.");
+
+export const amountCentsSchema = z
+  .number()
+  .int("Valor deve ser um número inteiro de centavos.")
+  .positive("Valor deve ser maior que zero.");
+
+export interface Profile {
+  userId: string;
+  displayName: string;
+  theme: ThemeMode;
+  mascotFlavor: MascotFlavorId;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Category {
+  id: string;
+  userId: string;
+  name: string;
+  icon: CategoryIconId;
+  flavor: CategoryFlavorId;
+  isDefault: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Card {
+  id: string;
+  userId: string;
+  name: string;
+  color: CardColorId;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Recurrence {
+  id: string;
+  userId: string;
+  kind: EntryKind;
+  amountCents: number;
+  description: string;
+  categoryId: string | null;
+  cardId: string | null;
+  dayOfMonth: number;
+  startMonth: Competencia;
+  endMonth: Competencia | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Entry {
+  id: string;
+  userId: string;
+  kind: EntryKind;
+  amountCents: number;
+  occurredOn: string;
+  competencia: Competencia;
+  description: string;
+  categoryId: string | null;
+  cardId: string | null;
+  recurrenceId: string | null;
+  recurrenceMonth: Competencia | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecurrenceException {
+  id: string;
+  userId: string;
+  recurrenceId: string;
+  competencia: Competencia;
+  action: RecurrenceExceptionAction;
+  overrideEntryId: string | null;
+  createdAt: string;
+}
+
+export interface DefaultCategorySeed {
+  name: string;
+  flavor: CategoryFlavorId;
+  icon: CategoryIconId;
+  sortOrder: number;
+}
+
+/**
+ * As 5 Categorias padrão criadas no onboarding (GLOSSARY.md / DESIGN.md).
+ */
+export const DEFAULT_CATEGORIES: readonly DefaultCategorySeed[] = [
+  { name: "Moradia", flavor: "goiaba", icon: "home", sortOrder: 0 },
+  { name: "Mercado", flavor: "maracuja", icon: "shopping-cart", sortOrder: 1 },
+  { name: "Transporte", flavor: "ceu", icon: "car", sortOrder: 2 },
+  { name: "Lazer", flavor: "acai", icon: "sparkles", sortOrder: 3 },
+  { name: "Assinaturas", flavor: "cupuacu", icon: "repeat", sortOrder: 4 },
+] as const;
+
+export const healthResponseSchema = z.object({
+  status: z.literal("ok"),
+  service: z.literal("dindin-api"),
+  timestamp: z.string(),
+});
+
+export type HealthResponse = z.infer<typeof healthResponseSchema>;

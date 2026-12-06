@@ -1,0 +1,35 @@
+import type {
+  Card,
+  Category,
+  Competencia,
+  Entry,
+  Profile,
+  Recurrence,
+  RecurrenceException,
+} from "../../shared/index.ts";
+
+export interface AuthenticatedUser {
+  id: string;
+  email: string;
+  displayName?: string;
+}
+
+export interface AuthAdapter {
+  verifyToken(token: string): Promise<AuthenticatedUser | null>;
+}
+
+export interface StorageAdapter {
+  getProfile(userId: string): Promise<Profile | null>;
+  upsertProfile(profile: Profile): Promise<Profile>;
+  listCategories(userId: string): Promise<Category[]>;
+  listCards(userId: string): Promise<Card[]>;
+  listEntriesByCompetencia(
+    userId: string,
+    competencia: Competencia,
+  ): Promise<Entry[]>;
+  listRecurrences(userId: string): Promise<Recurrence[]>;
+  listRecurrenceExceptions(
+    userId: string,
+    competencia: Competencia,
+  ): Promise<RecurrenceException[]>;
+}
