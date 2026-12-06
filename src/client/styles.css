@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-display: "Bricolage Grotesque", sans-serif;
+  --font-sans: "Onest", sans-serif;
+
+  --color-accent-limao: var(--dindin-accent-limao);
+  --color-accent-limao-text: var(--dindin-accent-limao-text);
+  --color-accent-limao-soft: var(--dindin-accent-limao-soft);
+
+  --color-flavor-goiaba: var(--dindin-flavor-goiaba);
+  --color-flavor-maracuja: var(--dindin-flavor-maracuja);
+  --color-flavor-ceu: var(--dindin-flavor-ceu);
+  --color-flavor-acai: var(--dindin-flavor-acai);
+  --color-flavor-cupuacu: var(--dindin-flavor-cupuacu);
+  --color-flavor-chocolate: var(--dindin-flavor-chocolate);
+  --color-flavor-coco-queimado: var(--dindin-flavor-coco-queimado);
+  --color-flavor-pistache: var(--dindin-flavor-pistache);
+
+  --color-ground: var(--dindin-ground);
+  --color-surface: var(--dindin-surface);
+  --color-surface-frost: var(--dindin-surface-frost);
+  --color-surface-deep: var(--dindin-surface-deep);
+  --color-tube-track: var(--dindin-tube-track);
+  --color-border: var(--dindin-border);
+  --color-border-strong: var(--dindin-border-strong);
+  --color-ink: var(--dindin-ink);
+  --color-ink-muted: var(--dindin-ink-muted);
+  --color-ink-soft: var(--dindin-ink-soft);
+
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-sheet: 30px;
+  --radius-pill: 999px;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  --dindin-accent-limao: #1fb874;
+  --dindin-accent-limao-text: #0d7044;
+  --dindin-accent-limao-soft: #e4f6ec;
+
+  --dindin-flavor-goiaba: #e85d75;
+  --dindin-flavor-maracuja: #e69f00;
+  --dindin-flavor-ceu: #2e86de;
+  --dindin-flavor-acai: #7a3eb1;
+  --dindin-flavor-cupuacu: #5e7187;
+  --dindin-flavor-chocolate: #6e3e26;
+  --dindin-flavor-coco-queimado: #a66a38;
+  --dindin-flavor-pistache: #6b8f56;
+
+  --dindin-ground: #f6f8fa;
+  --dindin-surface: #ffffff;
+  --dindin-surface-frost: #edf2f6;
+  --dindin-surface-deep: #f6f8fa;
+  --dindin-tube-track: #e5edf3;
+  --dindin-border: #e2e9f0;
+  --dindin-border-strong: #cfd9e4;
+  --dindin-ink: #11151c;
+  --dindin-ink-muted: #58667a;
+  --dindin-ink-soft: #7c8a9d;
+
+  --dindin-device-shadow: 0 24px 60px rgba(17, 21, 28, 0.1);
+  --dindin-emerald-mist: radial-gradient(
+    circle at 50% 30%,
+    rgba(31, 184, 116, 0.12) 0%,
+    rgba(31, 184, 116, 0) 68%
+  );
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --dindin-accent-limao: #2ce08b;
+  --dindin-accent-limao-text: #2ce08b;
+  --dindin-accent-limao-soft: #132b22;
+
+  --dindin-flavor-goiaba: #ff6b84;
+  --dindin-flavor-maracuja: #ffb020;
+  --dindin-flavor-ceu: #4da3ff;
+  --dindin-flavor-acai: #a26bff;
+  --dindin-flavor-cupuacu: #7e94ae;
+  --dindin-flavor-chocolate: #b87a56;
+  --dindin-flavor-coco-queimado: #d4935b;
+  --dindin-flavor-pistache: #93bd7e;
+
+  --dindin-ground: #0d1015;
+  --dindin-surface: #151a22;
+  --dindin-surface-frost: #1c2330;
+  --dindin-surface-deep: #0e131b;
+  --dindin-tube-track: #18202b;
+  --dindin-border: #242c3a;
+  --dindin-border-strong: #2e394c;
+  --dindin-ink: #f4f6f9;
+  --dindin-ink-muted: #94a0b3;
+  --dindin-ink-soft: #7d8ba0;
+
+  --dindin-device-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  --dindin-emerald-mist: radial-gradient(
+    circle at 50% 30%,
+    rgba(44, 224, 139, 0.12) 0%,
+    rgba(44, 224, 139, 0) 68%
+  );
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    background-color: var(--dindin-ground);
+    color: var(--dindin-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Single-Elevation Rule: apenas a moldura externa do dispositivo recebe sombra ambiente */
+.dindin-device-frame {
+  box-shadow: none;
+}
+
+@media (min-width: 640px) {
+  .dindin-device-frame {
+    box-shadow: var(--dindin-device-shadow);
+  }
+}
+
+.dindin-card-frost {
+  background-color: var(--dindin-surface-frost);
+}
+
+.dindin-card-bordered {
+  background-color: var(--dindin-surface);
+  border: 1px solid var(--dindin-border);
+}
+
+.dindin-emerald-mist {
+  background-image: var(--dindin-emerald-mist);
+}

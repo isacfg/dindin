@@ -1,0 +1,354 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type {
+  Card,
+  CardColorId,
+  Category,
+  CategoryFlavorId,
+  CategoryIconId,
+  Competencia,
+  Entry,
+  EntryKind,
+  MascotFlavorId,
+  Profile,
+  Recurrence,
+  RecurrenceException,
+  RecurrenceExceptionAction,
+  ThemeMode,
+} from "../../shared/index.ts";
+import type {
+  AuthAdapter,
+  AuthenticatedUser,
+  StorageAdapter,
+} from "./types.ts";
+
+export interface SupabaseConfig {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+}
+
+interface ProfileRow {
+  user_id: string;
+  display_name: string;
+  theme: ThemeMode;
+  mascot_flavor: MascotFlavorId;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CategoryRow {
+  id: string;
+  user_id: string;
+  name: string;
+  icon: CategoryIconId;
+  flavor: CategoryFlavorId;
+  is_default: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+interface CardRow {
+  id: string;
+  user_id: string;
+  name: string;
+  color: CardColorId;
+  created_at: string;
+  updated_at: string;
+}
+
+interface EntryRow {
+  id: string;
+  user_id: string;
+  kind: EntryKind;
+  amount_cents: number;
+  occurred_on: string;
+  competencia: Competencia;
+  description: string;
+  category_id: string | null;
+  card_id: string | null;
+  recurrence_id: string | null;
+  recurrence_month: Competencia | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface RecurrenceRow {
+  id: string;
+  user_id: string;
+  kind: EntryKind;
+  amount_cents: number;
+  description: string;
+  category_id: string | null;
+  card_id: string | null;
+  day_of_month: number;
+  start_month: Competencia;
+  end_month: Competencia | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface RecurrenceExceptionRow {
+  id: string;
+  user_id: string;
+  recurrence_id: string;
+  competencia: Competencia;
+  action: RecurrenceExceptionAction;
+  override_entry_id: string | null;
+  created_at: string;
+}
+
+function mapProfileRow(row: ProfileRow): Profile {
+  return {
+    userId: row.user_id,
+    displayName: row.display_name,
+    theme: row.theme,
+    mascotFlavor: row.mascot_flavor,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapCategoryRow(row: CategoryRow): Category {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    icon: row.icon,
+    flavor: row.flavor,
+    isDefault: row.is_default,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapCardRow(row: CardRow): Card {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    color: row.color,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapEntryRow(row: EntryRow): Entry {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    kind: row.kind,
+    amountCents: row.amount_cents,
+    occurredOn: row.occurred_on,
+    competencia: row.competencia,
+    description: row.description,
+    categoryId: row.category_id,
+    cardId: row.card_id,
+    recurrenceId: row.recurrence_id,
+    recurrenceMonth: row.recurrence_month,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapRecurrenceRow(row: RecurrenceRow): Recurrence {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    kind: row.kind,
+    amountCents: row.amount_cents,
+    description: row.description,
+    categoryId: row.category_id,
+    cardId: row.card_id,
+    dayOfMonth: row.day_of_month,
+    startMonth: row.start_month,
+    endMonth: row.end_month,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapRecurrenceExceptionRow(
+  row: RecurrenceExceptionRow,
+): RecurrenceException {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    recurrenceId: row.recurrence_id,
+    competencia: row.competencia,
+    action: row.action,
+    overrideEntryId: row.override_entry_id,
+    createdAt: row.created_at,
+  };
+}
+
+export class SupabaseAuthAdapter implements AuthAdapter {
+  private readonly client: SupabaseClient;
+
+  constructor(config: SupabaseConfig) {
+    this.client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+  }
+
+  async verifyToken(token: string): Promise<AuthenticatedUser | null> {
+    if (!token) {
+      return null;
+    }
+
+    const { data, error } = await this.client.auth.getUser(token);
+    if (error || !data.user || !data.user.email) {
+      return null;
+    }
+
+    const metadataName = data.user.user_metadata?.["full_name"] ??
+      data.user.user_metadata?.["name"];
+
+    return {
+      id: data.user.id,
+      email: data.user.email,
+      displayName: typeof metadataName === "string" ? metadataName : undefined,
+    };
+  }
+}
+
+export class SupabaseStorageAdapter implements StorageAdapter {
+  private readonly client: SupabaseClient;
+
+  constructor(config: SupabaseConfig, accessToken?: string) {
+    this.client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+      global: accessToken
+        ? {
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          }
+        : undefined,
+    });
+  }
+
+  async getProfile(userId: string): Promise<Profile | null> {
+    const { data, error } = await this.client
+      .from("profiles")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle<ProfileRow>();
+
+    if (error) {
+      throw new Error(`Falha ao consultar perfil: ${error.message}`);
+    }
+
+    return data ? mapProfileRow(data) : null;
+  }
+
+  async upsertProfile(profile: Profile): Promise<Profile> {
+    const { data, error } = await this.client
+      .from("profiles")
+      .upsert(
+        {
+          user_id: profile.userId,
+          display_name: profile.displayName,
+          theme: profile.theme,
+          mascot_flavor: profile.mascotFlavor,
+        },
+        { onConflict: "user_id" },
+      )
+      .select("*")
+      .single<ProfileRow>();
+
+    if (error) {
+      throw new Error(`Falha ao salvar perfil: ${error.message}`);
+    }
+
+    return mapProfileRow(data);
+  }
+
+  async listCategories(userId: string): Promise<Category[]> {
+    const { data, error } = await this.client
+      .from("categories")
+      .select("*")
+      .eq("user_id", userId)
+      .order("sort_order", { ascending: true })
+      .returns<CategoryRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar categorias: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapCategoryRow);
+  }
+
+  async listCards(userId: string): Promise<Card[]> {
+    const { data, error } = await this.client
+      .from("cards")
+      .select("*")
+      .eq("user_id", userId)
+      .order("name", { ascending: true })
+      .returns<CardRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar cartões: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapCardRow);
+  }
+
+  async listEntriesByCompetencia(
+    userId: string,
+    competencia: Competencia,
+  ): Promise<Entry[]> {
+    const { data, error } = await this.client
+      .from("entries")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("competencia", competencia)
+      .order("occurred_on", { ascending: false })
+      .order("created_at", { ascending: false })
+      .returns<EntryRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar lançamentos: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapEntryRow);
+  }
+
+  async listRecurrences(userId: string): Promise<Recurrence[]> {
+    const { data, error } = await this.client
+      .from("recurrences")
+      .select("*")
+      .eq("user_id", userId)
+      .returns<RecurrenceRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar recorrências: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapRecurrenceRow);
+  }
+
+  async listRecurrenceExceptions(
+    userId: string,
+    competencia: Competencia,
+  ): Promise<RecurrenceException[]> {
+    const { data, error } = await this.client
+      .from("recurrence_exceptions")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("competencia", competencia)
+      .returns<RecurrenceExceptionRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar exceções de recorrência: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapRecurrenceExceptionRow);
+  }
+}
