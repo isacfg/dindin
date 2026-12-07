@@ -138,6 +138,16 @@ export interface StorageAdapter {
     userId: string,
     competencia: Competencia,
   ): Promise<Entry[]>;
+  listEntriesByDateRange(
+    userIds: readonly string[],
+    fromIso: string,
+    toIso: string,
+  ): Promise<Entry[]>;
+  findEntryByExternalId(
+    userId: string,
+    externalSource: string,
+    externalId: string,
+  ): Promise<Entry | null>;
   createEntry(
     userId: string,
     input: CreateEntryInput,

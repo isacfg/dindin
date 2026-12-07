@@ -514,6 +514,14 @@ export const updateEntryRequestSchema = z
       .max(120, "Descrição deve ter no máximo 120 caracteres.")
       .optional(),
     scope: recurrenceScopeSchema.optional(),
+    isIgnored: z.boolean().optional(),
+    applyCategoryRule: z.boolean().optional(),
+    rulePattern: z
+      .string()
+      .trim()
+      .min(2, "Padrão da regra deve ter ao menos 2 caracteres.")
+      .max(80, "Padrão da regra deve ter no máximo 80 caracteres.")
+      .optional(),
   })
   .refine(
     (data) =>
@@ -521,7 +529,8 @@ export const updateEntryRequestSchema = z
       data.occurredOn !== undefined ||
       data.categoryId !== undefined ||
       data.cardId !== undefined ||
-      data.description !== undefined,
+      data.description !== undefined ||
+      data.isIgnored !== undefined,
     { message: "Informe ao menos um campo para atualizar." },
   );
 
@@ -708,6 +717,7 @@ export const monthSummaryResponseSchema = z.object({
   closing: closingSummarySchema,
   invoices: z.array(invoiceSummarySchema),
   entries: z.array(entrySchema),
+  ignoredEntries: z.array(entrySchema).default([]),
   categories: z.array(categorySchema),
   categoryCatalog: z.array(categorySchema).optional(),
   cards: z.array(cardSchema),
@@ -902,3 +912,52 @@ export const pluggyAccountResponseSchema = z.object({
 });
 
 export type PluggyAccountResponse = z.infer<typeof pluggyAccountResponseSchema>;
+
+export const pluggySyncRequestSchema = z.object({
+  connectionId: z.string().trim().min(1).optional(),
+  from: isoDateSchema.optional(),
+  to: isoDateSchema.optional(),
+});
+
+export type PluggySyncRequest = z.infer<typeof pluggySyncRequestSchema>;
+
+export const pluggySyncConnectionResultSchema = z.object({
+  connectionId: z.string(),
+  label: z.string(),
+  status: z.enum(["ok", "error"]),
+  createdCount: z.number().int().nonnegative(),
+  updatedCount: z.number().int().nonnegative(),
+  ignoredCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+  errorMessage: z.string().optional(),
+});
+
+export type PluggySyncConnectionResult = z.infer<
+  typeof pluggySyncConnectionResultSchema
+>;
+
+export const pluggySyncResponseSchema = z.object({
+  syncedConnections: z.number().int().nonnegative(),
+  createdCount: z.number().int().nonnegative(),
+  updatedCount: z.number().int().nonnegative(),
+  ignoredCount: z.number().int().nonnegative(),
+  results: z.array(pluggySyncConnectionResultSchema),
+});
+
+export type PluggySyncResponse = z.infer<typeof pluggySyncResponseSchema>;
+
+export const pluggyRulesListResponseSchema = z.object({
+  rules: z.array(pluggyCategoryRuleSchema),
+});
+
+export type PluggyRulesListResponse = z.infer<
+  typeof pluggyRulesListResponseSchema
+>;
+
+export const deletePluggyRuleResponseSchema = z.object({
+  deletedRuleId: z.string(),
+});
+
+export type DeletePluggyRuleResponse = z.infer<
+  typeof deletePluggyRuleResponseSchema
+>;

@@ -3,6 +3,8 @@ import {
   decryptSecret,
   encryptSecret,
   maskIdentifierPreview,
+  signPluggyWebhookPayload,
+  verifyPluggyWebhookSignature,
 } from "./services/crypto.ts";
 
 function generateTestBase64Key(fillByte = 0x42): string {
@@ -89,5 +91,52 @@ describe("Crypto service (Web Crypto AES-256-GCM)", () => {
     expect(maskIdentifierPreview("  1234567890  ")).toBe("1234…7890");
     expect(maskIdentifierPreview("curto")).toBe("curt…");
     expect(maskIdentifierPreview("ab")).toBe("…");
+  });
+
+  it("assina e verifica webhook Pluggy com HMAC-SHA256 no formato t=...,v1=... e janela de 300s", async () => {
+    const secret = "whsec_pluggy_test_secret_123";
+    const body = JSON.stringify({ event: "item/updated", itemId: "item-1" });
+    const nowMs = 1_765_000_000_000;
+    const timestampSec = Math.floor(nowMs / 1000);
+
+    const signature = await signPluggyWebhookPayload(
+      timestampSec,
+      body,
+      secret,
+    );
+    expect(signature).toMatch(new RegExp(`^t=${timestampSec},v1=[0-9a-f]{64}$`));
+
+    expect(
+      await verifyPluggyWebhookSignature(signature, body, secret, nowMs + 60_000),
+    ).toBe(true);
+    expect(
+      await verifyPluggyWebhookSignature(signature, body, secret, nowMs + 300_000),
+    ).toBe(true);
+    // Fora da janela anti-replay (> 300s)
+    expect(
+      await verifyPluggyWebhookSignature(signature, body, secret, nowMs + 301_000),
+    ).toBe(false);
+    expect(
+      await verifyPluggyWebhookSignature(signature, body, secret, nowMs - 301_000),
+    ).toBe(false);
+    // Body adulterado ou segredo errado
+    expect(
+      await verifyPluggyWebhookSignature(
+        signature,
+        body.replace("item-1", "item-2"),
+        secret,
+        nowMs,
+      ),
+    ).toBe(false);
+    expect(
+      await verifyPluggyWebhookSignature(signature, body, "wrong-secret", nowMs),
+    ).toBe(false);
+    // Cabeçalho ausente ou malformado
+    expect(
+      await verifyPluggyWebhookSignature(undefined, body, secret, nowMs),
+    ).toBe(false);
+    expect(
+      await verifyPluggyWebhookSignature("t=abc,v1=123", body, secret, nowMs),
+    ).toBe(false);
   });
 });

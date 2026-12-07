@@ -223,6 +223,17 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       patch.description = trimmed || defaultDescription;
     }
 
+    if (input.isIgnored !== undefined) {
+      patch.isIgnored = input.isIgnored;
+      patch.ignoreReason = input.isIgnored
+        ? (existing.ignoreReason ?? "manual")
+        : null;
+    }
+
+    if (existing.externalSource != null) {
+      patch.manualOverride = true;
+    }
+
     let updated: Entry | null;
 
     if (
@@ -387,6 +398,29 @@ export function createEntriesRoutes(): Hono<AppBindings> {
         errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
         404,
       );
+    }
+
+    const resolvedCategoryIdForRule =
+      patch.categoryId !== undefined ? patch.categoryId : updated.categoryId;
+    if (
+      input.applyCategoryRule === true &&
+      updated.kind === "expense" &&
+      resolvedCategoryIdForRule
+    ) {
+      const candidatePattern =
+        input.rulePattern ??
+        (existing.description.trim().length >= 2
+          ? existing.description
+          : updated.description);
+      const pattern = candidatePattern.trim().slice(0, 80);
+      if (pattern.length >= 2) {
+        await storage.upsertPluggyCategoryRule(
+          existing.userId,
+          pattern,
+          resolvedCategoryIdForRule,
+          now,
+        );
+      }
     }
 
     const responseBody: UpdateEntryResponse = { entry: updated };

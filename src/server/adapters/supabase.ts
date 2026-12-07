@@ -46,6 +46,7 @@ import type {
 export interface SupabaseConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
+  serviceRoleKey?: string;
 }
 
 interface HouseholdRow {
@@ -372,7 +373,11 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   private readonly client: SupabaseClient;
 
   constructor(config: SupabaseConfig, accessToken?: string) {
-    this.client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
+    const apiKey =
+      !accessToken && config.serviceRoleKey
+        ? config.serviceRoleKey
+        : config.supabaseAnonKey;
+    this.client = createClient(config.supabaseUrl, apiKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -933,6 +938,57 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return (data ?? []).map(mapEntryRow);
+  }
+
+  async listEntriesByDateRange(
+    userIds: readonly string[],
+    fromIso: string,
+    toIso: string,
+  ): Promise<Entry[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const fromDate = fromIso.slice(0, 10);
+    const toDate = toIso.slice(0, 10);
+    const { data, error } = await this.client
+      .from("entries")
+      .select("*")
+      .in("user_id", [...userIds])
+      .gte("occurred_on", fromDate)
+      .lte("occurred_on", toDate)
+      .order("occurred_on", { ascending: false })
+      .order("created_at", { ascending: false })
+      .returns<EntryRow[]>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao listar lançamentos por intervalo: ${error.message}`,
+      );
+    }
+
+    return (data ?? []).map(mapEntryRow);
+  }
+
+  async findEntryByExternalId(
+    userId: string,
+    externalSource: string,
+    externalId: string,
+  ): Promise<Entry | null> {
+    const { data, error } = await this.client
+      .from("entries")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("external_source", externalSource)
+      .eq("external_id", externalId)
+      .maybeSingle<EntryRow>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao consultar lançamento externo: ${error.message}`,
+      );
+    }
+
+    return data ? mapEntryRow(data) : null;
   }
 
   async createEntry(

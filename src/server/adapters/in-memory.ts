@@ -528,6 +528,49 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       .map((entry) => ({ ...entry }));
   }
 
+  async listEntriesByDateRange(
+    userIds: readonly string[],
+    fromIso: string,
+    toIso: string,
+  ): Promise<Entry[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const allowed = new Set(userIds);
+    const fromDate = fromIso.slice(0, 10);
+    const toDate = toIso.slice(0, 10);
+    return Array.from(this.entries.values())
+      .filter(
+        (entry) =>
+          allowed.has(entry.userId) &&
+          entry.occurredOn >= fromDate &&
+          entry.occurredOn <= toDate,
+      )
+      .sort(
+        (a, b) =>
+          b.occurredOn.localeCompare(a.occurredOn) ||
+          b.createdAt.localeCompare(a.createdAt),
+      )
+      .map((entry) => ({ ...entry }));
+  }
+
+  async findEntryByExternalId(
+    userId: string,
+    externalSource: string,
+    externalId: string,
+  ): Promise<Entry | null> {
+    for (const entry of this.entries.values()) {
+      if (
+        entry.userId === userId &&
+        entry.externalSource === externalSource &&
+        entry.externalId === externalId
+      ) {
+        return { ...entry };
+      }
+    }
+    return null;
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,

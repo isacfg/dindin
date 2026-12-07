@@ -112,3 +112,139 @@ export function maskIdentifierPreview(value: string): string {
   }
   return `${trimmed.slice(0, 4)}…${trimmed.slice(-4)}`;
 }
+
+const WEBHOOK_REPLAY_WINDOW_SEC = 300;
+
+function toArrayBufferBytes(value: string): Uint8Array<ArrayBuffer> {
+  const encoded = textEncoder.encode(value);
+  const bytes = new Uint8Array(new ArrayBuffer(encoded.byteLength));
+  bytes.set(encoded);
+  return bytes;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = "";
+  for (const byte of bytes) {
+    hex += byte.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
+function hexToBytes(hex: string): Uint8Array | null {
+  if (hex.length === 0 || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) {
+    return null;
+  }
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i += 1) {
+    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a[i]! ^ b[i]!;
+  }
+  return diff === 0;
+}
+
+async function computePluggyHmacBytes(
+  timestampSec: number,
+  rawBody: string,
+  secret: string,
+): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    toArrayBufferBytes(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const payload = `${timestampSec}.${rawBody}`;
+  const signatureBuffer = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    toArrayBufferBytes(payload),
+  );
+  return new Uint8Array(signatureBuffer);
+}
+
+/**
+ * Gera cabeçalho `X-Pluggy-Signature` no formato `t=<unix_seconds>,v1=<hex_hmac_sha256>`.
+ */
+export async function signPluggyWebhookPayload(
+  timestampSec: number,
+  rawBody: string,
+  secret: string,
+): Promise<string> {
+  const macBytes = await computePluggyHmacBytes(timestampSec, rawBody, secret);
+  return `t=${timestampSec},v1=${bytesToHex(macBytes)}`;
+}
+
+/**
+ * Valida cabeçalho `X-Pluggy-Signature` (`t=...,v1=...`) com HMAC-SHA256 em
+ * tempo constante e janela anti-replay de 300 segundos.
+ */
+export async function verifyPluggyWebhookSignature(
+  headerValue: string | undefined,
+  rawBody: string,
+  secret: string,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  if (!headerValue || !secret) {
+    return false;
+  }
+
+  let parsedTimestamp: number | null = null;
+  const v1HexCandidates: string[] = [];
+
+  for (const part of headerValue.split(",")) {
+    const trimmed = part.trim();
+    const eqIndex = trimmed.indexOf("=");
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const key = trimmed.slice(0, eqIndex).trim();
+    const value = trimmed.slice(eqIndex + 1).trim();
+    if (key === "t") {
+      if (!/^\d+$/.test(value)) {
+        return false;
+      }
+      parsedTimestamp = Number(value);
+    } else if (key === "v1") {
+      v1HexCandidates.push(value);
+    }
+  }
+
+  if (
+    parsedTimestamp === null ||
+    !Number.isSafeInteger(parsedTimestamp) ||
+    v1HexCandidates.length === 0
+  ) {
+    return false;
+  }
+
+  const nowSec = Math.floor(nowMs / 1000);
+  if (Math.abs(nowSec - parsedTimestamp) > WEBHOOK_REPLAY_WINDOW_SEC) {
+    return false;
+  }
+
+  const expectedMac = await computePluggyHmacBytes(
+    parsedTimestamp,
+    rawBody,
+    secret,
+  );
+
+  for (const candidateHex of v1HexCandidates) {
+    const candidateBytes = hexToBytes(candidateHex);
+    if (candidateBytes && constantTimeEqual(expectedMac, candidateBytes)) {
+      return true;
+    }
+  }
+
+  return false;
+}

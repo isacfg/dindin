@@ -24,6 +24,7 @@ export const DEFAULT_CORS_ORIGINS = [
 export interface CreateAppOptions {
   authAdapter: AuthAdapter;
   storageAdapter?: StorageAdapter;
+  adminStorageAdapter?: StorageAdapter;
   createStorageForToken?: (accessToken: string) => StorageAdapter;
   pluggyAdapter?: PluggyAdapter;
   pluggyEncryptionKey?: string;
@@ -41,6 +42,7 @@ export interface AppBindings {
     pluggyWebhookSecret: string | undefined;
     allowedEmails: ReadonlySet<string> | null;
     getStorage: (accessToken?: string) => StorageAdapter;
+    getAdminStorage: () => StorageAdapter;
     now: () => Date;
     user: AuthenticatedUser;
     accessToken: string;
@@ -92,6 +94,17 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
         return options.storageAdapter;
       }
       throw new Error("StorageAdapter não configurado para esta requisição.");
+    });
+    c.set("getAdminStorage", () => {
+      if (options.adminStorageAdapter) {
+        return options.adminStorageAdapter;
+      }
+      if (options.storageAdapter) {
+        return options.storageAdapter;
+      }
+      throw new Error(
+        "Admin StorageAdapter não configurado para esta requisição.",
+      );
     });
     await next();
   });

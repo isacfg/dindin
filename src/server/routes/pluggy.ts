@@ -1,32 +1,35 @@
 import { Hono, type Context } from "hono";
 import {
-  CARD_COLOR_IDS,
   createPluggyConnectionRequestSchema,
+  pluggySyncRequestSchema,
   updatePluggyAccountRequestSchema,
   updatePluggyConnectionRequestSchema,
-  type Card,
-  type CardColorId,
   type DeletePluggyConnectionResponse,
+  type DeletePluggyRuleResponse,
   type PluggyAccount,
   type PluggyAccountResponse,
   type PluggyConnectionRecord,
   type PluggyConnectionResponse,
   type PluggyConnectionsListResponse,
+  type PluggyRulesListResponse,
+  type PluggySyncConnectionResult,
+  type PluggySyncResponse,
   type PublicPluggyConnection,
 } from "../../shared/index.ts";
-import {
-  PluggyAdapterError,
-  type PluggyRemoteAccount,
-} from "../adapters/pluggy.ts";
-import type { StorageAdapter } from "../adapters/types.ts";
+import { PluggyAdapterError } from "../adapters/pluggy.ts";
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import {
   decryptSecret,
   encryptSecret,
   maskIdentifierPreview,
+  verifyPluggyWebhookSignature,
 } from "../services/crypto.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
+import {
+  syncDiscoveredAccounts,
+  syncPluggyConnection,
+} from "../services/pluggy-sync.ts";
 import { errorResponse, parseJsonBody } from "./http-helpers.ts";
 
 function toPublicPluggyConnection(
@@ -48,94 +51,6 @@ function toPublicPluggyConnection(
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
-}
-
-function pickCuratedCardColor(
-  cardName: string,
-  existingCardsCount: number,
-): CardColorId {
-  const normalized = cardName.toLowerCase();
-  if (normalized.includes("nubank") || normalized.includes("roxinho")) {
-    return "acai";
-  }
-  if (normalized.includes("itaú") || normalized.includes("itau")) {
-    return "maracuja";
-  }
-  if (
-    normalized.includes("inter") ||
-    normalized.includes("santander") ||
-    normalized.includes("bradesco")
-  ) {
-    return "goiaba";
-  }
-  if (normalized.includes("caixa") || normalized.includes("brasil")) {
-    return "ceu";
-  }
-  if (normalized.includes("c6") || normalized.includes("xp")) {
-    return "grafite";
-  }
-  return CARD_COLOR_IDS[existingCardsCount % CARD_COLOR_IDS.length]!;
-}
-
-async function syncDiscoveredAccounts(
-  storage: StorageAdapter,
-  userId: string,
-  connectionId: string,
-  remoteAccounts: readonly PluggyRemoteAccount[],
-  now: Date,
-): Promise<PluggyAccount[]> {
-  const [existingAccounts, existingCards] = await Promise.all([
-    storage.listPluggyAccountsByConnection(userId, connectionId),
-    storage.listCards(userId),
-  ]);
-
-  const existingByPluggyId = new Map(
-    existingAccounts.map((account) => [account.pluggyAccountId, account]),
-  );
-  const cards: Card[] = [...existingCards];
-
-  for (const remote of remoteAccounts) {
-    const existing = existingByPluggyId.get(remote.id);
-    let cardIdToAssign: string | null | undefined;
-
-    if (!existing && remote.type === "CREDIT") {
-      const cardName = remote.name.trim().slice(0, 40) || "Cartão Pluggy";
-      const normalizedCardName = cardName.toLowerCase();
-      let matchedCard = cards.find(
-        (card) => card.name.trim().toLowerCase() === normalizedCardName,
-      );
-      if (!matchedCard) {
-        matchedCard = await storage.createCard(
-          userId,
-          {
-            name: cardName,
-            color: pickCuratedCardColor(cardName, cards.length),
-          },
-          now,
-        );
-        cards.push(matchedCard);
-      }
-      cardIdToAssign = matchedCard.id;
-    }
-
-    await storage.upsertPluggyAccount(
-      userId,
-      {
-        connectionId,
-        pluggyAccountId: remote.id,
-        type: remote.type,
-        subtype: (remote.subtype ?? "").trim(),
-        name: remote.name.trim().slice(0, 80) || "Conta Pluggy",
-        numberMask: (remote.number ?? "").trim(),
-        balanceCents: Math.round(remote.balance * 100),
-        currencyCode: (remote.currencyCode || "BRL").trim(),
-        ...(cardIdToAssign !== undefined ? { cardId: cardIdToAssign } : {}),
-      },
-      now,
-    );
-  }
-
-  return storage.listPluggyAccountsByConnection(userId, connectionId);
 }
 
 function handlePluggyAdapterError(
@@ -548,6 +463,197 @@ export function createPluggyRoutes(): Hono<AppBindings> {
 
     const body: PluggyAccountResponse = { account: updated };
     return c.json(body, 200);
+  });
+
+  router.post("/pluggy/sync", requireAuth, async (c) => {
+    const parsed = await parseJsonBody(c.req.raw, pluggySyncRequestSchema, {
+      allowEmpty: true,
+      fallbackMessage: "Parâmetros de sincronização inválidos.",
+    });
+    if (!parsed.ok) {
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
+    }
+
+    const encryptionKey = c.get("pluggyEncryptionKey");
+    if (!encryptionKey?.trim()) {
+      return c.json(
+        errorResponse(
+          "PLUGGY_NOT_CONFIGURED",
+          "Integração Open Finance não configurada no servidor.",
+        ),
+        503,
+      );
+    }
+
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const pluggyAdapter = c.get("pluggyAdapter");
+    const now = c.get("now")();
+
+    await ensureUserOnboarding(storage, user, { now });
+
+    const connections = await storage.listPluggyConnections(user.id);
+    let targets = connections;
+
+    if (parsed.data.connectionId) {
+      const target = connections.find(
+        (conn) => conn.id === parsed.data.connectionId,
+      );
+      if (!target) {
+        return c.json(
+          errorResponse("CONNECTION_NOT_FOUND", "Conexão Pluggy não encontrada."),
+          404,
+        );
+      }
+      targets = [target];
+    }
+
+    const results: PluggySyncConnectionResult[] = [];
+    for (const conn of targets) {
+      const result = await syncPluggyConnection({
+        storage,
+        pluggyAdapter,
+        encryptionKey,
+        userId: user.id,
+        connectionId: conn.id,
+        from: parsed.data.from,
+        to: parsed.data.to,
+        now,
+      });
+      results.push(result);
+    }
+
+    const body: PluggySyncResponse = {
+      syncedConnections: results.filter((r) => r.status === "ok").length,
+      createdCount: results.reduce((sum, r) => sum + r.createdCount, 0),
+      updatedCount: results.reduce((sum, r) => sum + r.updatedCount, 0),
+      ignoredCount: results.reduce((sum, r) => sum + r.ignoredCount, 0),
+      results,
+    };
+
+    return c.json(body, 200);
+  });
+
+  router.get("/pluggy/rules", requireAuth, async (c) => {
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const now = c.get("now")();
+
+    await ensureUserOnboarding(storage, user, { now });
+
+    const household = await storage.getHouseholdForUser(user.id);
+    const coupleUserIds = household
+      ? household.members.map((member) => member.userId)
+      : [user.id];
+
+    const rules = await storage.listPluggyCategoryRulesForUsers(coupleUserIds);
+    const body: PluggyRulesListResponse = { rules };
+    return c.json(body, 200);
+  });
+
+  router.delete("/pluggy/rules/:id", requireAuth, async (c) => {
+    const ruleId = c.req.param("id");
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const now = c.get("now")();
+
+    await ensureUserOnboarding(storage, user, { now });
+
+    const household = await storage.getHouseholdForUser(user.id);
+    const coupleUserIds = household
+      ? household.members.map((member) => member.userId)
+      : [user.id];
+
+    const rules = await storage.listPluggyCategoryRulesForUsers(coupleUserIds);
+    const target = rules.find((rule) => rule.id === ruleId);
+    if (!target) {
+      return c.json(
+        errorResponse("RULE_NOT_FOUND", "Regra de categorização não encontrada."),
+        404,
+      );
+    }
+
+    const deleted = await storage.deletePluggyCategoryRule(
+      target.userId,
+      ruleId,
+    );
+    if (!deleted) {
+      return c.json(
+        errorResponse("RULE_NOT_FOUND", "Regra de categorização não encontrada."),
+        404,
+      );
+    }
+
+    const body: DeletePluggyRuleResponse = { deletedRuleId: ruleId };
+    return c.json(body, 200);
+  });
+
+  router.post("/webhooks/pluggy", async (c) => {
+    const webhookSecret = c.get("pluggyWebhookSecret");
+    if (!webhookSecret?.trim()) {
+      return c.json(
+        errorResponse(
+          "WEBHOOK_NOT_CONFIGURED",
+          "Segredo de webhook Pluggy não configurado no servidor.",
+        ),
+        503,
+      );
+    }
+
+    const now = c.get("now")();
+    const rawBody = await c.req.text();
+    const signatureHeader = c.req.header("X-Pluggy-Signature");
+    const valid = await verifyPluggyWebhookSignature(
+      signatureHeader,
+      rawBody,
+      webhookSecret,
+      now.getTime(),
+    );
+    if (!valid) {
+      return c.json(
+        errorResponse(
+          "INVALID_WEBHOOK_SIGNATURE",
+          "Assinatura do webhook Pluggy ausente, inválida ou expirada.",
+        ),
+        401,
+      );
+    }
+
+    let payload: { event?: unknown; itemId?: unknown };
+    try {
+      payload = JSON.parse(rawBody) as { event?: unknown; itemId?: unknown };
+    } catch {
+      return c.json(errorResponse("VALIDATION_ERROR", "Corpo JSON inválido."), 400);
+    }
+
+    const event = typeof payload.event === "string" ? payload.event : "";
+    const itemId = typeof payload.itemId === "string" ? payload.itemId : "";
+    const syncEvents = new Set([
+      "item/updated",
+      "item/created",
+      "transactions/created",
+      "transactions/updated",
+    ]);
+
+    let synced = false;
+    const encryptionKey = c.get("pluggyEncryptionKey");
+    if (syncEvents.has(event) && itemId && encryptionKey?.trim()) {
+      const adminStorage = c.get("getAdminStorage")();
+      const connection = await adminStorage.findPluggyConnectionByItemId(itemId);
+      if (connection) {
+        const result = await syncPluggyConnection({
+          storage: adminStorage,
+          pluggyAdapter: c.get("pluggyAdapter"),
+          encryptionKey,
+          userId: connection.userId,
+          connectionId: connection.id,
+          now,
+        });
+        synced = result.status === "ok";
+      }
+    }
+
+    return c.json({ received: true, synced }, 200);
   });
 
   return router;
