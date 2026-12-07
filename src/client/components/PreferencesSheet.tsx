@@ -1,7 +1,9 @@
-import { AlertCircle, Check, LogOut, Moon, Sun, X } from "lucide-react";
+import { AlertCircle, Check, Copy, LogOut, Moon, Sun, Users, X } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import {
   MASCOT_FLAVORS,
   MASCOT_FLAVOR_IDS,
+  type Household,
   type MascotFlavorId,
   type ThemeMode,
 } from "../../shared/index.ts";
@@ -16,6 +18,12 @@ export interface PreferencesSheetProps {
   isAuthenticated: boolean;
   isSigningOut?: boolean;
   errorMessage?: string | null;
+  household?: Household | null;
+  isHouseholdBusy?: boolean;
+  householdError?: string | null;
+  onCreateHousehold?: (name?: string) => Promise<void> | void;
+  onJoinHousehold?: (inviteCode: string) => Promise<void> | void;
+  onLeaveHousehold?: () => Promise<void> | void;
   onSelectTheme: (theme: ThemeMode) => void;
   onSelectFlavor: (flavor: MascotFlavorId) => void;
   onSignOut: () => void;
@@ -36,16 +44,46 @@ export function PreferencesSheet({
   isAuthenticated,
   isSigningOut = false,
   errorMessage = null,
+  household = null,
+  isHouseholdBusy = false,
+  householdError = null,
+  onCreateHousehold,
+  onJoinHousehold,
+  onLeaveHousehold,
   onSelectTheme,
   onSelectFlavor,
   onSignOut,
   onClose,
 }: PreferencesSheetProps) {
+  const [inviteCodeInput, setInviteCodeInput] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
+
   if (!open) {
     return null;
   }
 
   const currentFlavorSpec = MASCOT_FLAVORS[mascotFlavor];
+
+  const handleJoinSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = inviteCodeInput.trim().toUpperCase();
+    if (!trimmed || !onJoinHousehold || isHouseholdBusy) {
+      return;
+    }
+    await onJoinHousehold(trimmed);
+    setInviteCodeInput("");
+  };
+
+  const handleCopyInviteCode = () => {
+    if (!household) return;
+    try {
+      void navigator.clipboard?.writeText(household.inviteCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Ignora erro caso clipboard não esteja disponível.
+    }
+  };
 
   return (
     <div
@@ -234,6 +272,165 @@ export function PreferencesSheet({
             })}
           </div>
         </section>
+
+        {/* Seção Espaço do casal (visível quando autenticado) */}
+        {isAuthenticated && (
+          <section className="mt-5" aria-label="Espaço do casal">
+            <div className="flex items-center justify-between">
+              <p className="text-[12px] font-semibold text-ink-muted">
+                Espaço do casal
+              </p>
+              {household && (
+                <span className="text-[11px] font-medium text-ink-muted">
+                  {household.members.length}/2 pessoas
+                </span>
+              )}
+            </div>
+
+            {householdError && (
+              <div
+                role="alert"
+                className="dindin-error-banner mt-2 flex items-center gap-2 rounded-[12px] px-3 py-2 text-[12px] font-medium"
+              >
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                <span>{householdError}</span>
+              </div>
+            )}
+
+            {household === null ? (
+              <div className="dindin-card-frost mt-2 flex flex-col gap-3 rounded-[16px] p-3.5">
+                <button
+                  type="button"
+                  disabled={isHouseholdBusy}
+                  onClick={() => void onCreateHousehold?.()}
+                  className="dindin-cta-primary flex h-11 w-full items-center justify-center gap-2 rounded-full px-4 text-[13px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-60"
+                >
+                  <Users className="h-4 w-4" strokeWidth={2.1} />
+                  <span>
+                    {isHouseholdBusy ? "Criando..." : "Criar espaço do casal"}
+                  </span>
+                </button>
+
+                <form
+                  onSubmit={(event) => void handleJoinSubmit(event)}
+                  className="flex flex-col gap-1.5 border-t border-border pt-3"
+                >
+                  <label
+                    htmlFor="household-invite-code-input"
+                    className="text-[11px] font-semibold text-ink-muted"
+                  >
+                    Entrar com código
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <div className="dindin-auth-input flex h-10 flex-1 items-center rounded-[12px] px-3">
+                      <input
+                        id="household-invite-code-input"
+                        type="text"
+                        aria-label="Código do convite"
+                        placeholder="Ex.: A7K9M2"
+                        maxLength={12}
+                        value={inviteCodeInput}
+                        onChange={(event) =>
+                          setInviteCodeInput(event.target.value.toUpperCase())
+                        }
+                        className="w-full bg-transparent text-[13px] font-semibold uppercase tracking-[0.06em] text-ink outline-none placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-ink-muted"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isHouseholdBusy || inviteCodeInput.trim().length < 6}
+                      className="h-10 shrink-0 rounded-[12px] bg-accent-limao-soft px-4 text-[13px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85 disabled:opacity-50"
+                    >
+                      Entrar
+                    </button>
+                  </div>
+                </form>
+              </div>
+            ) : (
+              <div className="dindin-card-bordered mt-2 flex flex-col gap-3 rounded-[16px] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-accent-limao-soft text-accent-limao-text">
+                      <Users className="h-4 w-4" strokeWidth={2.1} />
+                    </span>
+                    <p className="truncate font-display text-[15px] font-bold tracking-[-0.01em] text-ink">
+                      {household.name}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isHouseholdBusy}
+                    onClick={() => void onLeaveHousehold?.()}
+                    className="shrink-0 text-[11px] font-semibold text-ink-muted transition-colors hover:text-ink disabled:opacity-50"
+                  >
+                    Sair do espaço
+                  </button>
+                </div>
+
+                <ul className="flex flex-col gap-1.5">
+                  {household.members.map((member) => {
+                    const spec = MASCOT_FLAVORS[member.mascotFlavor];
+                    return (
+                      <li
+                        key={member.userId}
+                        className="dindin-card-frost flex items-center justify-between rounded-[12px] px-3 py-2"
+                      >
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full border border-border-strong"
+                            style={{ backgroundColor: spec.swatch }}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-[13px] font-semibold text-ink">
+                            {member.displayName || "Sem nome"}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[11px] font-medium text-ink-muted">
+                          {member.role === "owner" ? "Criador" : "Parceiro(a)"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {household.members.length < 2 && (
+                  <div className="flex items-center justify-between gap-2 rounded-[12px] bg-accent-limao-soft px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium text-accent-limao-text">
+                        Código para convidar seu parceiro(a)
+                      </p>
+                      <p
+                        data-testid="household-invite-code"
+                        className="mt-0.5 font-display text-[17px] font-extrabold tracking-[0.12em] text-ink"
+                      >
+                        {household.inviteCode}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyInviteCode}
+                      aria-label="Copiar código do convite"
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-surface px-3 text-[11px] font-semibold text-ink transition-opacity hover:opacity-85"
+                    >
+                      {copiedCode ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-accent-limao-text" strokeWidth={2.4} />
+                          <span>Copiado</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" strokeWidth={2} />
+                          <span>Copiar</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Ação de logout (visível quando autenticado) */}
         {isAuthenticated && (

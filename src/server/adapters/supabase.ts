@@ -12,6 +12,9 @@ import type {
   CreateRecurrenceInput,
   Entry,
   EntryKind,
+  Household,
+  HouseholdMember,
+  HouseholdRole,
   MascotFlavorId,
   Profile,
   Recurrence,
@@ -27,12 +30,28 @@ import type {
 import type {
   AuthAdapter,
   AuthenticatedUser,
+  JoinHouseholdResult,
   StorageAdapter,
 } from "./types.ts";
 
 export interface SupabaseConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
+}
+
+interface HouseholdRow {
+  id: string;
+  name: string;
+  invite_code: string;
+  created_by: string;
+  created_at: string;
+}
+
+interface HouseholdMemberRow {
+  household_id: string;
+  user_id: string;
+  role: HouseholdRole;
+  joined_at: string;
 }
 
 interface ProfileRow {
@@ -279,11 +298,200 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return mapProfileRow(data);
   }
 
+  async getHouseholdForUser(userId: string): Promise<Household | null> {
+    const { data: selfMember, error: selfError } = await this.client
+      .from("household_members")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle<HouseholdMemberRow>();
+
+    if (selfError) {
+      throw new Error(`Falha ao consultar espaço do casal: ${selfError.message}`);
+    }
+    if (!selfMember) {
+      return null;
+    }
+
+    const { data: householdRow, error: householdError } = await this.client
+      .from("households")
+      .select("*")
+      .eq("id", selfMember.household_id)
+      .maybeSingle<HouseholdRow>();
+
+    if (householdError) {
+      throw new Error(
+        `Falha ao consultar dados do espaço do casal: ${householdError.message}`,
+      );
+    }
+    if (!householdRow) {
+      return null;
+    }
+
+    const { data: memberRows, error: membersError } = await this.client
+      .from("household_members")
+      .select("*")
+      .eq("household_id", householdRow.id)
+      .order("joined_at", { ascending: true })
+      .returns<HouseholdMemberRow[]>();
+
+    if (membersError) {
+      throw new Error(
+        `Falha ao listar membros do espaço: ${membersError.message}`,
+      );
+    }
+
+    const membersList = memberRows ?? [];
+    const memberUserIds = membersList.map((m) => m.user_id);
+
+    const profilesByUserId = new Map<string, ProfileRow>();
+    if (memberUserIds.length > 0) {
+      const { data: profileRows, error: profilesError } = await this.client
+        .from("profiles")
+        .select("*")
+        .in("user_id", memberUserIds)
+        .returns<ProfileRow[]>();
+
+      if (profilesError) {
+        throw new Error(
+          `Falha ao consultar perfis do casal: ${profilesError.message}`,
+        );
+      }
+
+      for (const row of profileRows ?? []) {
+        profilesByUserId.set(row.user_id, row);
+      }
+    }
+
+    const members: HouseholdMember[] = [...membersList]
+      .sort(
+        (a, b) =>
+          (a.role === "owner" ? 0 : 1) - (b.role === "owner" ? 0 : 1) ||
+          a.joined_at.localeCompare(b.joined_at),
+      )
+      .map((member) => {
+        const profile = profilesByUserId.get(member.user_id);
+        return {
+          userId: member.user_id,
+          displayName: profile?.display_name ?? "",
+          role: member.role,
+          mascotFlavor: profile?.mascot_flavor ?? "limao",
+          joinedAt: member.joined_at,
+        };
+      });
+
+    return {
+      id: householdRow.id,
+      name: householdRow.name,
+      inviteCode: householdRow.invite_code,
+      members,
+      createdAt: householdRow.created_at,
+    };
+  }
+
+  async createHousehold(
+    userId: string,
+    name: string,
+    inviteCode: string,
+  ): Promise<Household> {
+    const existing = await this.getHouseholdForUser(userId);
+    if (existing) {
+      throw new Error("ALREADY_IN_HOUSEHOLD");
+    }
+
+    const { data: createdRow, error: createError } = await this.client
+      .from("households")
+      .insert({
+        name: name.trim() || "Nosso dindin",
+        invite_code: inviteCode.trim().toUpperCase(),
+        created_by: userId,
+      })
+      .select("*")
+      .single<HouseholdRow>();
+
+    if (createError) {
+      if (createError.code === "23505") {
+        throw new Error("INVITE_CODE_CONFLICT");
+      }
+      throw new Error(`Falha ao criar espaço do casal: ${createError.message}`);
+    }
+
+    const { error: memberError } = await this.client
+      .from("household_members")
+      .insert({
+        household_id: createdRow.id,
+        user_id: userId,
+        role: "owner",
+      });
+
+    if (memberError) {
+      throw new Error(
+        `Falha ao vincular criador ao espaço do casal: ${memberError.message}`,
+      );
+    }
+
+    const household = await this.getHouseholdForUser(userId);
+    if (!household) {
+      throw new Error("Espaço do casal criado, mas não foi possível carregá-lo.");
+    }
+    return household;
+  }
+
+  async joinHouseholdByCode(
+    userId: string,
+    inviteCode: string,
+  ): Promise<JoinHouseholdResult> {
+    const { data, error } = await this.client.rpc("join_household_by_code", {
+      p_invite_code: inviteCode.trim().toUpperCase(),
+    });
+
+    if (error) {
+      if (error.message.includes("ALREADY_IN_HOUSEHOLD")) {
+        return { status: "already_member" };
+      }
+      if (error.message.includes("HOUSEHOLD_FULL")) {
+        return { status: "full" };
+      }
+      throw new Error(`Falha ao entrar no espaço do casal: ${error.message}`);
+    }
+
+    if (!data) {
+      return { status: "not_found" };
+    }
+
+    const household = await this.getHouseholdForUser(userId);
+    if (!household) {
+      return { status: "not_found" };
+    }
+    return { status: "joined", household };
+  }
+
+  async leaveHousehold(userId: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("household_members")
+      .delete()
+      .eq("user_id", userId)
+      .select("household_id")
+      .maybeSingle<{ household_id: string }>();
+
+    if (error) {
+      throw new Error(`Falha ao sair do espaço do casal: ${error.message}`);
+    }
+
+    return data !== null;
+  }
+
   async listCategories(userId: string): Promise<Category[]> {
+    return this.listCategoriesForUsers([userId]);
+  }
+
+  async listCategoriesForUsers(userIds: readonly string[]): Promise<Category[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
     const { data, error } = await this.client
       .from("categories")
       .select("*")
-      .eq("user_id", userId)
+      .in("user_id", [...userIds])
       .order("sort_order", { ascending: true })
       .returns<CategoryRow[]>();
 
@@ -436,10 +644,17 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   }
 
   async listCards(userId: string): Promise<Card[]> {
+    return this.listCardsForUsers([userId]);
+  }
+
+  async listCardsForUsers(userIds: readonly string[]): Promise<Card[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
     const { data, error } = await this.client
       .from("cards")
       .select("*")
-      .eq("user_id", userId)
+      .in("user_id", [...userIds])
       .order("name", { ascending: true })
       .returns<CardRow[]>();
 
@@ -645,11 +860,21 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   }
 
   async getEntryById(userId: string, entryId: string): Promise<Entry | null> {
+    return this.getEntryByIdForUsers([userId], entryId);
+  }
+
+  async getEntryByIdForUsers(
+    userIds: readonly string[],
+    entryId: string,
+  ): Promise<Entry | null> {
+    if (userIds.length === 0) {
+      return null;
+    }
     const { data, error } = await this.client
       .from("entries")
       .select("*")
       .eq("id", entryId)
-      .eq("user_id", userId)
+      .in("user_id", [...userIds])
       .maybeSingle<EntryRow>();
 
     if (error) {
