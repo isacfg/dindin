@@ -267,8 +267,10 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     [resolvedClient],
   );
 
+  const accountUserId = account?.user.id ?? null;
+
   useEffect(() => {
-    if (!account || !accessToken) {
+    if (!accountUserId || !accessToken) {
       return;
     }
 
@@ -301,7 +303,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [account, accessToken, activeCompetencia, resolvedClient]);
+  }, [accountUserId, accessToken, activeCompetencia, resolvedClient]);
 
   const persistAuthenticatedProfilePatch = useCallback(
     async (patch: UpdateProfileRequest) => {
