@@ -7,7 +7,14 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta name="theme-color" content="#F6F8FA" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="dindin" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>dindin</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/dindin-bot.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -20,9 +27,14 @@
           var stored = window.localStorage.getItem("dindin:theme");
           if (stored === "light" || stored === "dark") {
             document.documentElement.dataset.theme = stored;
-            var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) {
-              meta.setAttribute("content", stored === "dark" ? "#0D1015" : "#F6F8FA");
+            var isDark = stored === "dark";
+            var themeColorMeta = document.querySelector('meta[name="theme-color"]');
+            if (themeColorMeta) {
+              themeColorMeta.setAttribute("content", isDark ? "#0D1015" : "#F6F8FA");
+            }
+            var appleStatusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+            if (appleStatusMeta) {
+              appleStatusMeta.setAttribute("content", isDark ? "black-translucent" : "default");
             }
           }
         } catch (_) {

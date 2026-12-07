@@ -284,7 +284,7 @@ export function AuthScreen({
   const topActionTarget: AuthScreenMode = isSignup ? "login" : "signup";
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* Barra superior minimalista: voltar + alternância oposta */}
       <header className="flex items-center justify-between px-[22px] pt-6 pb-2">
         <button
@@ -351,7 +351,7 @@ export function AuthScreen({
       </section>
 
       {/* Bottom sheet ancorado (30px top radius, borda hairline única) */}
-      <section className="mt-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-[22px] pb-6">
+      <section className="dindin-safe-bottom-sheet mt-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-[22px]">
         {isRecoveryOpen ? (
           <form
             onSubmit={handleRecoverySubmit}
@@ -385,11 +385,11 @@ export function AuthScreen({
                       setFieldErrors((prev) => ({ ...prev, email: undefined }));
                     }
                   }}
-                  className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-soft focus:outline-none"
+                  className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus:outline-none"
                 />
               </div>
               {fieldErrors.email && (
-                <p className="mt-1 text-[12px] font-medium text-flavor-goiaba">
+                <p className="mt-1 text-[12px] font-medium text-[var(--dindin-error-text)]">
                   {fieldErrors.email}
                 </p>
               )}
@@ -464,7 +464,7 @@ export function AuthScreen({
             {/* Divisor hairline */}
             <div className="my-4 flex items-center gap-3">
               <span className="h-px flex-1 bg-border" />
-              <span className="text-[12px] font-medium text-ink-soft">
+              <span className="text-[12px] font-medium text-ink-muted">
                 ou com e-mail
               </span>
               <span className="h-px flex-1 bg-border" />
@@ -507,11 +507,11 @@ export function AuthScreen({
                           }));
                         }
                       }}
-                      className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-soft focus:outline-none"
+                      className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus:outline-none"
                     />
                   </div>
                   {fieldErrors.name && (
-                    <p className="mt-1 text-[12px] font-medium text-flavor-goiaba">
+                    <p className="mt-1 text-[12px] font-medium text-[var(--dindin-error-text)]">
                       {fieldErrors.name}
                     </p>
                   )}
@@ -548,11 +548,11 @@ export function AuthScreen({
                         }));
                       }
                     }}
-                    className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-soft focus:outline-none"
+                    className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus:outline-none"
                   />
                 </div>
                 {fieldErrors.email && (
-                  <p className="mt-1 text-[12px] font-medium text-flavor-goiaba">
+                  <p className="mt-1 text-[12px] font-medium text-[var(--dindin-error-text)]">
                     {fieldErrors.email}
                   </p>
                 )}
@@ -602,13 +602,13 @@ export function AuthScreen({
                         }));
                       }
                     }}
-                    className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-soft focus:outline-none"
+                    className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-soft transition-colors hover:text-ink"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink"
                   >
                     {showPassword ? (
                       <EyeOff className="h-4 w-4" strokeWidth={2} />
@@ -619,12 +619,12 @@ export function AuthScreen({
                 </div>
 
                 {fieldErrors.password ? (
-                  <p className="mt-1 text-[12px] font-medium text-flavor-goiaba">
+                  <p className="mt-1 text-[12px] font-medium text-[var(--dindin-error-text)]">
                     {fieldErrors.password}
                   </p>
                 ) : (
                   isSignup && (
-                    <p className="mt-1 text-[11px] font-medium text-ink-soft">
+                    <p className="mt-1 text-[11px] font-medium text-ink-muted">
                       Mínimo de 8 caracteres
                     </p>
                   )

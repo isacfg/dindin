@@ -54,7 +54,7 @@ export function PreferencesSheet({
       aria-label="Preferências e conta"
       className="absolute inset-0 z-20 flex flex-col justify-end bg-ink/35"
     >
-      <div className="max-h-[88%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5 pb-7">
+      <div className="dindin-safe-bottom-sheet max-h-[88%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5">
         {/* Cabeçalho com prévia ao vivo do Dindin Bot + conta */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3.5">
@@ -185,7 +185,7 @@ export function PreferencesSheet({
             <p className="text-[12px] font-semibold text-ink-muted">
               Sabores do Dindin Bot
             </p>
-            <span className="text-[11px] font-medium text-ink-soft">
+            <span className="text-[11px] font-medium text-ink-muted">
               10 sabores
             </span>
           </div>

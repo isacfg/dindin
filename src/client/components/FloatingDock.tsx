@@ -27,7 +27,7 @@ export function FloatingDock({
   onQuickAdd,
 }: FloatingDockProps) {
   return (
-    <div className="px-[22px] pt-2 pb-5">
+    <div className="dindin-safe-bottom-dock shrink-0 px-[22px] pt-2">
       <div className="flex items-center gap-[10px]">
         <nav
           aria-label="Navegação principal"

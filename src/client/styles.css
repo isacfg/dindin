@@ -138,12 +138,25 @@
   body {
     margin: 0;
     padding: 0;
+    overflow-x: hidden;
     font-family: var(--font-sans);
     background-color: var(--dindin-ground);
     color: var(--dindin-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+}
+
+.dindin-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.dindin-safe-bottom-dock {
+  padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+.dindin-safe-bottom-sheet {
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
 }
 
 /* Single-Elevation Rule: apenas a moldura externa do dispositivo recebe sombra ambiente */

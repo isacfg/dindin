@@ -9,10 +9,10 @@ export interface AppShellProps {
  */
 export function AppShell({ children }: AppShellProps) {
   return (
-    <div className="min-h-dvh w-full bg-surface-frost text-ink flex justify-center sm:items-center sm:py-8">
+    <div className="flex min-h-dvh w-full justify-center overflow-x-hidden bg-surface-frost text-ink sm:items-center sm:py-8">
       <main
         data-testid="dindin-shell"
-        className="dindin-device-frame relative flex min-h-dvh w-full max-w-[390px] flex-col overflow-hidden bg-ground text-ink sm:min-h-[844px] sm:rounded-[36px]"
+        className="dindin-device-frame dindin-safe-top relative flex h-dvh w-full max-w-[390px] flex-col overflow-x-hidden overflow-y-hidden bg-ground text-ink sm:h-[844px] sm:max-h-[calc(100dvh-2rem)] sm:rounded-[36px]"
       >
         {children}
       </main>

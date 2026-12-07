@@ -210,11 +210,11 @@ export function QuickAddScreen({
 
   return (
     <div
-      className="flex flex-1 flex-col px-[22px] pt-6 pb-6"
+      className="dindin-safe-bottom-dock flex min-h-0 flex-1 flex-col px-[22px] pt-5"
       onKeyDown={handleContainerKeyDown}
     >
       {/* Cabeçalho: Voltar + Chave segmentada Gasto | Ganho */}
-      <header className="flex items-center justify-between gap-3">
+      <header className="flex shrink-0 items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -261,7 +261,7 @@ export function QuickAddScreen({
       </header>
 
       {/* Valor monumental com Centavos Recede + cursor Limão + pílula ao vivo */}
-      <section className="mt-6 flex flex-col items-center">
+      <section className="mt-4 flex shrink-0 flex-col items-center pb-2">
         <div className="flex items-center justify-center gap-1.5">
           <CurrencyDisplay
             cents={amountCents}
@@ -277,7 +277,7 @@ export function QuickAddScreen({
         <div
           data-testid="quick-add-preview"
           data-negative={isNegativePreview ? "true" : "false"}
-          className={`mt-4 inline-flex items-center rounded-full px-3.5 py-1.5 text-[12px] font-semibold tabular-nums transition-colors ${
+          className={`mt-3 inline-flex items-center rounded-full px-3.5 py-1.5 text-[12px] font-semibold tabular-nums transition-colors ${
             isNegativePreview
               ? "dindin-badge-goiaba"
               : "bg-accent-limao-soft text-accent-limao-text"
@@ -289,9 +289,14 @@ export function QuickAddScreen({
         </div>
       </section>
 
-      {/* Grade 3x2 de chips de Categoria (exibida apenas em Gasto) */}
-      {kind === "expense" && (
-        <section className="mt-5" aria-label="Categorias">
+      {/* Área intermediária rolável em 390×844 para nunca cortar Salvar gasto com 6+ categorias e cartões */}
+      <div
+        data-testid="quick-add-scroll-area"
+        className="min-h-0 flex-1 overflow-y-auto py-1"
+      >
+        {/* Grade 3x2 de chips de Categoria (exibida apenas em Gasto) */}
+        {kind === "expense" && (
+          <section className="mt-2" aria-label="Categorias">
           <div className="grid grid-cols-3 gap-2">
             {sortedCategories.map((category) => {
               const isSelected = selectedCategoryId === category.id;
@@ -362,8 +367,8 @@ export function QuickAddScreen({
       )}
 
       {/* Descrição opcional + Seletor de data (padrão Hoje) */}
-      <section className="mt-4 flex items-center gap-2">
-        <div className="dindin-auth-input flex h-[46px] min-w-0 flex-1 items-center rounded-[14px] px-3.5">
+      <section className="mt-3.5 flex items-center gap-2">
+        <div className="dindin-auth-input flex h-[44px] min-w-0 flex-1 items-center rounded-[14px] px-3.5">
           <input
             type="text"
             aria-label="Descrição"
@@ -371,11 +376,11 @@ export function QuickAddScreen({
             maxLength={120}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-soft"
+            className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-muted"
           />
         </div>
 
-        <div className="dindin-auth-input flex h-[46px] shrink-0 items-center gap-1.5 rounded-[14px] px-3">
+        <div className="dindin-auth-input flex h-[44px] shrink-0 items-center gap-1.5 rounded-[14px] px-3">
           {isToday ? (
             <span className="rounded-full bg-accent-limao-soft px-2 py-0.5 text-[11px] font-semibold text-accent-limao-text">
               Hoje
@@ -512,59 +517,62 @@ export function QuickAddScreen({
       {errorMessage && (
         <div
           role="alert"
-          className="dindin-error-banner mt-3 rounded-[14px] px-3.5 py-2.5 text-[12px] font-semibold"
+          className="dindin-error-banner mt-2.5 rounded-[14px] px-3.5 py-2.5 text-[12px] font-semibold"
         >
           {errorMessage}
         </div>
       )}
+      </div>
 
-      {/* Teclado numérico tátil */}
-      <section
-        role="group"
-        aria-label="Teclado numérico"
-        className="mt-auto grid grid-cols-3 gap-2 pt-4"
-      >
-        {KEYPAD_KEYS.map((key) => {
-          if (key === "backspace") {
+      {/* Teclado numérico tátil + CTA fixados na base do shell 390×844 */}
+      <div className="shrink-0 pt-2.5">
+        <section
+          role="group"
+          aria-label="Teclado numérico"
+          className="grid grid-cols-3 gap-1.5"
+        >
+          {KEYPAD_KEYS.map((key) => {
+            if (key === "backspace") {
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label="Apagar dígito"
+                  onClick={() => handleKeypadPress("backspace")}
+                  className="dindin-card-frost flex h-[46px] items-center justify-center rounded-[14px] text-ink transition-transform active:scale-95"
+                >
+                  <Delete className="h-5 w-5" strokeWidth={2} />
+                </button>
+              );
+            }
+
             return (
               <button
                 key={key}
                 type="button"
-                aria-label="Apagar dígito"
-                onClick={() => handleKeypadPress("backspace")}
-                className="dindin-card-frost flex h-[48px] items-center justify-center rounded-[14px] text-ink transition-transform active:scale-95"
+                onClick={() => handleKeypadPress(key)}
+                className="dindin-card-frost flex h-[46px] items-center justify-center rounded-[14px] font-display text-[20px] font-bold text-ink transition-transform active:scale-95"
               >
-                <Delete className="h-5 w-5" strokeWidth={2} />
+                {key}
               </button>
             );
-          }
+          })}
+        </section>
 
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => handleKeypadPress(key)}
-              className="dindin-card-frost flex h-[48px] items-center justify-center rounded-[14px] font-display text-[20px] font-bold text-ink transition-transform active:scale-95"
-            >
-              {key}
-            </button>
-          );
-        })}
-      </section>
-
-      {/* CTA Primário */}
-      <button
-        type="button"
-        disabled={!canSave}
-        onClick={() => void handleSubmit()}
-        className="dindin-cta-primary mt-3 flex h-[54px] w-full items-center justify-center rounded-full text-[15px] font-semibold transition-opacity hover:opacity-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
-      >
-        {isSubmitting
-          ? "Salvando..."
-          : kind === "expense"
-            ? "Salvar gasto"
-            : "Salvar ganho"}
-      </button>
+        {/* CTA Primário */}
+        <button
+          type="button"
+          disabled={!canSave}
+          onClick={() => void handleSubmit()}
+          className="dindin-cta-primary mt-2.5 flex h-[54px] w-full items-center justify-center rounded-full text-[15px] font-semibold transition-opacity hover:opacity-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {isSubmitting
+            ? "Salvando..."
+            : kind === "expense"
+              ? "Salvar gasto"
+              : "Salvar ganho"}
+        </button>
+      </div>
     </div>
   );
 }

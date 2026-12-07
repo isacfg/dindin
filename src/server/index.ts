@@ -26,7 +26,7 @@ function resolveCorsOrigins(raw?: string): readonly string[] {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
-  return [...DEFAULT_CORS_ORIGINS, ...extra];
+  return Array.from(new Set([...DEFAULT_CORS_ORIGINS, ...extra]));
 }
 
 function createWorkerApp(env: WorkerEnv) {
