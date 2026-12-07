@@ -85,6 +85,18 @@ function createSpyApiClient() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
     },
+    async updateEntry() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async deleteEntry() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async copyPreviousIncome() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
   };
   return {
     apiClient,

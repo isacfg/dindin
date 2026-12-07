@@ -397,6 +397,61 @@ export const createEntryResponseSchema = z.object({
 
 export type CreateEntryResponse = z.infer<typeof createEntryResponseSchema>;
 
+export const updateEntryRequestSchema = z
+  .object({
+    amountCents: amountCentsSchema.optional(),
+    occurredOn: isoDateSchema.optional(),
+    categoryId: z.string().min(1).nullable().optional(),
+    cardId: z.string().min(1).nullable().optional(),
+    description: z
+      .string()
+      .trim()
+      .max(120, "Descrição deve ter no máximo 120 caracteres.")
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.amountCents !== undefined ||
+      data.occurredOn !== undefined ||
+      data.categoryId !== undefined ||
+      data.cardId !== undefined ||
+      data.description !== undefined,
+    { message: "Informe ao menos um campo para atualizar." },
+  );
+
+export type UpdateEntryRequest = z.infer<typeof updateEntryRequestSchema>;
+
+export const updateEntryResponseSchema = z.object({
+  entry: entrySchema,
+});
+
+export type UpdateEntryResponse = z.infer<typeof updateEntryResponseSchema>;
+
+export const deleteEntryResponseSchema = z.object({
+  deletedEntryId: z.string(),
+});
+
+export type DeleteEntryResponse = z.infer<typeof deleteEntryResponseSchema>;
+
+export const copyPreviousIncomeResponseSchema = z.object({
+  competencia: competenciaSchema,
+  sourceCompetencia: competenciaSchema,
+  entries: z.array(entrySchema),
+});
+
+export type CopyPreviousIncomeResponse = z.infer<
+  typeof copyPreviousIncomeResponseSchema
+>;
+
+export interface UpdateEntryStoragePatch {
+  amountCents?: number;
+  occurredOn?: string;
+  competencia?: Competencia;
+  description?: string;
+  categoryId?: string | null;
+  cardId?: string | null;
+}
+
 export const MONTH_SUMMARY_STATUSES = [
   "positive",
   "exceeded",
@@ -452,6 +507,7 @@ export type ClosingSummary = z.infer<typeof closingSummarySchema>;
 export const monthSummaryResponseSchema = z.object({
   competencia: competenciaSchema,
   incomeCents: z.number().int().nonnegative(),
+  previousMonthIncomeCents: z.number().int().nonnegative(),
   expenseCents: z.number().int().nonnegative(),
   sobraCents: z.number().int(),
   incomeCount: z.number().int().nonnegative(),

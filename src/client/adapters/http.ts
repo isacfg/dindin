@@ -1,15 +1,19 @@
 import {
   categoriesListResponseSchema,
   categoryResponseSchema,
+  copyPreviousIncomeResponseSchema,
   createEntryResponseSchema,
   deleteCategoryResponseSchema,
+  deleteEntryResponseSchema,
   healthResponseSchema,
   meResponseSchema,
   monthSummaryResponseSchema,
   profileResponseSchema,
+  updateEntryResponseSchema,
   type CategoriesListResponse,
   type CategoryResponse,
   type Competencia,
+  type CopyPreviousIncomeResponse,
   type CreateCategoryRequest,
   type CreateEntryRequest,
   type DeleteCategoryRequest,
@@ -20,6 +24,7 @@ import {
   type MonthSummaryResponse,
   type Profile,
   type UpdateCategoryRequest,
+  type UpdateEntryRequest,
   type UpdateProfileRequest,
 } from "../../shared/index.ts";
 
@@ -49,6 +54,16 @@ export interface ApiClient {
     options?: DeleteCategoryRequest,
   ): Promise<DeleteCategoryResponse>;
   createEntry(token: string, payload: CreateEntryRequest): Promise<Entry>;
+  updateEntry(
+    token: string,
+    entryId: string,
+    patch: UpdateEntryRequest,
+  ): Promise<Entry>;
+  deleteEntry(token: string, entryId: string): Promise<string>;
+  copyPreviousIncome(
+    token: string,
+    competencia: Competencia,
+  ): Promise<CopyPreviousIncomeResponse>;
 }
 
 export class ApiClientError extends Error {
@@ -291,6 +306,48 @@ function createApiClientFromTransport(
         token,
       );
       return createEntryResponseSchema.parse(payload).entry;
+    },
+
+    async updateEntry(
+      token: string,
+      entryId: string,
+      patch: UpdateEntryRequest,
+    ): Promise<Entry> {
+      const payload = await requestJson(
+        `/api/entries/${encodeURIComponent(entryId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return updateEntryResponseSchema.parse(payload).entry;
+    },
+
+    async deleteEntry(token: string, entryId: string): Promise<string> {
+      const payload = await requestJson(
+        `/api/entries/${encodeURIComponent(entryId)}`,
+        {
+          method: "DELETE",
+        },
+        token,
+      );
+      return deleteEntryResponseSchema.parse(payload).deletedEntryId;
+    },
+
+    async copyPreviousIncome(
+      token: string,
+      competencia: Competencia,
+    ): Promise<CopyPreviousIncomeResponse> {
+      const payload = await requestJson(
+        `/api/months/${encodeURIComponent(competencia)}/copy-previous-income`,
+        {
+          method: "POST",
+        },
+        token,
+      );
+      return copyPreviousIncomeResponseSchema.parse(payload);
     },
   };
 }

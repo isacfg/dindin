@@ -57,6 +57,17 @@ function getDaysInMonth(competencia: Competencia): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+export function clampDateToCompetencia(
+  occurredOn: string,
+  targetCompetencia: Competencia,
+): string {
+  const day = Number(occurredOn.slice(8, 10));
+  const safeDay = Number.isFinite(day) && day >= 1 ? day : 1;
+  const maxDay = getDaysInMonth(targetCompetencia);
+  const clampedDay = Math.min(safeDay, maxDay);
+  return `${targetCompetencia}-${String(clampedDay).padStart(2, "0")}`;
+}
+
 export function getCurrentCompetencia(now: Date = new Date()): Competencia {
   const year = now.getUTCFullYear();
   const month = String(now.getUTCMonth() + 1).padStart(2, "0");
@@ -90,6 +101,7 @@ export function formatCompetenciaShort(
 export interface SummarizeCompetenciaInput {
   competencia: Competencia;
   entries: readonly Entry[];
+  previousMonthEntries?: readonly Entry[];
   categories: readonly Category[];
   cards: readonly Card[];
   now?: Date;
@@ -121,6 +133,7 @@ function computeDailyAverageCents(
 export function summarizeCompetencia({
   competencia,
   entries,
+  previousMonthEntries,
   categories,
   cards,
   now = new Date(),
@@ -142,6 +155,14 @@ export function summarizeCompetencia({
   const expenseEntries = monthEntries.filter(
     (entry) => entry.kind === "expense",
   );
+
+  const previousCompetencia = shiftCompetencia(competencia, -1);
+  const previousMonthIncomeCents = (previousMonthEntries ?? entries)
+    .filter(
+      (entry) =>
+        entry.competencia === previousCompetencia && entry.kind === "income",
+    )
+    .reduce((sum, entry) => sum + entry.amountCents, 0);
 
   const incomeCents = incomeEntries.reduce(
     (sum, entry) => sum + entry.amountCents,
@@ -255,6 +276,7 @@ export function summarizeCompetencia({
   return {
     competencia,
     incomeCents,
+    previousMonthIncomeCents,
     expenseCents,
     sobraCents,
     incomeCount: incomeEntries.length,

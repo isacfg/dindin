@@ -1,0 +1,907 @@
+import {
+  AlertCircle,
+  ArrowDownLeft,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Pencil,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Tags,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import {
+  CATEGORY_FLAVORS,
+  formatCompetenciaShort,
+  formatCurrencyBRL,
+  getCurrentCompetencia,
+  type Category,
+  type Competencia,
+  type CreateEntryRequest,
+  type Entry,
+  type MascotFlavorId,
+  type MonthSummaryResponse,
+  type ThemeMode,
+  type UpdateEntryRequest,
+} from "../../shared/index.ts";
+import { CategoryIcon } from "../components/CategoryIcon.tsx";
+import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
+import { DindinBot } from "../components/DindinBot.tsx";
+import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+
+export interface IncomeScreenProps {
+  summary: MonthSummaryResponse | null;
+  competencia: Competencia;
+  theme: ThemeMode;
+  mascotFlavor: MascotFlavorId;
+  referenceDate?: Date;
+  isDemo?: boolean;
+  isLoading?: boolean;
+  errorMessage?: string | null;
+  onRetry?: () => void;
+  onPreviousCompetencia: () => void;
+  onNextCompetencia: () => void;
+  onOpenPreferences?: () => void;
+  onOpenQuickAdd?: () => void;
+  onOpenCategories?: () => void;
+  onSelectTab?: (tab: DockTab) => void;
+  onCreateAccount?: () => void;
+  onResetDemo?: () => void;
+  onBackHome?: () => void;
+  onCreateIncome: (payload: CreateEntryRequest) => Promise<void>;
+  onUpdateEntry: (entryId: string, patch: UpdateEntryRequest) => Promise<void>;
+  onDeleteEntry: (entryId: string) => Promise<void>;
+  onCopyPreviousIncome: () => Promise<void>;
+}
+
+const RECENT_ENTRIES_LIMIT = 5;
+
+function toIsoDateUTC(date: Date): string {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getDefaultDateForCompetencia(
+  competencia: Competencia,
+  referenceDate?: Date,
+): string {
+  const ref = referenceDate ?? new Date();
+  if (competencia === getCurrentCompetencia(ref)) {
+    return toIsoDateUTC(ref);
+  }
+  return `${competencia}-05`;
+}
+
+function formatShortBrDate(isoDate: string): string {
+  const [, month, day] = isoDate.split("-");
+  if (!day || !month) return isoDate;
+  return `${day}/${month}`;
+}
+
+function formatCentsForInput(cents: number): string {
+  return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+function parseBRLInputToCents(raw: string): number | null {
+  const cleaned = raw
+    .trim()
+    .replace(/R\$/gi, "")
+    .replace(/[\s\u00A0]/g, "");
+  if (!cleaned) {
+    return null;
+  }
+
+  let normalized = cleaned;
+  if (cleaned.includes(",")) {
+    normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) {
+      return null;
+    }
+  } else if (cleaned.includes(".")) {
+    if (/^-?\d+\.\d{1,2}$/.test(cleaned)) {
+      normalized = cleaned;
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+      normalized = cleaned.replace(/\./g, "");
+    } else {
+      return null;
+    }
+  } else if (!/^-?\d+$/.test(cleaned)) {
+    return null;
+  }
+
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return Math.round(parsed * 100);
+}
+
+type ModalState =
+  | { kind: "closed" }
+  | { kind: "create-income" }
+  | { kind: "edit-entry"; entry: Entry };
+
+/**
+ * 04 · Ganho & Fechamento (Gelado Fosco & Companion Noturno) — UC-03 / UC-08 / DESIGN.md.
+ */
+export function IncomeScreen({
+  summary,
+  competencia,
+  theme,
+  mascotFlavor,
+  referenceDate,
+  isDemo = false,
+  isLoading = false,
+  errorMessage = null,
+  onRetry,
+  onPreviousCompetencia,
+  onNextCompetencia,
+  onOpenPreferences,
+  onOpenQuickAdd,
+  onOpenCategories,
+  onSelectTab,
+  onCreateAccount,
+  onResetDemo,
+  onBackHome,
+  onCreateIncome,
+  onUpdateEntry,
+  onDeleteEntry,
+  onCopyPreviousIncome,
+}: IncomeScreenProps) {
+  const [showAllEntries, setShowAllEntries] = useState(false);
+  const [modal, setModal] = useState<ModalState>({ kind: "closed" });
+  const [isCopyingPrevious, setIsCopyingPrevious] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+
+  // Estado controlado do modal (criação de fonte ou edição de lançamento)
+  const [formAmount, setFormAmount] = useState("");
+  const [formDescription, setFormDescription] = useState("");
+  const [formOccurredOn, setFormOccurredOn] = useState("");
+  const [formCategoryId, setFormCategoryId] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmittingModal, setIsSubmittingModal] = useState(false);
+
+  const competenciaLabel = formatCompetenciaShort(competencia, referenceDate);
+
+  const categoryById = useMemo(() => {
+    const map = new Map<string, Category>();
+    for (const cat of summary?.categories ?? []) {
+      map.set(cat.id, cat);
+    }
+    return map;
+  }, [summary?.categories]);
+
+  const incomeEntries = useMemo(
+    () => (summary?.entries ?? []).filter((entry) => entry.kind === "income"),
+    [summary?.entries],
+  );
+
+  const allEntries = summary?.entries ?? [];
+  const visibleEntries = showAllEntries
+    ? allEntries
+    : allEntries.slice(0, RECENT_ENTRIES_LIMIT);
+  const hasMoreEntries = allEntries.length > RECENT_ENTRIES_LIMIT;
+
+  const openCreateIncomeModal = () => {
+    setFormAmount("");
+    setFormDescription("");
+    setFormOccurredOn(getDefaultDateForCompetencia(competencia, referenceDate));
+    setFormCategoryId("");
+    setFormError(null);
+    setModal({ kind: "create-income" });
+  };
+
+  const openEditEntryModal = (entry: Entry) => {
+    setFormAmount(formatCentsForInput(entry.amountCents));
+    setFormDescription(entry.description);
+    setFormOccurredOn(entry.occurredOn);
+    setFormCategoryId(entry.categoryId ?? "");
+    setFormError(null);
+    setModal({ kind: "edit-entry", entry });
+  };
+
+  const closeModal = () => {
+    if (isSubmittingModal) return;
+    setModal({ kind: "closed" });
+    setFormError(null);
+  };
+
+  const handleEditPrimaryIncome = () => {
+    const primary = incomeEntries[0];
+    if (primary) {
+      openEditEntryModal(primary);
+    } else {
+      openCreateIncomeModal();
+    }
+  };
+
+  const handleCopyPrevious = async () => {
+    if (isCopyingPrevious) return;
+    setIsCopyingPrevious(true);
+    setCopyError(null);
+    try {
+      await onCopyPreviousIncome();
+    } catch (error) {
+      setCopyError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível repetir a renda do mês anterior.",
+      );
+    } finally {
+      setIsCopyingPrevious(false);
+    }
+  };
+
+  const handleSubmitModal = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (modal.kind === "closed" || isSubmittingModal) return;
+
+    const amountCents = parseBRLInputToCents(formAmount);
+    if (amountCents === null || amountCents <= 0) {
+      setFormError("Informe um valor maior que zero.");
+      return;
+    }
+
+    if (!formOccurredOn) {
+      setFormError("Informe a data do lançamento.");
+      return;
+    }
+
+    setIsSubmittingModal(true);
+    setFormError(null);
+
+    try {
+      if (modal.kind === "create-income") {
+        const trimmedDescription = formDescription.trim();
+        await onCreateIncome({
+          kind: "income",
+          amountCents,
+          occurredOn: formOccurredOn,
+          ...(trimmedDescription ? { description: trimmedDescription } : {}),
+        });
+      } else {
+        const entry = modal.entry;
+        const patch: UpdateEntryRequest = {
+          amountCents,
+          occurredOn: formOccurredOn,
+          description: formDescription.trim(),
+          ...(entry.kind === "expense" && formCategoryId
+            ? { categoryId: formCategoryId }
+            : {}),
+        };
+        await onUpdateEntry(entry.id, patch);
+      }
+      setModal({ kind: "closed" });
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível salvar as alterações.",
+      );
+    } finally {
+      setIsSubmittingModal(false);
+    }
+  };
+
+  const handleDeleteFromModal = async () => {
+    if (modal.kind !== "edit-entry" || isSubmittingModal) return;
+    setIsSubmittingModal(true);
+    setFormError(null);
+    try {
+      await onDeleteEntry(modal.entry.id);
+      setModal({ kind: "closed" });
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível excluir o lançamento.",
+      );
+    } finally {
+      setIsSubmittingModal(false);
+    }
+  };
+
+  const handleSelectTab = (tab: DockTab) => {
+    if (onSelectTab) {
+      onSelectTab(tab);
+      return;
+    }
+    if (tab === "home") {
+      onBackHome?.();
+    }
+  };
+
+  return (
+    <div className="flex flex-1 flex-col">
+      {isDemo && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-frost px-4 py-2 text-[11px]">
+          <div className="inline-flex items-center gap-1.5 font-semibold text-ink-muted">
+            <Eye className="h-3.5 w-3.5" strokeWidth={2.2} />
+            <span>Modo exemplo</span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {onCreateAccount && (
+              <button
+                type="button"
+                onClick={onCreateAccount}
+                className="font-semibold text-accent-limao-text hover:underline"
+              >
+                Criar conta
+              </button>
+            )}
+            {onResetDemo && (
+              <button
+                type="button"
+                onClick={onResetDemo}
+                className="inline-flex items-center gap-1 font-medium text-ink-muted hover:text-ink"
+              >
+                <RotateCcw className="h-3 w-3" strokeWidth={2.2} />
+                Reiniciar exemplo
+              </button>
+            )}
+            {onBackHome && (
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="font-medium text-ink-muted hover:text-ink"
+              >
+                Voltar ao início
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Cabeçalho: mini Dindin Bot + wordmark + seletor < Competência > */}
+      <header className="flex items-center justify-between px-[22px] pt-6 pb-2">
+        <button
+          type="button"
+          onClick={onOpenPreferences}
+          aria-label="Preferências e conta"
+          className="flex items-center gap-2 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
+        >
+          <DindinBot flavor={mascotFlavor} theme={theme} size="mini" />
+          <span className="font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink">
+            dindin
+          </span>
+        </button>
+
+        <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
+          <button
+            type="button"
+            onClick={onPreviousCompetencia}
+            aria-label="Mês anterior"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+          >
+            <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
+          </button>
+
+          <span
+            data-testid="competencia-label"
+            className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
+          >
+            {competenciaLabel}
+          </span>
+
+          <button
+            type="button"
+            onClick={onNextCompetencia}
+            aria-label="Próximo mês"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+          >
+            <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-[22px] pt-2 pb-4">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="dindin-error-banner flex items-center justify-between gap-2 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium"
+          >
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>{errorMessage}</span>
+            </span>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="shrink-0 font-semibold underline"
+              >
+                Tentar novamente
+              </button>
+            )}
+          </div>
+        )}
+
+        {isLoading && !summary ? (
+          <div className="flex flex-col gap-4 py-2" aria-busy="true">
+            <div className="h-40 w-full animate-pulse rounded-[22px] bg-surface-frost" />
+            <div className="h-20 w-full animate-pulse rounded-[16px] bg-surface-frost" />
+            <div className="h-32 w-full animate-pulse rounded-[16px] bg-surface-frost" />
+          </div>
+        ) : summary ? (
+          <>
+            {/* Cartão-âncora de renda mensal (#11151C claro / #151B23 Emerald Mist escuro) */}
+            <section
+              aria-label="Renda mensal"
+              className="dindin-income-anchor rounded-[22px] px-5 py-[18px]"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-semibold text-white/75">
+                  Renda de {competenciaLabel}
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  {incomeEntries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleEditPrimaryIncome}
+                      className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-white/15"
+                    >
+                      <Pencil className="h-3 w-3" strokeWidth={2.2} />
+                      <span>Editar</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openCreateIncomeModal}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#2CE08B]/15 px-2.5 py-1 text-[11px] font-semibold text-[#2CE08B] transition-colors hover:bg-[#2CE08B]/25"
+                  >
+                    <span>+ Fonte</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-2">
+                <CurrencyDisplay
+                  testId="income-total-value"
+                  cents={summary.incomeCents}
+                  className="text-[36px] leading-[1.06]"
+                  integerClassName="text-white"
+                  mutedClassName="text-white/65"
+                />
+              </div>
+
+              {incomeEntries.length > 0 ? (
+                <ul
+                  data-testid="income-sources-list"
+                  className="mt-4 flex flex-col gap-1.5 border-t border-white/10 pt-3"
+                >
+                  {incomeEntries.map((entry) => (
+                    <li key={entry.id}>
+                      <button
+                        type="button"
+                        onClick={() => openEditEntryModal(entry)}
+                        className="flex w-full items-center justify-between rounded-[11px] bg-white/6 px-3 py-2 text-left transition-colors hover:bg-white/10"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold text-white">
+                            {entry.description}
+                          </p>
+                          <p className="text-[11px] font-medium text-white/60">
+                            {formatShortBrDate(entry.occurredOn)}
+                          </p>
+                        </div>
+                        <span className="ml-3 shrink-0 text-[13px] font-semibold text-[#2CE08B] tabular-nums">
+                          {formatCurrencyBRL(entry.amountCents)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="mt-4 flex flex-col gap-2 border-t border-white/10 pt-3">
+                  {copyError && (
+                    <p
+                      role="alert"
+                      className="rounded-[10px] bg-white/10 px-3 py-1.5 text-[12px] font-medium text-[#FF7D93]"
+                    >
+                      {copyError}
+                    </p>
+                  )}
+
+                  {summary.previousMonthIncomeCents > 0 ? (
+                    <button
+                      type="button"
+                      disabled={isCopyingPrevious}
+                      onClick={() => void handleCopyPrevious()}
+                      className="flex w-full items-center justify-between rounded-full bg-[#2CE08B] px-4 py-2.5 text-[13px] font-semibold text-[#0D1015] transition-opacity hover:opacity-95 disabled:opacity-60"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Repeat className="h-4 w-4" strokeWidth={2.2} />
+                        <span>
+                          {isCopyingPrevious
+                            ? "Repetindo renda..."
+                            : "Repetir renda do mês anterior"}
+                        </span>
+                      </span>
+                      <span className="tabular-nums">
+                        {formatCurrencyBRL(summary.previousMonthIncomeCents)}
+                      </span>
+                    </button>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    onClick={openCreateIncomeModal}
+                    className={`flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-semibold transition-colors ${
+                      summary.previousMonthIncomeCents > 0
+                        ? "bg-white/10 text-white hover:bg-white/15"
+                        : "bg-[#2CE08B] text-[#0D1015] hover:opacity-95"
+                    }`}
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2.2} />
+                    <span>Informar renda do mês</span>
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Barra de Fechamento */}
+            <section
+              aria-label="Fechamento"
+              className="dindin-card-bordered rounded-[16px] px-[14px] py-[13px]"
+            >
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="font-display text-[15px] font-bold tracking-[-0.02em] text-ink">
+                  Fechamento
+                </h2>
+                <span className="text-[11px] font-medium text-ink-muted">
+                  Ritmo do mês
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div className="dindin-card-frost rounded-[12px] px-2.5 py-2">
+                  <p className="text-[11px] font-medium text-ink-muted">
+                    Média por dia
+                  </p>
+                  <p
+                    data-testid="closing-daily-average"
+                    className="mt-1 font-display text-[14px] font-bold text-ink tabular-nums"
+                  >
+                    {formatCurrencyBRL(summary.closing.dailyAverageCents)}
+                  </p>
+                </div>
+
+                <div className="dindin-card-frost rounded-[12px] px-2.5 py-2">
+                  <p className="text-[11px] font-medium text-ink-muted">
+                    Comprometido
+                  </p>
+                  <p
+                    data-testid="closing-committed-percent"
+                    className="mt-1 font-display text-[14px] font-bold text-ink tabular-nums"
+                  >
+                    {summary.closing.committedPercent}%
+                  </p>
+                </div>
+
+                <div className="dindin-card-frost rounded-[12px] px-2.5 py-2">
+                  <p className="text-[11px] font-medium text-ink-muted">
+                    Sobra prevista
+                  </p>
+                  <p
+                    data-testid="closing-projected-sobra"
+                    className={`mt-1 font-display text-[14px] font-bold tabular-nums ${
+                      summary.closing.projectedSobraCents < 0
+                        ? "text-[var(--dindin-error-text)]"
+                        : "text-accent-limao-text"
+                    }`}
+                  >
+                    {formatCurrencyBRL(summary.closing.projectedSobraCents)}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Últimos lançamentos */}
+            <section>
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="font-display text-[16px] font-bold tracking-[-0.02em] text-ink">
+                  Últimos lançamentos
+                </h2>
+                {hasMoreEntries && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllEntries((prev) => !prev)}
+                    className="text-[12px] font-semibold text-accent-limao-text hover:opacity-80"
+                  >
+                    {showAllEntries ? "Ver menos" : "Ver todos"}
+                  </button>
+                )}
+              </div>
+
+              {visibleEntries.length > 0 ? (
+                <ul
+                  data-testid="recent-entries-list"
+                  className="flex flex-col gap-2"
+                >
+                  {visibleEntries.map((entry) => {
+                    const category = entry.categoryId
+                      ? categoryById.get(entry.categoryId)
+                      : undefined;
+                    const palette = category
+                      ? CATEGORY_FLAVORS[category.flavor][theme]
+                      : null;
+
+                    return (
+                      <li key={entry.id}>
+                        <button
+                          type="button"
+                          onClick={() => openEditEntryModal(entry)}
+                          className="dindin-card-bordered flex w-full items-center justify-between rounded-[15px] px-[14px] py-[10px] text-left transition-colors hover:border-border-strong active:scale-[0.99]"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            {entry.kind === "income" ? (
+                              <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-accent-limao-soft text-accent-limao-text">
+                                <ArrowDownLeft
+                                  className="h-4 w-4"
+                                  strokeWidth={2.2}
+                                />
+                              </span>
+                            ) : (
+                              <span
+                                className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px]"
+                                style={{
+                                  backgroundColor:
+                                    palette?.softBg ?? "var(--dindin-surface-frost)",
+                                }}
+                              >
+                                <CategoryIcon
+                                  icon={category?.icon ?? "tag"}
+                                  color={
+                                    palette?.iconColor ?? "var(--dindin-ink-muted)"
+                                  }
+                                  className="h-4 w-4"
+                                />
+                              </span>
+                            )}
+
+                            <div className="min-w-0">
+                              <p className="truncate text-[14px] font-semibold leading-tight text-ink">
+                                {entry.description}
+                              </p>
+                              <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                                {entry.kind === "income"
+                                  ? "Renda"
+                                  : (category?.name ?? "Gasto")}{" "}
+                                · {formatShortBrDate(entry.occurredOn)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`ml-3 shrink-0 text-[14px] font-semibold tabular-nums ${
+                              entry.kind === "income"
+                                ? "text-accent-limao-text"
+                                : "text-ink"
+                            }`}
+                          >
+                            {entry.kind === "income" ? "+ " : ""}
+                            {formatCurrencyBRL(entry.amountCents)}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="dindin-card-bordered rounded-[15px] px-4 py-5 text-center">
+                  <p className="text-[13px] font-medium text-ink-muted">
+                    Nenhum lançamento em {competenciaLabel}.
+                  </p>
+                </div>
+              )}
+            </section>
+
+            {/* Barra Gerenciar categorias */}
+            <button
+              type="button"
+              onClick={onOpenCategories}
+              className="dindin-card-bordered flex items-center justify-between rounded-[15px] px-[14px] py-[12px] text-left transition-colors hover:border-border-strong active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-surface-frost text-ink-muted">
+                  <Tags className="h-4 w-4" strokeWidth={2} />
+                </span>
+                <div>
+                  <p className="text-[14px] font-semibold leading-tight text-ink">
+                    Gerenciar categorias
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                    {summary.categories.length} categorias ativas
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 text-ink-muted" strokeWidth={2} />
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      <FloatingDock
+        activeTab="income"
+        onSelectTab={handleSelectTab}
+        onQuickAdd={() => onOpenQuickAdd?.()}
+      />
+
+      {/* Modal: Adicionar fonte de renda ou Editar lançamento */}
+      {modal.kind !== "closed" && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+          onClick={closeModal}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="income-modal-title"
+            className="w-full max-w-[390px] rounded-t-[30px] bg-surface p-6 text-ink sm:rounded-[26px]"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2
+                id="income-modal-title"
+                className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink"
+              >
+                {modal.kind === "create-income"
+                  ? "Adicionar fonte de renda"
+                  : "Editar lançamento"}
+              </h2>
+              <button
+                type="button"
+                aria-label="Fechar modal"
+                onClick={closeModal}
+                className="dindin-card-frost inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-muted hover:text-ink"
+              >
+                <X className="h-4 w-4" strokeWidth={2.2} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(event) => void handleSubmitModal(event)}
+              className="mt-4 flex flex-col gap-3.5"
+            >
+              <div>
+                <label
+                  htmlFor="income-modal-amount"
+                  className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                >
+                  Valor (R$)
+                </label>
+                <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
+                  <input
+                    id="income-modal-amount"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Ex.: 4.600,00"
+                    value={formAmount}
+                    onChange={(event) => {
+                      setFormError(null);
+                      setFormAmount(event.target.value);
+                    }}
+                    className="w-full bg-transparent font-display text-[17px] font-bold text-ink outline-none placeholder:font-sans placeholder:text-[14px] placeholder:font-normal placeholder:text-ink-soft"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="income-modal-description"
+                  className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                >
+                  Descrição
+                </label>
+                <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
+                  <input
+                    id="income-modal-description"
+                    type="text"
+                    maxLength={120}
+                    placeholder={
+                      modal.kind === "create-income"
+                        ? "Ex.: Salário, Extra"
+                        : "Descrição do lançamento"
+                    }
+                    value={formDescription}
+                    onChange={(event) => {
+                      setFormError(null);
+                      setFormDescription(event.target.value);
+                    }}
+                    className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-soft"
+                  />
+                </div>
+              </div>
+
+              {modal.kind === "edit-entry" &&
+                modal.entry.kind === "expense" && (
+                  <div>
+                    <label
+                      htmlFor="income-modal-category"
+                      className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                    >
+                      Categoria
+                    </label>
+                    <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
+                      <select
+                        id="income-modal-category"
+                        value={formCategoryId}
+                        onChange={(event) => {
+                          setFormError(null);
+                          setFormCategoryId(event.target.value);
+                        }}
+                        className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
+                      >
+                        {(summary?.categories ?? []).map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+              <div>
+                <label
+                  htmlFor="income-modal-date"
+                  className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                >
+                  Data
+                </label>
+                <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
+                  <input
+                    id="income-modal-date"
+                    type="date"
+                    value={formOccurredOn}
+                    onChange={(event) => {
+                      setFormError(null);
+                      setFormOccurredOn(event.target.value);
+                    }}
+                    className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
+                  />
+                </div>
+              </div>
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="dindin-error-banner rounded-[12px] px-3.5 py-2.5 text-[12px] font-semibold"
+                >
+                  {formError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSubmittingModal}
+                className="dindin-cta-primary mt-1 flex h-[50px] w-full items-center justify-center rounded-full text-[14px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-60"
+              >
+                {isSubmittingModal ? "Salvando..." : "Salvar"}
+              </button>
+
+              {modal.kind === "edit-entry" && (
+                <button
+                  type="button"
+                  disabled={isSubmittingModal}
+                  onClick={() => void handleDeleteFromModal()}
+                  className="dindin-badge-goiaba inline-flex h-[44px] w-full items-center justify-center gap-2 rounded-full text-[13px] font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
+                >
+                  <Trash2 className="h-4 w-4" strokeWidth={2} />
+                  <span>Excluir lançamento</span>
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

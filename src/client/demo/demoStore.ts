@@ -1,12 +1,15 @@
 import {
   CATEGORY_FLAVORS,
   DEFAULT_CATEGORIES,
+  clampDateToCompetencia,
   createCategoryRequestSchema,
   createEntryRequestSchema,
   deleteCategoryRequestSchema,
   formatCurrencyBRL,
+  shiftCompetencia,
   summarizeCompetencia,
   updateCategoryRequestSchema,
+  updateEntryRequestSchema,
   type Card,
   type Category,
   type CategoryBreakdownItem,
@@ -26,6 +29,7 @@ import {
   type RecurrenceException,
   type ThemeMode,
   type UpdateCategoryRequest,
+  type UpdateEntryRequest,
 } from "../../shared/index.ts";
 
 export const DEMO_STORAGE_KEY = "dindin:demo-state";
@@ -507,6 +511,154 @@ export function addDemoEntry(
     ...state,
     activeCompetencia: competencia,
     entries: [entry, ...state.entries],
+  });
+}
+
+export function updateDemoEntry(
+  storage: Storage | null,
+  state: DemoState,
+  entryId: string,
+  patch: UpdateEntryRequest,
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
+): DemoState {
+  const parsed = updateEntryRequestSchema.parse(patch);
+  const existing = state.entries.find((item) => item.id === entryId);
+  if (!existing) {
+    throw new Error("Lançamento não encontrado.");
+  }
+
+  let nextCategoryId = existing.categoryId;
+  let nextCardId = existing.cardId;
+  let resolvedCategoryName: string | undefined;
+
+  if (existing.kind === "expense") {
+    if (parsed.categoryId !== undefined) {
+      if (parsed.categoryId === null) {
+        throw new Error("Gasto exige uma categoria válida.");
+      }
+      const category = state.categories.find((c) => c.id === parsed.categoryId);
+      if (!category) {
+        throw new Error("Categoria não encontrada.");
+      }
+      nextCategoryId = category.id;
+      resolvedCategoryName = category.name;
+    } else if (existing.categoryId) {
+      resolvedCategoryName = state.categories.find(
+        (c) => c.id === existing.categoryId,
+      )?.name;
+    }
+
+    if (parsed.cardId !== undefined) {
+      if (parsed.cardId === null) {
+        nextCardId = null;
+      } else {
+        const card = state.cards.find((c) => c.id === parsed.cardId);
+        if (!card) {
+          throw new Error("Cartão não encontrado.");
+        }
+        nextCardId = card.id;
+      }
+    }
+  } else {
+    if (parsed.categoryId != null || parsed.cardId != null) {
+      throw new Error("Ganho não deve informar categoria ou cartão.");
+    }
+  }
+
+  const nextOccurredOn = parsed.occurredOn ?? existing.occurredOn;
+  const nextCompetencia = (
+    parsed.occurredOn
+      ? parsed.occurredOn.slice(0, 7)
+      : existing.competencia
+  ) as Competencia;
+
+  let nextDescription = existing.description;
+  if (parsed.description !== undefined) {
+    const trimmed = parsed.description.trim();
+    const defaultDescription =
+      existing.kind === "expense"
+        ? (resolvedCategoryName ?? "Gasto")
+        : "Renda";
+    nextDescription = trimmed || defaultDescription;
+  }
+
+  const updated: Entry = {
+    ...existing,
+    amountCents: parsed.amountCents ?? existing.amountCents,
+    occurredOn: nextOccurredOn,
+    competencia: nextCompetencia,
+    description: nextDescription,
+    categoryId: nextCategoryId,
+    cardId: nextCardId,
+    updatedAt: now.toISOString(),
+  };
+
+  return saveDemoState(storage, {
+    ...state,
+    entries: state.entries.map((item) =>
+      item.id === entryId ? updated : item,
+    ),
+  });
+}
+
+export function deleteDemoEntry(
+  storage: Storage | null,
+  state: DemoState,
+  entryId: string,
+): DemoState {
+  const exists = state.entries.some((item) => item.id === entryId);
+  if (!exists) {
+    throw new Error("Lançamento não encontrado.");
+  }
+
+  return saveDemoState(storage, {
+    ...state,
+    entries: state.entries.filter((item) => item.id !== entryId),
+  });
+}
+
+export function copyPreviousDemoIncome(
+  storage: Storage | null,
+  state: DemoState,
+  competencia: Competencia,
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
+): DemoState {
+  const hasTargetIncome = state.entries.some(
+    (entry) => entry.competencia === competencia && entry.kind === "income",
+  );
+  if (hasTargetIncome) {
+    throw new Error("Esta competência já possui renda cadastrada.");
+  }
+
+  const sourceCompetencia = shiftCompetencia(competencia, -1);
+  const previousIncomes = state.entries.filter(
+    (entry) =>
+      entry.competencia === sourceCompetencia && entry.kind === "income",
+  );
+  if (previousIncomes.length === 0) {
+    throw new Error("Nenhuma renda encontrada no mês anterior.");
+  }
+
+  const timestamp = now.toISOString();
+  const copied: Entry[] = previousIncomes.map((source) => ({
+    id: `demo-ent-${crypto.randomUUID()}`,
+    userId: state.profile.userId,
+    kind: "income",
+    amountCents: source.amountCents,
+    occurredOn: clampDateToCompetencia(source.occurredOn, competencia),
+    competencia,
+    description: source.description,
+    categoryId: null,
+    cardId: null,
+    recurrenceId: null,
+    recurrenceMonth: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }));
+
+  return saveDemoState(storage, {
+    ...state,
+    entries: [...copied, ...state.entries],
   });
 }
 
