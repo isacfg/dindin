@@ -7,6 +7,7 @@ import {
   CreditCard,
   Eye,
   Pencil,
+  RefreshCw,
   Repeat,
   RotateCcw,
 } from "lucide-react";
@@ -40,6 +41,9 @@ export interface PanelScreenProps {
   errorMessage?: string | null;
   ownerScope?: MonthOwnerScope;
   partnerLabel?: string | null;
+  hasPluggyConnections?: boolean;
+  isSyncingPluggy?: boolean;
+  onSyncPluggy?: () => void;
   onChangeOwnerScope?: (scope: MonthOwnerScope) => void;
   onRetry?: () => void;
   onPreviousCompetencia: () => void;
@@ -92,6 +96,9 @@ export function PanelScreen({
   errorMessage = null,
   ownerScope = "all",
   partnerLabel = null,
+  hasPluggyConnections = false,
+  isSyncingPluggy = false,
+  onSyncPluggy,
   onChangeOwnerScope,
   onRetry,
   onPreviousCompetencia,
@@ -215,31 +222,48 @@ export function PanelScreen({
           </span>
         </button>
 
-        <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
-          <button
-            type="button"
-            onClick={onPreviousCompetencia}
-            aria-label="Mês anterior"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
-          >
-            <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
-          </button>
+        <div className="flex items-center gap-1.5">
+          {hasPluggyConnections && onSyncPluggy && (
+            <button
+              type="button"
+              disabled={isSyncingPluggy}
+              onClick={onSyncPluggy}
+              aria-label="Sincronizar bancos"
+              className="dindin-card-frost inline-flex h-9 w-9 items-center justify-center rounded-full text-ink transition-opacity hover:opacity-85 active:scale-95 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isSyncingPluggy ? "animate-spin" : ""}`}
+                strokeWidth={2.1}
+              />
+            </button>
+          )}
 
-          <span
-            data-testid="competencia-label"
-            className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
-          >
-            {competenciaLabel}
-          </span>
+          <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
+            <button
+              type="button"
+              onClick={onPreviousCompetencia}
+              aria-label="Mês anterior"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+            >
+              <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
+            </button>
 
-          <button
-            type="button"
-            onClick={onNextCompetencia}
-            aria-label="Próximo mês"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
-          >
-            <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
-          </button>
+            <span
+              data-testid="competencia-label"
+              className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
+            >
+              {competenciaLabel}
+            </span>
+
+            <button
+              type="button"
+              onClick={onNextCompetencia}
+              aria-label="Próximo mês"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+            >
+              <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+          </div>
         </div>
       </header>
 

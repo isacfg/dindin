@@ -129,6 +129,38 @@ function createSpyApiClient() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
     },
+    async listPluggyConnections() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async createPluggyConnection() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async updatePluggyConnection() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async deletePluggyConnection() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async updatePluggyAccount() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async syncPluggy() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async listPluggyRules() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async deletePluggyRule() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
   };
   return {
     apiClient,

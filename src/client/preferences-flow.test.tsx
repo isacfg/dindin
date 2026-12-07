@@ -404,6 +404,38 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
         apiCalls += 1;
         throw new Error("Não esperado");
       },
+      async listPluggyConnections() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async createPluggyConnection() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async updatePluggyConnection() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async deletePluggyConnection() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async updatePluggyAccount() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async syncPluggy() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async listPluggyRules() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async deletePluggyRule() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
     };
 
     const { unmount } = render(

@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Copy, LogOut, Moon, Sun, Users, X } from "lucide-react";
+import { AlertCircle, Check, ChevronRight, Copy, Landmark, LogOut, Moon, Sun, Users, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
   MASCOT_FLAVORS,
@@ -21,6 +21,8 @@ export interface PreferencesSheetProps {
   household?: Household | null;
   isHouseholdBusy?: boolean;
   householdError?: string | null;
+  pluggyConnectionsCount?: number;
+  onOpenOpenFinance?: () => void;
   onCreateHousehold?: (name?: string) => Promise<void> | void;
   onJoinHousehold?: (inviteCode: string) => Promise<void> | void;
   onLeaveHousehold?: () => Promise<void> | void;
@@ -47,6 +49,8 @@ export function PreferencesSheet({
   household = null,
   isHouseholdBusy = false,
   householdError = null,
+  pluggyConnectionsCount = 0,
+  onOpenOpenFinance,
   onCreateHousehold,
   onJoinHousehold,
   onLeaveHousehold,
@@ -272,6 +276,42 @@ export function PreferencesSheet({
             })}
           </div>
         </section>
+
+        {/* Seção Open Finance (Meu Pluggy) (visível quando autenticado) */}
+        {isAuthenticated && onOpenOpenFinance && (
+          <section className="mt-5" aria-label="Open Finance">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenOpenFinance();
+              }}
+              className="dindin-card-bordered flex w-full items-center justify-between rounded-[16px] px-3.5 py-3 text-left transition-colors hover:border-border-strong active:scale-[0.99]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-accent-limao-soft text-accent-limao-text">
+                  <Landmark className="h-4 w-4" strokeWidth={2.1} />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-semibold leading-tight text-ink">
+                    Open Finance (Meu Pluggy)
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] font-medium text-ink-muted">
+                    {pluggyConnectionsCount === 1
+                      ? "1 conexão ativa"
+                      : pluggyConnectionsCount > 1
+                        ? `${pluggyConnectionsCount} conexões ativas`
+                        : "Conectar bancos e cartões"}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-ink-muted"
+                strokeWidth={2}
+              />
+            </button>
+          </section>
+        )}
 
         {/* Seção Espaço do casal (visível quando autenticado) */}
         {isAuthenticated && (
