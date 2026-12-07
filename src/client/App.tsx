@@ -10,6 +10,7 @@ import {
   type MascotFlavorId,
   type MeResponse,
   type MonthSummaryResponse,
+  type RecurrenceScope,
   type ThemeMode,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
@@ -572,9 +573,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     }
   };
 
-  const handleDeleteEntry = async (entryId: string) => {
+  const handleDeleteEntry = async (
+    entryId: string,
+    scope?: RecurrenceScope,
+  ) => {
     if (account && accessToken) {
-      await resolvedClient.deleteEntry(accessToken, entryId);
+      await resolvedClient.deleteEntry(accessToken, entryId, scope);
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         activeCompetencia,
@@ -584,7 +588,15 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     }
 
     if (demoState) {
-      setDemoState(deleteDemoEntry(resolvedStorage, demoState, entryId));
+      setDemoState(
+        deleteDemoEntry(
+          resolvedStorage,
+          demoState,
+          entryId,
+          scope,
+          DEMO_REFERENCE_DATE,
+        ),
+      );
     }
   };
 

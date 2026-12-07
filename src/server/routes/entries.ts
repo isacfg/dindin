@@ -1,10 +1,15 @@
 import { Hono } from "hono";
 import {
   createEntryRequestSchema,
+  deleteEntryRequestSchema,
+  recurrenceScopeSchema,
+  shiftCompetencia,
   updateEntryRequestSchema,
   type Competencia,
   type CreateEntryResponse,
   type DeleteEntryResponse,
+  type Entry,
+  type RecurrenceScope,
   type UpdateEntryResponse,
   type UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
@@ -81,6 +86,29 @@ export function createEntriesRoutes(): Hono<AppBindings> {
     const description = trimmedDescription || defaultDescription;
     const competencia = input.occurredOn.slice(0, 7) as Competencia;
 
+    let recurrenceId: string | null = null;
+    let recurrenceMonth: Competencia | null = null;
+
+    if (input.isFixed === true) {
+      const dayOfMonth = Number(input.occurredOn.slice(8, 10));
+      const recurrence = await storage.createRecurrence(
+        user.id,
+        {
+          kind: input.kind,
+          amountCents: input.amountCents,
+          description,
+          categoryId: resolvedCategoryId,
+          cardId: resolvedCardId,
+          dayOfMonth,
+          startMonth: competencia,
+          endMonth: null,
+        },
+        now,
+      );
+      recurrenceId = recurrence.id;
+      recurrenceMonth = competencia;
+    }
+
     const entry = await storage.createEntry(
       user.id,
       {
@@ -91,6 +119,8 @@ export function createEntriesRoutes(): Hono<AppBindings> {
         description,
         categoryId: resolvedCategoryId,
         cardId: resolvedCardId,
+        recurrenceId,
+        recurrenceMonth,
       },
       now,
     );
@@ -212,7 +242,126 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       patch.description = trimmed || defaultDescription;
     }
 
-    const updated = await storage.updateEntry(user.id, entryId, patch, now);
+    let updated: Entry | null;
+
+    if (
+      existing.recurrenceId !== null &&
+      existing.recurrenceMonth !== null
+    ) {
+      const scope = input.scope ?? "single_month";
+      const targetMonth = existing.recurrenceMonth;
+
+      if (scope === "single_month") {
+        updated = await storage.updateEntry(user.id, entryId, patch, now);
+        if (updated) {
+          await storage.upsertRecurrenceException(
+            user.id,
+            {
+              recurrenceId: existing.recurrenceId,
+              competencia: targetMonth,
+              action: "override",
+              overrideEntryId: updated.id,
+            },
+            now,
+          );
+        }
+      } else {
+        const oldRecurrence = await storage.getRecurrenceById(
+          user.id,
+          existing.recurrenceId,
+        );
+        if (!oldRecurrence) {
+          updated = await storage.updateEntry(user.id, entryId, patch, now);
+        } else {
+          const nextAmountCents = patch.amountCents ?? existing.amountCents;
+          const nextDescription = patch.description ?? existing.description;
+          const nextCategoryId =
+            patch.categoryId !== undefined
+              ? patch.categoryId
+              : existing.categoryId;
+          const nextCardId =
+            patch.cardId !== undefined ? patch.cardId : existing.cardId;
+          const nextDayOfMonth =
+            patch.occurredOn !== undefined &&
+            patch.occurredOn !== existing.occurredOn
+              ? Number(patch.occurredOn.slice(8, 10))
+              : oldRecurrence.dayOfMonth;
+
+          if (targetMonth <= oldRecurrence.startMonth) {
+            await storage.updateRecurrence(
+              user.id,
+              oldRecurrence.id,
+              {
+                amountCents: nextAmountCents,
+                description: nextDescription,
+                categoryId: nextCategoryId,
+                cardId: nextCardId,
+                dayOfMonth: nextDayOfMonth,
+              },
+              now,
+            );
+            await storage.deleteRecurrenceEntriesFromMonth(
+              user.id,
+              oldRecurrence.id,
+              shiftCompetencia(targetMonth, 1),
+            );
+            await storage.deleteRecurrenceExceptionsFromMonth(
+              user.id,
+              oldRecurrence.id,
+              targetMonth,
+            );
+            updated = await storage.updateEntry(user.id, entryId, patch, now);
+          } else {
+            await storage.updateRecurrence(
+              user.id,
+              oldRecurrence.id,
+              {
+                endMonth: shiftCompetencia(targetMonth, -1),
+              },
+              now,
+            );
+            await storage.deleteRecurrenceEntriesFromMonth(
+              user.id,
+              oldRecurrence.id,
+              targetMonth,
+              existing.id,
+            );
+            await storage.deleteRecurrenceExceptionsFromMonth(
+              user.id,
+              oldRecurrence.id,
+              targetMonth,
+            );
+            const newRecurrence = await storage.createRecurrence(
+              user.id,
+              {
+                kind: existing.kind,
+                amountCents: nextAmountCents,
+                description: nextDescription,
+                categoryId: nextCategoryId,
+                cardId: nextCardId,
+                dayOfMonth: nextDayOfMonth,
+                startMonth: targetMonth,
+                endMonth: oldRecurrence.endMonth,
+              },
+              now,
+            );
+            updated = await storage.updateEntry(
+              user.id,
+              entryId,
+              {
+                ...patch,
+                recurrenceId: newRecurrence.id,
+                recurrenceMonth: targetMonth,
+              },
+              now,
+            );
+          }
+        }
+      }
+    } else {
+      updated = await storage.updateEntry(user.id, entryId, patch, now);
+    }
+
     if (!updated) {
       return c.json(
         errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
@@ -225,18 +374,120 @@ export function createEntriesRoutes(): Hono<AppBindings> {
   });
 
   router.delete("/entries/:id", requireAuth, async (c) => {
+    const queryScope = c.req.query("scope");
+    let parsedQueryScope: RecurrenceScope | undefined;
+    if (queryScope !== undefined) {
+      const result = recurrenceScopeSchema.safeParse(queryScope);
+      if (!result.success) {
+        return c.json(
+          errorResponse("VALIDATION_ERROR", "Escopo de recorrência inválido."),
+          400,
+        );
+      }
+      parsedQueryScope = result.data;
+    }
+
+    let parsedBodyScope: RecurrenceScope | undefined;
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(rawBody);
+      } catch {
+        return c.json(
+          errorResponse("VALIDATION_ERROR", "Corpo JSON inválido."),
+          400,
+        );
+      }
+      const parsedBody = deleteEntryRequestSchema.safeParse(rawJson);
+      if (!parsedBody.success) {
+        const message =
+          parsedBody.error.issues[0]?.message ??
+          "Escopo de recorrência inválido.";
+        return c.json(errorResponse("VALIDATION_ERROR", message), 400);
+      }
+      parsedBodyScope = parsedBody.data.scope;
+    }
+
+    const scope: RecurrenceScope =
+      parsedQueryScope ?? parsedBodyScope ?? "single_month";
+
     const entryId = c.req.param("id");
     const user = c.get("user");
     const storage = c.get("getStorage")(c.get("accessToken"));
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
-    const deleted = await storage.deleteEntry(user.id, entryId);
-    if (!deleted) {
+    const existing = await storage.getEntryById(user.id, entryId);
+    if (!existing) {
       return c.json(
         errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
         404,
       );
+    }
+
+    if (
+      existing.recurrenceId !== null &&
+      existing.recurrenceMonth !== null
+    ) {
+      const targetMonth = existing.recurrenceMonth;
+      if (scope === "single_month") {
+        await storage.upsertRecurrenceException(
+          user.id,
+          {
+            recurrenceId: existing.recurrenceId,
+            competencia: targetMonth,
+            action: "skip",
+            overrideEntryId: null,
+          },
+          now,
+        );
+        await storage.deleteEntry(user.id, entryId);
+      } else {
+        const oldRecurrence = await storage.getRecurrenceById(
+          user.id,
+          existing.recurrenceId,
+        );
+        if (!oldRecurrence || targetMonth <= oldRecurrence.startMonth) {
+          await storage.deleteRecurrenceEntriesFromMonth(
+            user.id,
+            existing.recurrenceId,
+            targetMonth,
+          );
+          await storage.deleteEntry(user.id, entryId);
+          if (oldRecurrence) {
+            await storage.deleteRecurrence(user.id, oldRecurrence.id);
+          }
+        } else {
+          await storage.updateRecurrence(
+            user.id,
+            oldRecurrence.id,
+            {
+              endMonth: shiftCompetencia(targetMonth, -1),
+            },
+            now,
+          );
+          await storage.deleteRecurrenceEntriesFromMonth(
+            user.id,
+            oldRecurrence.id,
+            targetMonth,
+          );
+          await storage.deleteRecurrenceExceptionsFromMonth(
+            user.id,
+            oldRecurrence.id,
+            targetMonth,
+          );
+          await storage.deleteEntry(user.id, entryId);
+        }
+      }
+    } else {
+      const deleted = await storage.deleteEntry(user.id, entryId);
+      if (!deleted) {
+        return c.json(
+          errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
+          404,
+        );
+      }
     }
 
     const responseBody: DeleteEntryResponse = { deletedEntryId: entryId };

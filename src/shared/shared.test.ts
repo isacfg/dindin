@@ -6,6 +6,7 @@ import {
   MASCOT_FLAVORS,
   amountCentsSchema,
   categoryFlavorSchema,
+  clampDayToCompetencia,
   competenciaSchema,
   formatCompactBRL,
   formatCurrencyBRL,
@@ -105,5 +106,12 @@ describe("Domínio compartilhado (src/shared)", () => {
     expect(amountCentsSchema.safeParse(0).success).toBe(false);
     expect(amountCentsSchema.safeParse(-100).success).toBe(false);
     expect(amountCentsSchema.safeParse(12.5).success).toBe(false);
+  });
+
+  it("ajusta o dia da recorrência ao último dia válido da competência via clampDayToCompetencia", () => {
+    expect(clampDayToCompetencia(31, "2026-02")).toBe("2026-02-28");
+    expect(clampDayToCompetencia(31, "2028-02")).toBe("2028-02-29");
+    expect(clampDayToCompetencia(31, "2027-04")).toBe("2027-04-30");
+    expect(clampDayToCompetencia(5, "2027-01")).toBe("2027-01-05");
   });
 });

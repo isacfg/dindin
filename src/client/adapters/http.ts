@@ -23,6 +23,7 @@ import {
   type MeResponse,
   type MonthSummaryResponse,
   type Profile,
+  type RecurrenceScope,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
   type UpdateProfileRequest,
@@ -59,7 +60,11 @@ export interface ApiClient {
     entryId: string,
     patch: UpdateEntryRequest,
   ): Promise<Entry>;
-  deleteEntry(token: string, entryId: string): Promise<string>;
+  deleteEntry(
+    token: string,
+    entryId: string,
+    scope?: RecurrenceScope,
+  ): Promise<string>;
   copyPreviousIncome(
     token: string,
     competencia: Competencia,
@@ -325,9 +330,14 @@ function createApiClientFromTransport(
       return updateEntryResponseSchema.parse(payload).entry;
     },
 
-    async deleteEntry(token: string, entryId: string): Promise<string> {
+    async deleteEntry(
+      token: string,
+      entryId: string,
+      scope?: RecurrenceScope,
+    ): Promise<string> {
+      const suffix = scope ? `?scope=${encodeURIComponent(scope)}` : "";
       const payload = await requestJson(
-        `/api/entries/${encodeURIComponent(entryId)}`,
+        `/api/entries/${encodeURIComponent(entryId)}${suffix}`,
         {
           method: "DELETE",
         },

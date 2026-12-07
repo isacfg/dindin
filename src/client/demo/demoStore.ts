@@ -2,6 +2,7 @@ import {
   CATEGORY_FLAVORS,
   DEFAULT_CATEGORIES,
   clampDateToCompetencia,
+  clampDayToCompetencia,
   createCategoryRequestSchema,
   createEntryRequestSchema,
   deleteCategoryRequestSchema,
@@ -27,6 +28,7 @@ import {
   type Profile,
   type Recurrence,
   type RecurrenceException,
+  type RecurrenceScope,
   type ThemeMode,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
@@ -399,13 +401,121 @@ export function saveDemoState(
   return state;
 }
 
+function upsertDemoExceptionInList(
+  exceptions: readonly RecurrenceException[],
+  userId: string,
+  recurrenceId: string,
+  competencia: Competencia,
+  action: RecurrenceException["action"],
+  overrideEntryId: string | null,
+  now: Date,
+): RecurrenceException[] {
+  const existingIndex = exceptions.findIndex(
+    (item) =>
+      item.recurrenceId === recurrenceId && item.competencia === competencia,
+  );
+  if (existingIndex >= 0) {
+    return exceptions.map((item, idx) =>
+      idx === existingIndex ? { ...item, action, overrideEntryId } : item,
+    );
+  }
+  return [
+    ...exceptions,
+    {
+      id: `demo-exc-${crypto.randomUUID()}`,
+      userId,
+      recurrenceId,
+      competencia,
+      action,
+      overrideEntryId,
+      createdAt: now.toISOString(),
+    },
+  ];
+}
+
+function buildMaterializedEntriesForCompetencia(
+  state: DemoState,
+  competencia: Competencia,
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
+): Entry[] {
+  const exceptionIds = new Set(
+    state.recurrenceExceptions
+      .filter((ex) => ex.competencia === competencia)
+      .map((ex) => ex.recurrenceId),
+  );
+  const existingRecurrenceIds = new Set(
+    state.entries
+      .filter(
+        (entry) =>
+          entry.recurrenceId !== null && entry.recurrenceMonth === competencia,
+      )
+      .map((entry) => entry.recurrenceId as string),
+  );
+
+  const timestamp = now.toISOString();
+  const created: Entry[] = [];
+
+  for (const rec of state.recurrences) {
+    const isActive =
+      rec.startMonth <= competencia &&
+      (rec.endMonth === null || competencia <= rec.endMonth);
+
+    if (
+      !isActive ||
+      exceptionIds.has(rec.id) ||
+      existingRecurrenceIds.has(rec.id)
+    ) {
+      continue;
+    }
+
+    created.push({
+      id: `demo-ent-${rec.id}-${competencia}`,
+      userId: state.profile.userId,
+      kind: rec.kind,
+      amountCents: rec.amountCents,
+      occurredOn: clampDayToCompetencia(rec.dayOfMonth, competencia),
+      competencia,
+      description: rec.description,
+      categoryId: rec.categoryId,
+      cardId: rec.cardId,
+      recurrenceId: rec.id,
+      recurrenceMonth: competencia,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+  }
+
+  return created;
+}
+
+function materializeDemoStateForCompetencia(
+  state: DemoState,
+  competencia: Competencia,
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
+): DemoState {
+  const created = buildMaterializedEntriesForCompetencia(state, competencia, now);
+  if (created.length === 0) {
+    return state;
+  }
+  return {
+    ...state,
+    entries: [...created, ...state.entries],
+  };
+}
+
 export function loadDemoState(storage: Storage | null): DemoState {
   try {
     const raw = storage?.getItem(DEMO_STORAGE_KEY);
     if (raw) {
       const parsed: unknown = JSON.parse(raw);
       if (isValidDemoState(parsed)) {
-        return parsed;
+        const materialized = materializeDemoStateForCompetencia(
+          parsed,
+          parsed.activeCompetencia,
+        );
+        return materialized === parsed
+          ? parsed
+          : saveDemoState(storage, materialized);
       }
     }
   } catch {
@@ -424,10 +534,18 @@ export function setDemoCompetencia(
   state: DemoState,
   competencia: Competencia,
 ): DemoState {
-  return saveDemoState(storage, {
-    ...state,
-    activeCompetencia: competencia,
-  });
+  const withTarget = materializeDemoStateForCompetencia(
+    {
+      ...state,
+      activeCompetencia: competencia,
+    },
+    competencia,
+  );
+  const withPrev = materializeDemoStateForCompetencia(
+    withTarget,
+    shiftCompetencia(competencia, -1),
+  );
+  return saveDemoState(storage, withPrev);
 }
 
 export interface UpdateDemoProfilePatch {
@@ -491,6 +609,31 @@ export function addDemoEntry(
   const competencia = parsed.occurredOn.slice(0, 7) as Competencia;
   const timestamp = now.toISOString();
 
+  let recurrenceId: string | null = null;
+  let recurrenceMonth: Competencia | null = null;
+  let nextRecurrences = state.recurrences;
+
+  if (parsed.isFixed === true) {
+    const dayOfMonth = Number(parsed.occurredOn.slice(8, 10));
+    const recurrence: Recurrence = {
+      id: `demo-rec-${crypto.randomUUID()}`,
+      userId: state.profile.userId,
+      kind: parsed.kind,
+      amountCents: parsed.amountCents,
+      description,
+      categoryId: resolvedCategoryId,
+      cardId: resolvedCardId,
+      dayOfMonth,
+      startMonth: competencia,
+      endMonth: null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    recurrenceId = recurrence.id;
+    recurrenceMonth = competencia;
+    nextRecurrences = [recurrence, ...state.recurrences];
+  }
+
   const entry: Entry = {
     id: `demo-ent-${crypto.randomUUID()}`,
     userId: state.profile.userId,
@@ -501,17 +644,24 @@ export function addDemoEntry(
     description,
     categoryId: resolvedCategoryId,
     cardId: resolvedCardId,
-    recurrenceId: null,
-    recurrenceMonth: null,
+    recurrenceId,
+    recurrenceMonth,
     createdAt: timestamp,
     updatedAt: timestamp,
   };
 
-  return saveDemoState(storage, {
-    ...state,
-    activeCompetencia: competencia,
-    entries: [entry, ...state.entries],
-  });
+  const updatedState = materializeDemoStateForCompetencia(
+    {
+      ...state,
+      activeCompetencia: competencia,
+      recurrences: nextRecurrences,
+      entries: [entry, ...state.entries],
+    },
+    competencia,
+    now,
+  );
+
+  return saveDemoState(storage, updatedState);
 }
 
 export function updateDemoEntry(
@@ -582,22 +732,133 @@ export function updateDemoEntry(
     nextDescription = trimmed || defaultDescription;
   }
 
+  const nextAmountCents = parsed.amountCents ?? existing.amountCents;
+  const timestamp = now.toISOString();
+
+  let nextEntries = state.entries;
+  let nextRecurrences = state.recurrences;
+  let nextExceptions = state.recurrenceExceptions;
+  let nextRecurrenceId = existing.recurrenceId;
+  let nextRecurrenceMonth = existing.recurrenceMonth;
+
+  if (existing.recurrenceId !== null && existing.recurrenceMonth !== null) {
+    const scope: RecurrenceScope = parsed.scope ?? "single_month";
+    const targetMonth = existing.recurrenceMonth;
+
+    if (scope === "single_month") {
+      nextExceptions = upsertDemoExceptionInList(
+        nextExceptions,
+        state.profile.userId,
+        existing.recurrenceId,
+        targetMonth,
+        "override",
+        existing.id,
+        now,
+      );
+    } else {
+      const oldRecurrence = state.recurrences.find(
+        (rec) => rec.id === existing.recurrenceId,
+      );
+      if (oldRecurrence) {
+        const nextDayOfMonth =
+          parsed.occurredOn !== undefined &&
+          parsed.occurredOn !== existing.occurredOn
+            ? Number(parsed.occurredOn.slice(8, 10))
+            : oldRecurrence.dayOfMonth;
+
+        if (targetMonth <= oldRecurrence.startMonth) {
+          nextRecurrences = nextRecurrences.map((rec) =>
+            rec.id === oldRecurrence.id
+              ? {
+                  ...rec,
+                  amountCents: nextAmountCents,
+                  description: nextDescription,
+                  categoryId: nextCategoryId,
+                  cardId: nextCardId,
+                  dayOfMonth: nextDayOfMonth,
+                  updatedAt: timestamp,
+                }
+              : rec,
+          );
+          const nextMonth = shiftCompetencia(targetMonth, 1);
+          nextEntries = nextEntries.filter(
+            (item) =>
+              !(
+                item.recurrenceId === oldRecurrence.id &&
+                item.recurrenceMonth !== null &&
+                item.recurrenceMonth >= nextMonth
+              ),
+          );
+          nextExceptions = nextExceptions.filter(
+            (ex) =>
+              !(
+                ex.recurrenceId === oldRecurrence.id &&
+                ex.competencia >= targetMonth
+              ),
+          );
+        } else {
+          const prevMonth = shiftCompetencia(targetMonth, -1);
+          nextRecurrences = nextRecurrences.map((rec) =>
+            rec.id === oldRecurrence.id
+              ? { ...rec, endMonth: prevMonth, updatedAt: timestamp }
+              : rec,
+          );
+          nextEntries = nextEntries.filter(
+            (item) =>
+              !(
+                item.recurrenceId === oldRecurrence.id &&
+                item.recurrenceMonth !== null &&
+                item.recurrenceMonth >= targetMonth &&
+                item.id !== existing.id
+              ),
+          );
+          nextExceptions = nextExceptions.filter(
+            (ex) =>
+              !(
+                ex.recurrenceId === oldRecurrence.id &&
+                ex.competencia >= targetMonth
+              ),
+          );
+          const newRecurrence: Recurrence = {
+            id: `demo-rec-${crypto.randomUUID()}`,
+            userId: state.profile.userId,
+            kind: existing.kind,
+            amountCents: nextAmountCents,
+            description: nextDescription,
+            categoryId: nextCategoryId,
+            cardId: nextCardId,
+            dayOfMonth: nextDayOfMonth,
+            startMonth: targetMonth,
+            endMonth: oldRecurrence.endMonth,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          };
+          nextRecurrences = [newRecurrence, ...nextRecurrences];
+          nextRecurrenceId = newRecurrence.id;
+          nextRecurrenceMonth = targetMonth;
+        }
+      }
+    }
+  }
+
   const updated: Entry = {
     ...existing,
-    amountCents: parsed.amountCents ?? existing.amountCents,
+    amountCents: nextAmountCents,
     occurredOn: nextOccurredOn,
     competencia: nextCompetencia,
     description: nextDescription,
     categoryId: nextCategoryId,
     cardId: nextCardId,
-    updatedAt: now.toISOString(),
+    recurrenceId: nextRecurrenceId,
+    recurrenceMonth: nextRecurrenceMonth,
+    updatedAt: timestamp,
   };
 
   return saveDemoState(storage, {
     ...state,
-    entries: state.entries.map((item) =>
-      item.id === entryId ? updated : item,
-    ),
+    recurrences: nextRecurrences,
+    recurrenceExceptions: nextExceptions,
+    entries: nextEntries.map((item) => (item.id === entryId ? updated : item)),
   });
 }
 
@@ -605,15 +866,87 @@ export function deleteDemoEntry(
   storage: Storage | null,
   state: DemoState,
   entryId: string,
+  scope: RecurrenceScope = "single_month",
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
 ): DemoState {
-  const exists = state.entries.some((item) => item.id === entryId);
-  if (!exists) {
+  const existing = state.entries.find((item) => item.id === entryId);
+  if (!existing) {
     throw new Error("Lançamento não encontrado.");
+  }
+
+  let nextEntries = state.entries;
+  let nextRecurrences = state.recurrences;
+  let nextExceptions = state.recurrenceExceptions;
+
+  if (existing.recurrenceId !== null && existing.recurrenceMonth !== null) {
+    const targetMonth = existing.recurrenceMonth;
+    if (scope === "single_month") {
+      nextExceptions = upsertDemoExceptionInList(
+        nextExceptions,
+        state.profile.userId,
+        existing.recurrenceId,
+        targetMonth,
+        "skip",
+        null,
+        now,
+      );
+      nextEntries = nextEntries.filter((item) => item.id !== entryId);
+    } else {
+      const oldRecurrence = state.recurrences.find(
+        (rec) => rec.id === existing.recurrenceId,
+      );
+      if (!oldRecurrence || targetMonth <= oldRecurrence.startMonth) {
+        nextEntries = nextEntries.filter(
+          (item) =>
+            item.id !== entryId &&
+            !(
+              item.recurrenceId === existing.recurrenceId &&
+              item.recurrenceMonth !== null &&
+              item.recurrenceMonth >= targetMonth
+            ),
+        );
+        if (oldRecurrence) {
+          nextRecurrences = nextRecurrences.filter(
+            (rec) => rec.id !== oldRecurrence.id,
+          );
+          nextExceptions = nextExceptions.filter(
+            (ex) => ex.recurrenceId !== oldRecurrence.id,
+          );
+        }
+      } else {
+        const prevMonth = shiftCompetencia(targetMonth, -1);
+        nextRecurrences = nextRecurrences.map((rec) =>
+          rec.id === oldRecurrence.id
+            ? { ...rec, endMonth: prevMonth, updatedAt: now.toISOString() }
+            : rec,
+        );
+        nextEntries = nextEntries.filter(
+          (item) =>
+            item.id !== entryId &&
+            !(
+              item.recurrenceId === oldRecurrence.id &&
+              item.recurrenceMonth !== null &&
+              item.recurrenceMonth >= targetMonth
+            ),
+        );
+        nextExceptions = nextExceptions.filter(
+          (ex) =>
+            !(
+              ex.recurrenceId === oldRecurrence.id &&
+              ex.competencia >= targetMonth
+            ),
+        );
+      }
+    }
+  } else {
+    nextEntries = nextEntries.filter((item) => item.id !== entryId);
   }
 
   return saveDemoState(storage, {
     ...state,
-    entries: state.entries.filter((item) => item.id !== entryId),
+    recurrences: nextRecurrences,
+    recurrenceExceptions: nextExceptions,
+    entries: nextEntries,
   });
 }
 
@@ -667,9 +1000,21 @@ export function summarizeDemoCompetencia(
   competencia: Competencia = state.activeCompetencia,
   now: Date = new Date("2026-12-18T12:00:00.000Z"),
 ): MonthSummaryResponse {
+  const previousCompetencia = shiftCompetencia(competencia, -1);
+  const withCurrent = materializeDemoStateForCompetencia(
+    state,
+    competencia,
+    now,
+  );
+  const withPrev = materializeDemoStateForCompetencia(
+    withCurrent,
+    previousCompetencia,
+    now,
+  );
+
   return summarizeCompetencia({
     competencia,
-    entries: state.entries,
+    entries: withPrev.entries,
     categories: state.categories,
     cards: state.cards,
     now,

@@ -383,7 +383,7 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
       />,
     );
 
-    // Modo Exemplo: navega de Dezembro para Jan 2027 localmente
+    // Modo Exemplo: navega de Dezembro para Jan 2027 (projeção automática) e Novembro (vazio) localmente
     await user.click(
       screen.getByRole("button", { name: /Ver painel com exemplo/i }),
     );
@@ -394,8 +394,16 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
     expect(screen.getByTestId("competencia-label")).toHaveTextContent(
       "Jan 2027",
     );
+    expect(screen.getByTestId("demo-sobra-value")).toHaveTextContent(
+      "R$ 2.800,00",
+    );
+    await user.click(screen.getByRole("button", { name: /Mês anterior/i }));
+    await user.click(screen.getByRole("button", { name: /Mês anterior/i }));
+    expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+      "Novembro",
+    );
     expect(
-      screen.getByText(/Nenhum lançamento em Jan 2027/i),
+      screen.getByText(/Nenhum lançamento em Novembro/i),
     ).toBeInTheDocument();
 
     // Volta ao início e entra na conta real

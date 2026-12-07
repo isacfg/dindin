@@ -10,6 +10,7 @@ import {
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
+import { materializeRecurrencesForCompetencia } from "../services/recurrences.ts";
 
 export function createMonthsRoutes(): Hono<AppBindings> {
   const router = new Hono<AppBindings>();
@@ -39,8 +40,13 @@ export function createMonthsRoutes(): Hono<AppBindings> {
     const previousCompetencia = shiftCompetencia(competencia, -1);
     const [cards, entries, previousMonthEntries] = await Promise.all([
       storage.listCards(user.id),
-      storage.listEntriesByCompetencia(user.id, competencia),
-      storage.listEntriesByCompetencia(user.id, previousCompetencia),
+      materializeRecurrencesForCompetencia(storage, user.id, competencia, now),
+      materializeRecurrencesForCompetencia(
+        storage,
+        user.id,
+        previousCompetencia,
+        now,
+      ),
     ]);
 
     const summary = summarizeCompetencia({
