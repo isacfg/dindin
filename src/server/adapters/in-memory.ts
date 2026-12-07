@@ -8,6 +8,7 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  UpdateCategoryPatch,
   UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 import type {
@@ -15,6 +16,20 @@ import type {
   AuthenticatedUser,
   StorageAdapter,
 } from "./types.ts";
+
+function tallyByCategory(
+  items: Iterable<{ userId: string; categoryId: string | null }>,
+  userId: string,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const item of items) {
+    if (item.userId !== userId || !item.categoryId) {
+      continue;
+    }
+    counts[item.categoryId] = (counts[item.categoryId] ?? 0) + 1;
+  }
+  return counts;
+}
 
 export class InMemoryAuthAdapter implements AuthAdapter {
   private readonly tokens = new Map<string, AuthenticatedUser>();
@@ -98,6 +113,103 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     }
 
     return created;
+  }
+
+  async countEntriesByCategory(userId: string): Promise<Record<string, number>> {
+    return tallyByCategory(this.entries.values(), userId);
+  }
+
+  async countRecurrencesByCategory(
+    userId: string,
+  ): Promise<Record<string, number>> {
+    return tallyByCategory(this.recurrences.values(), userId);
+  }
+
+  async updateCategory(
+    userId: string,
+    categoryId: string,
+    patch: UpdateCategoryPatch,
+    now: Date = new Date(),
+  ): Promise<Category | null> {
+    const existing = this.categories.get(categoryId);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
+
+    const nextName =
+      patch.name !== undefined ? patch.name.trim() : existing.name;
+    const normalized = nextName.toLowerCase();
+    for (const candidate of this.categories.values()) {
+      if (
+        candidate.userId === userId &&
+        candidate.id !== categoryId &&
+        candidate.name.trim().toLowerCase() === normalized
+      ) {
+        throw new Error(
+          `Categoria "${nextName}" já existe para este usuário.`,
+        );
+      }
+    }
+
+    const updated: Category = {
+      ...existing,
+      name: nextName,
+      icon: patch.icon ?? existing.icon,
+      flavor: patch.flavor ?? existing.flavor,
+      updatedAt: now.toISOString(),
+    };
+    this.categories.set(categoryId, updated);
+    return { ...updated };
+  }
+
+  async reassignAndDeleteCategory(
+    userId: string,
+    categoryId: string,
+    targetCategoryId: string | null,
+    now: Date = new Date(),
+  ): Promise<{ deleted: boolean; movedEntriesCount: number }> {
+    const existing = this.categories.get(categoryId);
+    if (!existing || existing.userId !== userId) {
+      return { deleted: false, movedEntriesCount: 0 };
+    }
+
+    const timestamp = now.toISOString();
+    let movedEntriesCount = 0;
+
+    for (const [id, entry] of this.entries.entries()) {
+      if (entry.userId === userId && entry.categoryId === categoryId) {
+        if (targetCategoryId === null) {
+          throw new Error(
+            "Não é possível excluir categoria com lançamentos vinculados sem reatribuição.",
+          );
+        }
+        this.entries.set(id, {
+          ...entry,
+          categoryId: targetCategoryId,
+          updatedAt: timestamp,
+        });
+        movedEntriesCount += 1;
+      }
+    }
+
+    for (const [id, recurrence] of this.recurrences.entries()) {
+      if (recurrence.userId === userId && recurrence.categoryId === categoryId) {
+        if (targetCategoryId === null) {
+          throw new Error(
+            "Não é possível excluir categoria com recorrências vinculadas sem reatribuição.",
+          );
+        }
+        this.recurrences.set(id, {
+          ...recurrence,
+          categoryId: targetCategoryId,
+          updatedAt: timestamp,
+        });
+        movedEntriesCount += 1;
+      }
+    }
+
+    this.categories.delete(categoryId);
+    return { deleted: true, movedEntriesCount };
   }
 
   async listCards(userId: string): Promise<Card[]> {
@@ -222,6 +334,12 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   seedEntries(entries: readonly Entry[]): void {
     for (const entry of entries) {
       this.entries.set(entry.id, { ...entry });
+    }
+  }
+
+  seedRecurrences(recurrences: readonly Recurrence[]): void {
+    for (const recurrence of recurrences) {
+      this.recurrences.set(recurrence.id, { ...recurrence });
     }
   }
 

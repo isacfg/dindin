@@ -16,6 +16,7 @@ import type {
   RecurrenceException,
   RecurrenceExceptionAction,
   ThemeMode,
+  UpdateCategoryPatch,
   UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 import type {
@@ -318,6 +319,135 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return (data ?? [])
       .map(mapCategoryRow)
       .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  private async countByCategoryTable(
+    table: "entries" | "recurrences",
+    userId: string,
+  ): Promise<Record<string, number>> {
+    const { data, error } = await this.client
+      .from(table)
+      .select("category_id")
+      .eq("user_id", userId)
+      .not("category_id", "is", null)
+      .returns<Array<{ category_id: string | null }>>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao contar vínculos em ${table}: ${error.message}`,
+      );
+    }
+
+    const counts: Record<string, number> = {};
+    for (const row of data ?? []) {
+      if (!row.category_id) continue;
+      counts[row.category_id] = (counts[row.category_id] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  async countEntriesByCategory(userId: string): Promise<Record<string, number>> {
+    return this.countByCategoryTable("entries", userId);
+  }
+
+  async countRecurrencesByCategory(
+    userId: string,
+  ): Promise<Record<string, number>> {
+    return this.countByCategoryTable("recurrences", userId);
+  }
+
+  async updateCategory(
+    userId: string,
+    categoryId: string,
+    patch: UpdateCategoryPatch,
+  ): Promise<Category | null> {
+    const updatePayload: {
+      name?: string;
+      icon?: CategoryIconId;
+      flavor?: CategoryFlavorId;
+    } = {};
+
+    if (patch.name !== undefined) {
+      updatePayload.name = patch.name.trim();
+    }
+    if (patch.icon !== undefined) {
+      updatePayload.icon = patch.icon;
+    }
+    if (patch.flavor !== undefined) {
+      updatePayload.flavor = patch.flavor;
+    }
+
+    const { data, error } = await this.client
+      .from("categories")
+      .update(updatePayload)
+      .eq("user_id", userId)
+      .eq("id", categoryId)
+      .select("*")
+      .maybeSingle<CategoryRow>();
+
+    if (error) {
+      throw new Error(`Falha ao atualizar categoria: ${error.message}`);
+    }
+
+    return data ? mapCategoryRow(data) : null;
+  }
+
+  async reassignAndDeleteCategory(
+    userId: string,
+    categoryId: string,
+    targetCategoryId: string | null,
+  ): Promise<{ deleted: boolean; movedEntriesCount: number }> {
+    let movedEntriesCount = 0;
+
+    if (targetCategoryId !== null) {
+      const { data: movedEntries, error: entriesError } = await this.client
+        .from("entries")
+        .update({ category_id: targetCategoryId })
+        .eq("user_id", userId)
+        .eq("category_id", categoryId)
+        .select("id")
+        .returns<Array<{ id: string }>>();
+
+      if (entriesError) {
+        throw new Error(
+          `Falha ao reatribuir lançamentos: ${entriesError.message}`,
+        );
+      }
+      movedEntriesCount += movedEntries?.length ?? 0;
+
+      const { data: movedRecurrences, error: recurrencesError } =
+        await this.client
+          .from("recurrences")
+          .update({ category_id: targetCategoryId })
+          .eq("user_id", userId)
+          .eq("category_id", categoryId)
+          .select("id")
+          .returns<Array<{ id: string }>>();
+
+      if (recurrencesError) {
+        throw new Error(
+          `Falha ao reatribuir recorrências: ${recurrencesError.message}`,
+        );
+      }
+      movedEntriesCount += movedRecurrences?.length ?? 0;
+    }
+
+    const { data: deletedRow, error: deleteError } = await this.client
+      .from("categories")
+      .delete()
+      .eq("user_id", userId)
+      .eq("id", categoryId)
+      .select("id")
+      .maybeSingle<{ id: string }>();
+
+    if (deleteError) {
+      throw new Error(`Falha ao excluir categoria: ${deleteError.message}`);
+    }
+
+    return {
+      deleted: Boolean(deletedRow),
+      movedEntriesCount,
+    };
   }
 
   async listCards(userId: string): Promise<Card[]> {

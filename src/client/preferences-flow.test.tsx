@@ -340,6 +340,22 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
         apiCalls += 1;
         throw new Error("Não esperado");
       },
+      async listCategories() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async createCategory() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async updateCategory() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async deleteCategory() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
       async createEntry() {
         apiCalls += 1;
         throw new Error("Não esperado");

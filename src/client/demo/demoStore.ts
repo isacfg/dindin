@@ -2,17 +2,23 @@ import {
   CATEGORY_FLAVORS,
   DEFAULT_CATEGORIES,
   clampDateToCompetencia,
+  createCategoryRequestSchema,
   createEntryRequestSchema,
+  deleteCategoryRequestSchema,
   formatCurrencyBRL,
   shiftCompetencia,
   summarizeCompetencia,
+  updateCategoryRequestSchema,
   updateEntryRequestSchema,
   type Card,
   type Category,
   type CategoryBreakdownItem,
   type CategoryFlavorId,
   type Competencia,
+  type CreateCategoryRequest,
   type CreateEntryRequest,
+  type DeleteCategoryRequest,
+  type DeleteCategoryResponse,
   type Entry,
   type InvoiceItem,
   type InvoiceSummary,
@@ -22,6 +28,7 @@ import {
   type Recurrence,
   type RecurrenceException,
   type ThemeMode,
+  type UpdateCategoryRequest,
   type UpdateEntryRequest,
 } from "../../shared/index.ts";
 
@@ -695,6 +702,251 @@ export function describeFlavorColor(
   theme: "light" | "dark",
 ) {
   return CATEGORY_FLAVORS[flavor][theme];
+}
+
+function normalizeCategoryName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export function countDemoEntriesByCategory(
+  state: DemoState,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const entry of state.entries) {
+    if (!entry.categoryId) continue;
+    counts[entry.categoryId] = (counts[entry.categoryId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function countDemoLinkedItemsByCategory(
+  state: DemoState,
+): Record<string, number> {
+  const counts = countDemoEntriesByCategory(state);
+  for (const recurrence of state.recurrences) {
+    if (!recurrence.categoryId) continue;
+    counts[recurrence.categoryId] = (counts[recurrence.categoryId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function createDemoCategory(
+  storage: Storage | null,
+  state: DemoState,
+  input: CreateCategoryRequest,
+  now: Date = new Date(),
+): { state: DemoState; category: Category } {
+  const parsed = createCategoryRequestSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(
+      parsed.error.issues[0]?.message ?? "Dados da categoria inválidos.",
+    );
+  }
+
+  const normalized = normalizeCategoryName(parsed.data.name);
+  if (
+    state.categories.some(
+      (cat) => normalizeCategoryName(cat.name) === normalized,
+    )
+  ) {
+    throw new Error("Já existe uma categoria com esse nome.");
+  }
+
+  const maxSortOrder = state.categories.reduce(
+    (max, cat) => Math.max(max, cat.sortOrder),
+    -1,
+  );
+  const timestamp = now.toISOString();
+  const category: Category = {
+    id: `demo-cat-${crypto.randomUUID()}`,
+    userId: DEMO_USER_ID,
+    name: parsed.data.name,
+    icon: parsed.data.icon,
+    flavor: parsed.data.flavor,
+    isDefault: false,
+    sortOrder: maxSortOrder + 1,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  const nextState = saveDemoState(storage, {
+    ...state,
+    categories: [...state.categories, category],
+  });
+
+  return { state: nextState, category };
+}
+
+export function updateDemoCategory(
+  storage: Storage | null,
+  state: DemoState,
+  categoryId: string,
+  patch: UpdateCategoryRequest,
+  now: Date = new Date(),
+): { state: DemoState; category: Category } {
+  const parsed = updateCategoryRequestSchema.safeParse(patch);
+  if (!parsed.success) {
+    throw new Error(
+      parsed.error.issues[0]?.message ?? "Dados da categoria inválidos.",
+    );
+  }
+
+  const existing = state.categories.find((cat) => cat.id === categoryId);
+  if (!existing) {
+    throw new Error("Categoria não encontrada.");
+  }
+
+  if (parsed.data.name !== undefined) {
+    const normalized = normalizeCategoryName(parsed.data.name);
+    if (
+      state.categories.some(
+        (cat) =>
+          cat.id !== categoryId &&
+          normalizeCategoryName(cat.name) === normalized,
+      )
+    ) {
+      throw new Error("Já existe uma categoria com esse nome.");
+    }
+  }
+
+  const updated: Category = {
+    ...existing,
+    name: parsed.data.name ?? existing.name,
+    icon: parsed.data.icon ?? existing.icon,
+    flavor: parsed.data.flavor ?? existing.flavor,
+    updatedAt: now.toISOString(),
+  };
+
+  const nextState = saveDemoState(storage, {
+    ...state,
+    categories: state.categories.map((cat) =>
+      cat.id === categoryId ? updated : cat,
+    ),
+  });
+
+  return { state: nextState, category: updated };
+}
+
+export function deleteDemoCategory(
+  storage: Storage | null,
+  state: DemoState,
+  categoryId: string,
+  options?: DeleteCategoryRequest,
+  now: Date = new Date(),
+): { state: DemoState; result: DeleteCategoryResponse } {
+  const target = state.categories.find((cat) => cat.id === categoryId);
+  if (!target) {
+    throw new Error("Categoria não encontrada.");
+  }
+
+  if (state.categories.length <= 1) {
+    throw new Error("Você precisa manter pelo menos uma categoria ativa.");
+  }
+
+  const parsedOptions = deleteCategoryRequestSchema.safeParse(options ?? {});
+  if (!parsedOptions.success) {
+    throw new Error(
+      parsedOptions.error.issues[0]?.message ??
+        "Parâmetros de exclusão inválidos.",
+    );
+  }
+
+  const linkedCounts = countDemoLinkedItemsByCategory(state);
+  const linkedCount = linkedCounts[categoryId] ?? 0;
+  const { reassignToCategoryId, useOutros } = parsedOptions.data;
+
+  if (linkedCount > 0 && !reassignToCategoryId && !useOutros) {
+    throw new Error(
+      "Escolha outra categoria ou Outros antes de excluir esta categoria.",
+    );
+  }
+
+  const timestamp = now.toISOString();
+  let categories = [...state.categories];
+  let resolvedTargetId: string | null = null;
+
+  if (reassignToCategoryId) {
+    const validTarget = categories.find(
+      (cat) => cat.id === reassignToCategoryId && cat.id !== categoryId,
+    );
+    if (!validTarget) {
+      throw new Error("Categoria de destino inválida para reatribuição.");
+    }
+    resolvedTargetId = validTarget.id;
+  } else if (useOutros && linkedCount > 0) {
+    if (normalizeCategoryName(target.name) === "outros") {
+      throw new Error("Escolha outra categoria ativa antes de excluir Outros.");
+    }
+    const existingOutros = categories.find(
+      (cat) =>
+        cat.id !== categoryId && normalizeCategoryName(cat.name) === "outros",
+    );
+    if (existingOutros) {
+      resolvedTargetId = existingOutros.id;
+    } else {
+      const maxSortOrder = categories.reduce(
+        (max, cat) => Math.max(max, cat.sortOrder),
+        -1,
+      );
+      const outrosCategory: Category = {
+        id: `demo-cat-outros-${crypto.randomUUID()}`,
+        userId: DEMO_USER_ID,
+        name: "Outros",
+        icon: "tag",
+        flavor: "cupuacu",
+        isDefault: false,
+        sortOrder: maxSortOrder + 1,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      categories.push(outrosCategory);
+      resolvedTargetId = outrosCategory.id;
+    }
+  }
+
+  let movedEntriesCount = 0;
+  const entries = state.entries.map((entry) => {
+    if (entry.categoryId !== categoryId) {
+      return entry;
+    }
+    movedEntriesCount += 1;
+    return {
+      ...entry,
+      categoryId: resolvedTargetId,
+      updatedAt: timestamp,
+    };
+  });
+
+  const recurrences = state.recurrences.map((recurrence) => {
+    if (recurrence.categoryId !== categoryId) {
+      return recurrence;
+    }
+    movedEntriesCount += 1;
+    return {
+      ...recurrence,
+      categoryId: resolvedTargetId,
+      updatedAt: timestamp,
+    };
+  });
+
+  categories = categories.filter((cat) => cat.id !== categoryId);
+
+  const nextState = saveDemoState(storage, {
+    ...state,
+    categories,
+    entries,
+    recurrences,
+  });
+
+  return {
+    state: nextState,
+    result: {
+      deletedCategoryId: categoryId,
+      reassignedToCategoryId: resolvedTargetId,
+      movedEntriesCount,
+      categories,
+    },
+  };
 }
 
 export { formatCurrencyBRL };
