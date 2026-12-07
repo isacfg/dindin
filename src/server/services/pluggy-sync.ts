@@ -611,15 +611,26 @@ export async function syncPluggyConnection(
 
       const billCompetenciaById = new Map<string, Competencia>();
       if (account.type === "CREDIT") {
-        const bills = await pluggyAdapter.listBills(
-          credentials,
-          account.pluggyAccountId,
-        );
-        for (const bill of bills) {
-          const month = bill.dueDate.slice(0, 7);
-          if (COMPETENCIA_REGEX.test(month)) {
-            billCompetenciaById.set(bill.id, month);
+        try {
+          const bills = await pluggyAdapter.listBills(
+            credentials,
+            account.pluggyAccountId,
+          );
+          for (const bill of bills) {
+            const month =
+              typeof bill.dueDate === "string" ? bill.dueDate.slice(0, 7) : "";
+            if (COMPETENCIA_REGEX.test(month)) {
+              billCompetenciaById.set(bill.id, month);
+            }
           }
+        } catch (billError) {
+          if (
+            billError instanceof PluggyAdapterError &&
+            billError.code === "PLUGGY_AUTH_FAILED"
+          ) {
+            throw billError;
+          }
+          // Alguns conectores Open Finance não expõem /bills; segue usando occurredOn.
         }
       }
 

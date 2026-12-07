@@ -628,15 +628,17 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
     });
   });
 
-  it("HttpPluggyAdapter faz cache de apiKey, pagina /transactions e mapeia erros 401/404", async () => {
+  it("HttpPluggyAdapter faz cache de apiKey, pagina /v2/transactions por cursor e mapeia erros 401/404/410", async () => {
     let nowMs = 1_000_000;
     let authCalls = 0;
+    const requestedUrls: string[] = [];
 
     const adapter = new HttpPluggyAdapter({
       baseUrl: "https://api.pluggy.test",
       now: () => nowMs,
       fetchImpl: async (input) => {
         const url = String(input);
+        requestedUrls.push(url);
         if (url === "https://api.pluggy.test/auth") {
           authCalls += 1;
           return new Response(JSON.stringify({ apiKey: `key-${authCalls}` }), {
@@ -652,16 +654,30 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
         if (url === "https://api.pluggy.test/items/item-missing") {
           return new Response("Not found", { status: 404 });
         }
-        if (url.includes("/transactions?") && url.includes("page=1")) {
+        if (url.includes("/transactions?") && !url.includes("/v2/transactions")) {
           return new Response(
             JSON.stringify({
-              page: 1,
-              totalPages: 2,
+              code: 410,
+              codeDescription: "ENDPOINT_DEPRECATED",
+              message: "Use /v2/transactions",
+            }),
+            { status: 410 },
+          );
+        }
+        if (
+          url.includes("/v2/transactions?") &&
+          url.includes("accountId=acc-1") &&
+          url.includes("dateFrom=2026-12-01") &&
+          url.includes("dateTo=2026-12-31") &&
+          !url.includes("after=")
+        ) {
+          return new Response(
+            JSON.stringify({
+              next: "?accountId=acc-1&dateFrom=2026-12-01&dateTo=2026-12-31&after=cursor-page-2",
               results: [
                 {
                   id: "tx-1",
-                  accountId: "acc-1",
-                  date: "2026-12-01",
+                  date: "2026-12-01T10:00:00.000Z",
                   description: "Tx 1",
                   amount: 10,
                   type: "DEBIT",
@@ -671,16 +687,18 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
             { status: 200 },
           );
         }
-        if (url.includes("/transactions?") && url.includes("page=2")) {
+        if (
+          url.includes("/v2/transactions?") &&
+          url.includes("after=cursor-page-2")
+        ) {
           return new Response(
             JSON.stringify({
-              page: 2,
-              totalPages: 2,
+              next: null,
               results: [
                 {
                   id: "tx-2",
                   accountId: "acc-1",
-                  date: "2026-12-02",
+                  date: "2026-12-02T12:00:00.000Z",
                   description: "Tx 2",
                   amount: 20,
                   type: "DEBIT",
@@ -699,13 +717,19 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
     expect(item.connector?.name).toBe("Itaú");
     expect(authCalls).toBe(1);
 
-    // Reutiliza apiKey em cache dentro da janela de 100 minutos
+    // Reutiliza apiKey em cache dentro da janela de 100 minutos e percorre cursor /v2/transactions
     const txs = await adapter.listTransactions(creds, "acc-1", {
       from: "2026-12-01",
       to: "2026-12-31",
     });
     expect(txs).toHaveLength(2);
     expect(txs.map((t) => t.id)).toEqual(["tx-1", "tx-2"]);
+    expect(txs.every((t) => t.accountId === "acc-1")).toBe(true);
+    expect(
+      requestedUrls.some(
+        (u) => u.includes("/transactions?") && !u.includes("/v2/transactions"),
+      ),
+    ).toBe(false);
     expect(authCalls).toBe(1);
 
     // Após 101 minutos, renova a apiKey

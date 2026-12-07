@@ -98,8 +98,8 @@ export interface PluggyAdapter {
 
 const DEFAULT_PLUGGY_BASE_URL = "https://api.pluggy.ai";
 const API_KEY_TTL_MS = 100 * 60 * 1000;
-const TRANSACTIONS_PAGE_SIZE = 500;
 const BILLS_PAGE_SIZE = 100;
+const MAX_CURSOR_PAGES = 100;
 
 interface CachedApiKey {
   apiKey: string;
@@ -121,6 +121,47 @@ interface PluggyPaginatedResponse<T> {
   results?: T[];
   page?: number;
   totalPages?: number;
+}
+
+interface PluggyCursorPaginatedResponse<T> {
+  results?: T[];
+  next?: string | null;
+}
+
+function resolveNextCursorPath(
+  basePath: string,
+  next: string | null | undefined,
+  baseUrl: string,
+  baseParams: URLSearchParams,
+): string | null {
+  if (!next) {
+    return null;
+  }
+  const trimmed = next.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.startsWith("?")) {
+    return `${basePath}${trimmed}`;
+  }
+  if (trimmed.startsWith("/")) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    try {
+      const nextUrl = new URL(trimmed);
+      const expectedOrigin = new URL(baseUrl).origin;
+      if (nextUrl.origin !== expectedOrigin) {
+        return null;
+      }
+      return `${nextUrl.pathname}${nextUrl.search}`;
+    } catch {
+      return null;
+    }
+  }
+  const nextParams = new URLSearchParams(baseParams);
+  nextParams.set("after", trimmed);
+  return `${basePath}?${nextParams.toString()}`;
 }
 
 export interface HttpPluggyAdapterOptions {
@@ -263,9 +304,25 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       }
 
       if (!response.ok) {
+        let detail = "";
+        try {
+          const text = await response.text();
+          if (text) {
+            const parsed = JSON.parse(text) as {
+              codeDescription?: string;
+              message?: string;
+            };
+            const candidate = parsed.codeDescription || parsed.message || "";
+            if (typeof candidate === "string" && candidate.trim()) {
+              detail = ` - ${candidate.trim().slice(0, 120)}`;
+            }
+          }
+        } catch {
+          // Ignora corpo de erro que não seja JSON válido.
+        }
         throw new PluggyAdapterError(
           "PLUGGY_UPSTREAM_ERROR",
-          `Erro na API do Meu Pluggy (HTTP ${response.status}).`,
+          `Erro na API do Meu Pluggy (HTTP ${response.status}${detail}).`,
           response.status,
         );
       }
@@ -347,24 +404,64 @@ export class HttpPluggyAdapter implements PluggyAdapter {
     accountId: string,
     options?: { from?: string; to?: string },
   ): Promise<PluggyRemoteTransaction[]> {
-    return this.fetchAllPages<PluggyRemoteTransaction>(
-      credentials,
-      (page) => {
-        const params = new URLSearchParams({
-          accountId,
-          page: String(page),
-          pageSize: String(TRANSACTIONS_PAGE_SIZE),
-        });
-        if (options?.from) {
-          params.set("from", options.from);
-        }
-        if (options?.to) {
-          params.set("to", options.to);
-        }
-        return `/transactions?${params.toString()}`;
-      },
-      "Conta do Meu Pluggy não encontrada ao listar transações.",
-    );
+    const basePath = "/v2/transactions";
+    const baseParams = new URLSearchParams({ accountId });
+    if (options?.from) {
+      baseParams.set("dateFrom", options.from);
+    }
+    if (options?.to) {
+      baseParams.set("dateTo", options.to);
+    }
+
+    const allResults: PluggyRemoteTransaction[] = [];
+    const seenPaths = new Set<string>();
+    let nextPath: string | null = `${basePath}?${baseParams.toString()}`;
+
+    for (
+      let pageCount = 0;
+      nextPath !== null && pageCount < MAX_CURSOR_PAGES;
+      pageCount += 1
+    ) {
+      if (seenPaths.has(nextPath)) {
+        break;
+      }
+      seenPaths.add(nextPath);
+
+      const payload:
+        | PluggyCursorPaginatedResponse<PluggyRemoteTransaction>
+        | PluggyRemoteTransaction[] = await this.requestJson(
+        credentials,
+        nextPath,
+        "Conta do Meu Pluggy não encontrada ao listar transações.",
+      );
+
+      if (Array.isArray(payload)) {
+        allResults.push(
+          ...payload.map((tx) => ({
+            ...tx,
+            accountId: tx.accountId ?? accountId,
+          })),
+        );
+        break;
+      }
+
+      const pageResults = payload.results ?? [];
+      allResults.push(
+        ...pageResults.map((tx) => ({
+          ...tx,
+          accountId: tx.accountId ?? accountId,
+        })),
+      );
+
+      nextPath = resolveNextCursorPath(
+        basePath,
+        payload.next,
+        this.baseUrl,
+        baseParams,
+      );
+    }
+
+    return allResults;
   }
 
   async listBills(
