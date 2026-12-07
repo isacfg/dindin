@@ -11,10 +11,12 @@ import {
   type Entry,
   type InvoiceItem,
   type InvoiceSummary,
+  type MascotFlavorId,
   type MonthSummaryResponse,
   type Profile,
   type Recurrence,
   type RecurrenceException,
+  type ThemeMode,
 } from "../../shared/index.ts";
 
 export const DEMO_STORAGE_KEY = "dindin:demo-state";
@@ -412,6 +414,34 @@ export function setDemoCompetencia(
   return saveDemoState(storage, {
     ...state,
     activeCompetencia: competencia,
+  });
+}
+
+export interface UpdateDemoProfilePatch {
+  theme?: ThemeMode;
+  mascotFlavor?: MascotFlavorId;
+  displayName?: string;
+}
+
+export function updateDemoProfile(
+  storage: Storage | null,
+  state: DemoState,
+  patch: UpdateDemoProfilePatch,
+  now: Date = new Date(),
+): DemoState {
+  return saveDemoState(storage, {
+    ...state,
+    profile: {
+      ...state.profile,
+      ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
+      ...(patch.mascotFlavor !== undefined
+        ? { mascotFlavor: patch.mascotFlavor }
+        : {}),
+      ...(patch.displayName !== undefined
+        ? { displayName: patch.displayName }
+        : {}),
+      updatedAt: now.toISOString(),
+    },
   });
 }
 

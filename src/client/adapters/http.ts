@@ -2,16 +2,21 @@ import {
   healthResponseSchema,
   meResponseSchema,
   monthSummaryResponseSchema,
+  profileResponseSchema,
   type Competencia,
   type HealthResponse,
   type MeResponse,
   type MonthSummaryResponse,
+  type Profile,
+  type UpdateProfileRequest,
 } from "../../shared/index.ts";
 
 export interface ApiClient {
   getHealth(): Promise<HealthResponse>;
   onboarding(token: string, displayName?: string): Promise<MeResponse>;
   getMe(token: string): Promise<MeResponse>;
+  getProfile(token: string): Promise<Profile>;
+  updateProfile(token: string, patch: UpdateProfileRequest): Promise<Profile>;
   getMonthSummary(
     token: string,
     competencia: Competencia,
@@ -126,6 +131,31 @@ function createApiClientFromTransport(
     async getMe(token: string): Promise<MeResponse> {
       const payload = await requestJson("/api/me", { method: "GET" }, token);
       return meResponseSchema.parse(payload);
+    },
+
+    async getProfile(token: string): Promise<Profile> {
+      const payload = await requestJson(
+        "/api/profile",
+        { method: "GET" },
+        token,
+      );
+      return profileResponseSchema.parse(payload).profile;
+    },
+
+    async updateProfile(
+      token: string,
+      patch: UpdateProfileRequest,
+    ): Promise<Profile> {
+      const payload = await requestJson(
+        "/api/profile",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return profileResponseSchema.parse(payload).profile;
     },
 
     async getMonthSummary(
