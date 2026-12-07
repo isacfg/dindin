@@ -7,6 +7,7 @@ import type {
   CategoryIconId,
   Competencia,
   CreateCategoryInput,
+  CreateEntryInput,
   Entry,
   EntryKind,
   MascotFlavorId,
@@ -351,6 +352,34 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return (data ?? []).map(mapEntryRow);
+  }
+
+  async createEntry(
+    userId: string,
+    input: CreateEntryInput,
+  ): Promise<Entry> {
+    const { data, error } = await this.client
+      .from("entries")
+      .insert({
+        user_id: userId,
+        kind: input.kind,
+        amount_cents: input.amountCents,
+        occurred_on: input.occurredOn,
+        competencia: input.competencia,
+        description: input.description.trim(),
+        category_id: input.categoryId,
+        card_id: input.cardId,
+        recurrence_id: input.recurrenceId ?? null,
+        recurrence_month: input.recurrenceMonth ?? null,
+      })
+      .select("*")
+      .single<EntryRow>();
+
+    if (error) {
+      throw new Error(`Falha ao criar lançamento: ${error.message}`);
+    }
+
+    return mapEntryRow(data);
   }
 
   async listRecurrences(userId: string): Promise<Recurrence[]> {
