@@ -4,6 +4,8 @@ export interface CurrencyDisplayProps {
   cents: number;
   testId?: string;
   className?: string;
+  integerClassName?: string;
+  mutedClassName?: string;
 }
 
 /**
@@ -14,6 +16,8 @@ export function CurrencyDisplay({
   cents,
   testId,
   className = "",
+  integerClassName = "text-ink",
+  mutedClassName = "text-ink-soft",
 }: CurrencyDisplayProps) {
   const { sign, symbol, integerPart, decimalPart } = splitCurrencyParts(cents);
 
@@ -22,12 +26,12 @@ export function CurrencyDisplay({
       data-testid={testId}
       className={`inline-flex items-baseline font-display font-extrabold tracking-[-0.035em] tabular-nums ${className}`.trim()}
     >
-      <span className="mr-1.5 text-[0.52em] font-bold text-ink-soft">
+      <span className={`mr-1.5 text-[0.52em] font-bold ${mutedClassName}`}>
         {sign}
         {symbol}{" "}
       </span>
-      <span className="text-ink">{integerPart}</span>
-      <span className="text-[0.63em] font-bold text-ink-soft">
+      <span className={integerClassName}>{integerPart}</span>
+      <span className={`text-[0.63em] font-bold ${mutedClassName}`}>
         {decimalPart}
       </span>
     </span>

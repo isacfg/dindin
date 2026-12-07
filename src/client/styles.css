@@ -226,3 +226,15 @@
   background-color: var(--dindin-error-soft);
   color: var(--dindin-error-text);
 }
+
+.dindin-income-anchor {
+  background-color: #11151c;
+  color: #ffffff;
+}
+
+[data-theme="dark"] .dindin-income-anchor {
+  background-color: #151b23;
+  background-image: var(--dindin-emerald-mist);
+  border: 1px solid #263544;
+  color: #f4f6f9;
+}

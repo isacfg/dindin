@@ -8,6 +8,7 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 import type {
   AuthAdapter,
@@ -140,6 +141,58 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     };
     this.entries.set(entry.id, entry);
     return { ...entry };
+  }
+
+  async getEntryById(userId: string, entryId: string): Promise<Entry | null> {
+    const entry = this.entries.get(entryId);
+    if (!entry || entry.userId !== userId) {
+      return null;
+    }
+    return { ...entry };
+  }
+
+  async updateEntry(
+    userId: string,
+    entryId: string,
+    patch: UpdateEntryStoragePatch,
+    now: Date = new Date(),
+  ): Promise<Entry | null> {
+    const existing = this.entries.get(entryId);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
+
+    const updated: Entry = {
+      ...existing,
+      ...(patch.amountCents !== undefined
+        ? { amountCents: patch.amountCents }
+        : {}),
+      ...(patch.occurredOn !== undefined
+        ? { occurredOn: patch.occurredOn }
+        : {}),
+      ...(patch.competencia !== undefined
+        ? { competencia: patch.competencia }
+        : {}),
+      ...(patch.description !== undefined
+        ? { description: patch.description.trim() }
+        : {}),
+      ...(patch.categoryId !== undefined
+        ? { categoryId: patch.categoryId }
+        : {}),
+      ...(patch.cardId !== undefined ? { cardId: patch.cardId } : {}),
+      updatedAt: now.toISOString(),
+    };
+    this.entries.set(entryId, updated);
+    return { ...updated };
+  }
+
+  async deleteEntry(userId: string, entryId: string): Promise<boolean> {
+    const existing = this.entries.get(entryId);
+    if (!existing || existing.userId !== userId) {
+      return false;
+    }
+    this.entries.delete(entryId);
+    return true;
   }
 
   async listRecurrences(userId: string): Promise<Recurrence[]> {

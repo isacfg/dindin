@@ -16,6 +16,7 @@ import type {
   RecurrenceException,
   RecurrenceExceptionAction,
   ThemeMode,
+  UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 import type {
   AuthAdapter,
@@ -380,6 +381,77 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return mapEntryRow(data);
+  }
+
+  async getEntryById(userId: string, entryId: string): Promise<Entry | null> {
+    const { data, error } = await this.client
+      .from("entries")
+      .select("*")
+      .eq("id", entryId)
+      .eq("user_id", userId)
+      .maybeSingle<EntryRow>();
+
+    if (error) {
+      throw new Error(`Falha ao consultar lançamento: ${error.message}`);
+    }
+
+    return data ? mapEntryRow(data) : null;
+  }
+
+  async updateEntry(
+    userId: string,
+    entryId: string,
+    patch: UpdateEntryStoragePatch,
+  ): Promise<Entry | null> {
+    const updatePayload: Record<string, unknown> = {};
+    if (patch.amountCents !== undefined) {
+      updatePayload["amount_cents"] = patch.amountCents;
+    }
+    if (patch.occurredOn !== undefined) {
+      updatePayload["occurred_on"] = patch.occurredOn;
+    }
+    if (patch.competencia !== undefined) {
+      updatePayload["competencia"] = patch.competencia;
+    }
+    if (patch.description !== undefined) {
+      updatePayload["description"] = patch.description.trim();
+    }
+    if (patch.categoryId !== undefined) {
+      updatePayload["category_id"] = patch.categoryId;
+    }
+    if (patch.cardId !== undefined) {
+      updatePayload["card_id"] = patch.cardId;
+    }
+
+    const { data, error } = await this.client
+      .from("entries")
+      .update(updatePayload)
+      .eq("id", entryId)
+      .eq("user_id", userId)
+      .select("*")
+      .maybeSingle<EntryRow>();
+
+    if (error) {
+      throw new Error(`Falha ao atualizar lançamento: ${error.message}`);
+    }
+
+    return data ? mapEntryRow(data) : null;
+  }
+
+  async deleteEntry(userId: string, entryId: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("entries")
+      .delete()
+      .eq("id", entryId)
+      .eq("user_id", userId)
+      .select("id")
+      .maybeSingle<{ id: string }>();
+
+    if (error) {
+      throw new Error(`Falha ao excluir lançamento: ${error.message}`);
+    }
+
+    return data !== null;
   }
 
   async listRecurrences(userId: string): Promise<Recurrence[]> {

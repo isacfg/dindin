@@ -8,6 +8,7 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 
 export interface AuthenticatedUser {
@@ -39,6 +40,14 @@ export interface StorageAdapter {
     input: CreateEntryInput,
     now?: Date,
   ): Promise<Entry>;
+  getEntryById(userId: string, entryId: string): Promise<Entry | null>;
+  updateEntry(
+    userId: string,
+    entryId: string,
+    patch: UpdateEntryStoragePatch,
+    now?: Date,
+  ): Promise<Entry | null>;
+  deleteEntry(userId: string, entryId: string): Promise<boolean>;
   listRecurrences(userId: string): Promise<Recurrence[]>;
   listRecurrenceExceptions(
     userId: string,

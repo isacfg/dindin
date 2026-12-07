@@ -9,6 +9,7 @@ import {
   type MeResponse,
   type MonthSummaryResponse,
   type ThemeMode,
+  type UpdateEntryRequest,
   type UpdateProfileRequest,
 } from "../shared/index.ts";
 import {
@@ -22,15 +23,19 @@ import type { DockTab } from "./components/FloatingDock.tsx";
 import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
 import {
   addDemoEntry,
+  copyPreviousDemoIncome,
+  deleteDemoEntry,
   loadDemoState,
   resetDemoState,
   setDemoCompetencia,
   summarizeDemoCompetencia,
+  updateDemoEntry,
   updateDemoProfile,
   type DemoState,
 } from "./demo/demoStore.ts";
 import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
 import { HomeScreen } from "./screens/HomeScreen.tsx";
+import { IncomeScreen } from "./screens/IncomeScreen.tsx";
 import { PanelScreen } from "./screens/PanelScreen.tsx";
 import { QuickAddScreen } from "./screens/QuickAddScreen.tsx";
 
@@ -49,6 +54,7 @@ type AppScreen =
   | { kind: "home" }
   | { kind: "panel" }
   | { kind: "demo" }
+  | { kind: "income"; origin: "panel" | "demo" }
   | { kind: "quick-add"; origin: "panel" | "demo" }
   | { kind: "auth"; mode: AuthScreenMode };
 
@@ -343,7 +349,11 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     setTheme(nextTheme);
     if (account && accessToken) {
       void persistAuthenticatedProfilePatch({ theme: nextTheme });
-    } else if (screen.kind === "demo" && demoState) {
+    } else if (
+      demoState &&
+      (screen.kind === "demo" ||
+        (screen.kind === "income" && screen.origin === "demo"))
+    ) {
       setDemoState(
         updateDemoProfile(
           resolvedStorage,
@@ -359,7 +369,11 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     setActiveFlavor(nextFlavor);
     if (account && accessToken) {
       void persistAuthenticatedProfilePatch({ mascotFlavor: nextFlavor });
-    } else if (screen.kind === "demo" && demoState) {
+    } else if (
+      demoState &&
+      (screen.kind === "demo" ||
+        (screen.kind === "income" && screen.origin === "demo"))
+    ) {
       setDemoState(
         updateDemoProfile(
           resolvedStorage,
@@ -467,7 +481,104 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   };
 
   const handleOpenIncome = () => {
-    // Ticket #8 conectará a tela 04 · Ganho & Fechamento aqui
+    if (account && accessToken) {
+      setScreen({ kind: "income", origin: "panel" });
+      return;
+    }
+    if (demoState) {
+      setScreen({ kind: "income", origin: "demo" });
+    }
+  };
+
+  const handleCreateIncome = async (payload: CreateEntryRequest) => {
+    if (account && accessToken) {
+      const created = await resolvedClient.createEntry(accessToken, payload);
+      const targetCompetencia = created.competencia;
+      const summary = await resolvedClient.getMonthSummary(
+        accessToken,
+        targetCompetencia,
+      );
+      setMonthSummary(summary);
+      setActiveCompetencia(targetCompetencia);
+      return;
+    }
+
+    if (demoState) {
+      setDemoState(
+        addDemoEntry(
+          resolvedStorage,
+          demoState,
+          payload,
+          DEMO_REFERENCE_DATE,
+        ),
+      );
+    }
+  };
+
+  const handleUpdateEntry = async (
+    entryId: string,
+    patch: UpdateEntryRequest,
+  ) => {
+    if (account && accessToken) {
+      await resolvedClient.updateEntry(accessToken, entryId, patch);
+      const summary = await resolvedClient.getMonthSummary(
+        accessToken,
+        activeCompetencia,
+      );
+      setMonthSummary(summary);
+      return;
+    }
+
+    if (demoState) {
+      setDemoState(
+        updateDemoEntry(
+          resolvedStorage,
+          demoState,
+          entryId,
+          patch,
+          DEMO_REFERENCE_DATE,
+        ),
+      );
+    }
+  };
+
+  const handleDeleteEntry = async (entryId: string) => {
+    if (account && accessToken) {
+      await resolvedClient.deleteEntry(accessToken, entryId);
+      const summary = await resolvedClient.getMonthSummary(
+        accessToken,
+        activeCompetencia,
+      );
+      setMonthSummary(summary);
+      return;
+    }
+
+    if (demoState) {
+      setDemoState(deleteDemoEntry(resolvedStorage, demoState, entryId));
+    }
+  };
+
+  const handleCopyPreviousIncome = async () => {
+    if (account && accessToken) {
+      await resolvedClient.copyPreviousIncome(accessToken, activeCompetencia);
+      const summary = await resolvedClient.getMonthSummary(
+        accessToken,
+        activeCompetencia,
+      );
+      setMonthSummary(summary);
+      return;
+    }
+
+    if (demoState) {
+      setDemoState(
+        copyPreviousDemoIncome(
+          resolvedStorage,
+          demoState,
+          demoState.activeCompetencia,
+          DEMO_REFERENCE_DATE,
+        ),
+      );
+    }
   };
 
   const handleOpenCategories = () => {
@@ -526,6 +637,43 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   }
 
   if (account && accessToken && screen.kind !== "home") {
+    if (screen.kind === "income") {
+      return (
+        <AppShell>
+          <IncomeScreen
+            summary={monthSummary}
+            competencia={activeCompetencia}
+            theme={theme}
+            mascotFlavor={activeFlavor}
+            referenceDate={getNow()}
+            isLoading={summaryLoading}
+            errorMessage={summaryError}
+            onRetry={() =>
+              void refreshMonthSummary(accessToken, activeCompetencia)
+            }
+            onPreviousCompetencia={() =>
+              setActiveCompetencia((prev) => shiftCompetencia(prev, -1))
+            }
+            onNextCompetencia={() =>
+              setActiveCompetencia((prev) => shiftCompetencia(prev, 1))
+            }
+            onOpenPreferences={() => {
+              setPreferencesError(null);
+              setPreferencesOpen(true);
+            }}
+            onOpenQuickAdd={handleOpenQuickAdd}
+            onOpenCategories={handleOpenCategories}
+            onSelectTab={handleDockSelectTab}
+            onCreateIncome={handleCreateIncome}
+            onUpdateEntry={handleUpdateEntry}
+            onDeleteEntry={handleDeleteEntry}
+            onCopyPreviousIncome={handleCopyPreviousIncome}
+          />
+          {preferencesSheet}
+        </AppShell>
+      );
+    }
+
     return (
       <AppShell>
         <PanelScreen
@@ -632,6 +780,68 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             }
             onResetDemo={handleResetDemo}
             onBackHome={() => setScreen({ kind: "home" })}
+          />
+          {preferencesSheet}
+        </>
+      )}
+
+      {screen.kind === "income" && screen.origin === "demo" && demoState && (
+        <>
+          <IncomeScreen
+            summary={summarizeDemoCompetencia(
+              demoState,
+              demoState.activeCompetencia,
+              DEMO_REFERENCE_DATE,
+            )}
+            competencia={demoState.activeCompetencia}
+            theme={theme}
+            mascotFlavor={activeFlavor}
+            referenceDate={DEMO_REFERENCE_DATE}
+            isDemo
+            onPreviousCompetencia={() =>
+              setDemoState((prev) =>
+                prev
+                  ? setDemoCompetencia(
+                      resolvedStorage,
+                      prev,
+                      shiftCompetencia(prev.activeCompetencia, -1),
+                    )
+                  : prev,
+              )
+            }
+            onNextCompetencia={() =>
+              setDemoState((prev) =>
+                prev
+                  ? setDemoCompetencia(
+                      resolvedStorage,
+                      prev,
+                      shiftCompetencia(prev.activeCompetencia, 1),
+                    )
+                  : prev,
+              )
+            }
+            onOpenPreferences={() => {
+              setPreferencesError(null);
+              setPreferencesOpen(true);
+            }}
+            onOpenQuickAdd={handleOpenQuickAdd}
+            onOpenCategories={handleOpenCategories}
+            onSelectTab={(tab) => {
+              if (tab === "home") {
+                setScreen({ kind: "home" });
+              } else if (tab === "panel") {
+                setScreen({ kind: "demo" });
+              }
+            }}
+            onCreateAccount={() =>
+              setScreen({ kind: "auth", mode: "signup" })
+            }
+            onResetDemo={handleResetDemo}
+            onBackHome={() => setScreen({ kind: "home" })}
+            onCreateIncome={handleCreateIncome}
+            onUpdateEntry={handleUpdateEntry}
+            onDeleteEntry={handleDeleteEntry}
+            onCopyPreviousIncome={handleCopyPreviousIncome}
           />
           {preferencesSheet}
         </>
