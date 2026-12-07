@@ -15,17 +15,13 @@ function readPngDimensions(buffer: Buffer): { width: number; height: number } {
 }
 
 describe("Seam 1 · CORS Capacitor & PWA / Capacitor Packaging", () => {
-  it("responde preflight OPTIONS e requisições reais para origens Capacitor e localhost permitidas", async () => {
+  it("responde preflight OPTIONS e requisições reais apenas para origens Capacitor padrão (https://localhost e capacitor://localhost)", async () => {
     const app = createApp({
       authAdapter: new InMemoryAuthAdapter(),
       storageAdapter: new InMemoryStorageAdapter(),
     });
 
-    const allowedOrigins = [
-      "https://localhost",
-      "capacitor://localhost",
-      "http://localhost",
-    ];
+    const allowedOrigins = ["https://localhost", "capacitor://localhost"];
 
     for (const origin of allowedOrigins) {
       const preflight = await app.request("/api/entries", {
@@ -51,13 +47,17 @@ describe("Seam 1 · CORS Capacitor & PWA / Capacitor Packaging", () => {
     }
   });
 
-  it("não envia Access-Control-Allow-Origin para origens desconhecidas ou não autorizadas", async () => {
+  it("não envia Access-Control-Allow-Origin para origens desconhecidas ou http://localhost sem CORS_ORIGINS", async () => {
     const app = createApp({
       authAdapter: new InMemoryAuthAdapter(),
       storageAdapter: new InMemoryStorageAdapter(),
     });
 
-    for (const untrusted of ["https://evil.example", "http://attacker.test"]) {
+    for (const untrusted of [
+      "http://localhost",
+      "https://evil.example",
+      "http://attacker.test",
+    ]) {
       const preflight = await app.request("/api/entries", {
         method: "OPTIONS",
         headers: {
@@ -75,7 +75,7 @@ describe("Seam 1 · CORS Capacitor & PWA / Capacitor Packaging", () => {
     }
   });
 
-  it("corsOrigins customizado libera apenas as origens explícitas", async () => {
+  it("corsOrigins customizado e CORS_ORIGINS liberam origens explícitas (incluindo http://localhost em dev)", async () => {
     const app = createApp({
       authAdapter: new InMemoryAuthAdapter(),
       storageAdapter: new InMemoryStorageAdapter(),
@@ -96,14 +96,14 @@ describe("Seam 1 · CORS Capacitor & PWA / Capacitor Packaging", () => {
 
     const workerResponse = await worker.fetch(
       new Request("https://api.dindin.app/api/health", {
-        headers: { Origin: "https://preview.dindin.app" },
+        headers: { Origin: "http://localhost" },
       }),
-      { CORS_ORIGINS: "https://preview.dindin.app" },
+      { CORS_ORIGINS: "http://localhost,https://preview.dindin.app" },
       {} as ExecutionContext,
     );
     expect(workerResponse.status).toBe(200);
     expect(workerResponse.headers.get("access-control-allow-origin")).toBe(
-      "https://preview.dindin.app",
+      "http://localhost",
     );
   });
 

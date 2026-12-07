@@ -2,34 +2,11 @@ import { Hono } from "hono";
 import {
   updateProfileRequestSchema,
   type ProfileResponse,
-  type UpdateProfileRequest,
 } from "../../shared/index.ts";
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
-
-async function parseUpdateProfileBody(
-  request: Request,
-): Promise<
-  { ok: true; data: UpdateProfileRequest } | { ok: false; message: string }
-> {
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return { ok: false, message: "Corpo JSON inválido." };
-  }
-
-  const parsed = updateProfileRequestSchema.safeParse(json);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      message: parsed.error.issues[0]?.message ?? "Dados de perfil inválidos.",
-    };
-  }
-
-  return { ok: true, data: parsed.data };
-}
+import { errorResponse, parseJsonBody } from "./http-helpers.ts";
 
 export function createProfileRoutes(): Hono<AppBindings> {
   const router = new Hono<AppBindings>();
@@ -45,17 +22,11 @@ export function createProfileRoutes(): Hono<AppBindings> {
   });
 
   router.patch("/profile", requireAuth, async (c) => {
-    const parsed = await parseUpdateProfileBody(c.req.raw);
+    const parsed = await parseJsonBody(c.req.raw, updateProfileRequestSchema, {
+      fallbackMessage: "Dados de perfil inválidos.",
+    });
     if (!parsed.ok) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: parsed.message,
-          },
-        },
-        400,
-      );
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
     }
 
     const user = c.get("user");

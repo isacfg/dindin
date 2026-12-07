@@ -542,4 +542,143 @@ describe("Seam 1 · Recorrências Mensais para Entradas e Gastos Fixos (UC-11)",
     );
     expect(janAfter.entries).toHaveLength(0);
   });
+
+  it("PATCH com scope=this_and_future mudando occurredOn para outro mês ajusta startMonth e recurrenceMonth sem colisão", async () => {
+    const { app, storageAdapter } = setupHarness();
+    const catByFlavor = await getCategoriesByFlavor(app);
+    const moradiaId = catByFlavor.get("goiaba")!;
+
+    // Caso B: recorrência inicia em 2026-12; materializa 2027-01 e move 2027-01 para 2027-02 com this_and_future
+    await app.request("/api/entries", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ana",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        kind: "expense",
+        amountCents: 100000,
+        occurredOn: "2026-12-05",
+        categoryId: moradiaId,
+        description: "Aluguel",
+        isFixed: true,
+      }),
+    });
+
+    const jan1 = await readJson<MonthSummaryResponse>(
+      await app.request("/api/months/2027-01", {
+        headers: { Authorization: "Bearer token-ana" },
+      }),
+    );
+    const janEntry = jan1.entries[0]!;
+
+    const movePatch = await app.request(`/api/entries/${janEntry.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ana",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        amountCents: 120000,
+        occurredOn: "2027-02-15",
+        scope: "this_and_future",
+      }),
+    });
+    expect(movePatch.status).toBe(200);
+    const movedBody = (await movePatch.json()) as {
+      entry: {
+        competencia: string;
+        recurrenceMonth: string;
+        recurrenceId: string;
+      };
+    };
+    expect(movedBody.entry.competencia).toBe("2027-02");
+    expect(movedBody.entry.recurrenceMonth).toBe("2027-02");
+
+    const splitRec = await storageAdapter.getRecurrenceById(
+      "user-ana",
+      movedBody.entry.recurrenceId,
+    );
+    expect(splitRec?.startMonth).toBe("2027-02");
+
+    const janAfterMove = await readJson<MonthSummaryResponse>(
+      await app.request("/api/months/2027-01", {
+        headers: { Authorization: "Bearer token-ana" },
+      }),
+    );
+    expect(janAfterMove.entries).toHaveLength(0);
+
+    const febAfterMove = await readJson<MonthSummaryResponse>(
+      await app.request("/api/months/2027-02", {
+        headers: { Authorization: "Bearer token-ana" },
+      }),
+    );
+    expect(febAfterMove.entries).toHaveLength(1);
+    expect(febAfterMove.entries[0]?.amountCents).toBe(120000);
+
+    const marAfterMove = await readJson<MonthSummaryResponse>(
+      await app.request("/api/months/2027-03", {
+        headers: { Authorization: "Bearer token-ana" },
+      }),
+    );
+    expect(marAfterMove.entries).toHaveLength(1);
+    expect(marAfterMove.entries[0]?.occurredOn).toBe("2027-03-15");
+
+    // Caso A: recorrência inicia em 2027-04 e tem o próprio startMonth movido para 2027-05
+    const aprilRes = await app.request("/api/entries", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ana",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        kind: "income",
+        amountCents: 300000,
+        occurredOn: "2027-04-05",
+        description: "Bolsa",
+        isFixed: true,
+      }),
+    });
+    const aprilEntry = (await readJson<CreateEntryResponse>(aprilRes)).entry;
+    const aprilRecId = aprilEntry.recurrenceId!;
+
+    const moveCaseA = await app.request(`/api/entries/${aprilEntry.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ana",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        occurredOn: "2027-05-10",
+        scope: "this_and_future",
+      }),
+    });
+    expect(moveCaseA.status).toBe(200);
+    const movedCaseABody = (await moveCaseA.json()) as {
+      entry: { competencia: string; recurrenceMonth: string };
+    };
+    expect(movedCaseABody.entry.competencia).toBe("2027-05");
+    expect(movedCaseABody.entry.recurrenceMonth).toBe("2027-05");
+
+    const updatedAprilRec = await storageAdapter.getRecurrenceById(
+      "user-ana",
+      aprilRecId,
+    );
+    expect(updatedAprilRec?.startMonth).toBe("2027-05");
+
+    const aprilAfter = await readJson<MonthSummaryResponse>(
+      await app.request("/api/months/2027-04", {
+        headers: { Authorization: "Bearer token-ana" },
+      }),
+    );
+    expect(aprilAfter.incomeCents).toBe(0);
+
+    const mayAfter = await readJson<MonthSummaryResponse>(
+      await app.request("/api/months/2027-05", {
+        headers: { Authorization: "Bearer token-ana" },
+      }),
+    );
+    expect(mayAfter.incomeCents).toBe(300000);
+    expect(mayAfter.incomeCount).toBe(1);
+  });
 });

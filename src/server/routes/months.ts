@@ -86,8 +86,13 @@ export function createMonthsRoutes(): Hono<AppBindings> {
     await ensureUserOnboarding(storage, user, { now });
 
     const [targetEntries, sourceEntries] = await Promise.all([
-      storage.listEntriesByCompetencia(user.id, competencia),
-      storage.listEntriesByCompetencia(user.id, sourceCompetencia),
+      materializeRecurrencesForCompetencia(storage, user.id, competencia, now),
+      materializeRecurrencesForCompetencia(
+        storage,
+        user.id,
+        sourceCompetencia,
+        now,
+      ),
     ]);
 
     const targetHasIncome = targetEntries.some(

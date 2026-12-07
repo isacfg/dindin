@@ -1,4 +1,7 @@
-import type { CategoryFlavorId } from "../../shared/index.ts";
+import type {
+  CategoryFlavorId,
+  SummaryTubeSegment,
+} from "../../shared/index.ts";
 
 export interface TuboSegment {
   id: string;
@@ -8,8 +11,8 @@ export interface TuboSegment {
 }
 
 export interface TuboDeSobraProps {
-  segments: readonly TuboSegment[];
-  incomeCents: number;
+  segments: readonly (TuboSegment | SummaryTubeSegment)[];
+  incomeCents?: number;
   size?: "preview" | "panel";
   className?: string;
 }
@@ -20,6 +23,42 @@ interface ComputedSegment {
   flavor: CategoryFlavorId | "limao";
   weight: number;
   percent: number;
+}
+
+const FLAVOR_CSS_VAR: Record<CategoryFlavorId | "limao", string> = {
+  goiaba: "var(--dindin-flavor-goiaba)",
+  maracuja: "var(--dindin-flavor-maracuja)",
+  ceu: "var(--dindin-flavor-ceu)",
+  acai: "var(--dindin-flavor-acai)",
+  cupuacu: "var(--dindin-flavor-cupuacu)",
+  chocolate: "var(--dindin-flavor-chocolate)",
+  coco_queimado: "var(--dindin-flavor-coco-queimado)",
+  pistache: "var(--dindin-flavor-pistache)",
+  limao: "var(--dindin-accent-limao)",
+};
+
+function isSummaryTubeSegment(
+  segment: TuboSegment | SummaryTubeSegment,
+): segment is SummaryTubeSegment {
+  return "percent" in segment && typeof segment.percent === "number";
+}
+
+function resolveTubeSegments(
+  segments: readonly (TuboSegment | SummaryTubeSegment)[],
+  incomeCents: number,
+): ComputedSegment[] {
+  if (segments.every(isSummaryTubeSegment)) {
+    return segments
+      .filter((s) => s.amountCents > 0)
+      .map((s) => ({
+        id: s.id,
+        label: s.label,
+        flavor: s.flavor,
+        weight: s.amountCents,
+        percent: s.percent,
+      }));
+  }
+  return computeTubeSegments(segments as readonly TuboSegment[], incomeCents);
 }
 
 function computeTubeSegments(
@@ -76,11 +115,11 @@ function computeTubeSegments(
  */
 export function TuboDeSobra({
   segments,
-  incomeCents,
+  incomeCents = 0,
   size = "panel",
   className = "",
 }: TuboDeSobraProps) {
-  const computed = computeTubeSegments(segments, incomeCents);
+  const computed = resolveTubeSegments(segments, incomeCents);
   const heightClass = size === "preview" ? "h-[18px]" : "h-6";
 
   const ariaSummary =
@@ -97,10 +136,7 @@ export function TuboDeSobra({
       className={`flex w-full items-center gap-[3px] rounded-full bg-tube-track p-1 ${heightClass} ${className}`.trim()}
     >
       {computed.map((segment) => {
-        const backgroundColor =
-          segment.flavor === "limao"
-            ? "var(--dindin-accent-limao)"
-            : `var(--dindin-flavor-${segment.flavor})`;
+        const backgroundColor = FLAVOR_CSS_VAR[segment.flavor];
 
         return (
           <span

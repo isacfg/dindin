@@ -37,7 +37,7 @@ import {
   addDemoEntry,
   copyPreviousDemoIncome,
   countDemoEntriesByCard,
-  countDemoEntriesByCategory,
+  countDemoLinkedItemsByCategory,
   createDemoCard,
   createDemoCategory,
   deleteDemoCard,
@@ -208,6 +208,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   const hydratedTokenRef = useRef<string | null>(null);
   const hydratingTokenRef = useRef<string | null>(null);
   const profilePatchSeqRef = useRef(0);
+  const themeRef = useRef(theme);
+  const activeFlavorRef = useRef(activeFlavor);
+  const screenRef = useRef(screen);
+  themeRef.current = theme;
+  activeFlavorRef.current = activeFlavor;
+  screenRef.current = screen;
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -249,13 +255,32 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             )
           : await resolvedClient.getMe(session.accessToken);
 
+        let resolvedAccount = me;
+        if (options?.isSignUp) {
+          const patch: UpdateProfileRequest = {};
+          const localTheme = themeRef.current;
+          const localFlavor = activeFlavorRef.current;
+          if (localTheme !== me.profile.theme) {
+            patch.theme = localTheme;
+          }
+          if (localFlavor !== me.profile.mascotFlavor) {
+            patch.mascotFlavor = localFlavor;
+          }
+          if (patch.theme !== undefined || patch.mascotFlavor !== undefined) {
+            const updatedProfile = await resolvedClient.updateProfile(
+              session.accessToken,
+              patch,
+            );
+            resolvedAccount = { ...me, profile: updatedProfile };
+          }
+        } else {
+          setTheme(me.profile.theme);
+          setActiveFlavor(me.profile.mascotFlavor);
+        }
+
         hydratedTokenRef.current = session.accessToken;
         setAccessToken(session.accessToken);
-        setAccount(me);
-        if (!options?.isSignUp) {
-          setTheme(me.profile.theme);
-        }
-        setActiveFlavor(me.profile.mascotFlavor);
+        setAccount(resolvedAccount);
         if (wasUnauthenticated || options !== undefined) {
           setActiveCompetencia(getCurrentCompetencia(getNow()));
           setPreferencesOpen(false);
@@ -272,11 +297,21 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
 
   useEffect(() => {
     let active = true;
+    let inPasswordRecovery = false;
+
+    const unsubscribeRecovery = resolvedAuthClient.onPasswordRecovery?.(() => {
+      if (!active) {
+        return;
+      }
+      inPasswordRecovery = true;
+      setPreferencesOpen(false);
+      setScreen({ kind: "auth", mode: "recovery" });
+    });
 
     resolvedAuthClient
       .getSession()
       .then((session) => {
-        if (active && session) {
+        if (active && session && !inPasswordRecovery) {
           return hydrateAuthenticatedSession(session);
         }
         return undefined;
@@ -290,6 +325,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         return;
       }
       if (!session) {
+        inPasswordRecovery = false;
         hydratedTokenRef.current = null;
         hydratingTokenRef.current = null;
         setAccessToken(null);
@@ -306,6 +342,20 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         setCardEntryCounts({});
         setCardsError(null);
         setQuickAddSelectedCardId(null);
+        setScreen((prev) =>
+          prev.kind === "panel" ||
+          ((prev.kind === "income" || prev.kind === "quick-add") &&
+            prev.origin === "panel")
+            ? { kind: "home" }
+            : prev,
+        );
+        return;
+      }
+      inPasswordRecovery = false;
+      if (
+        screenRef.current.kind === "auth" &&
+        screenRef.current.mode === "signup"
+      ) {
         return;
       }
       void hydrateAuthenticatedSession(session).catch(() => {
@@ -316,6 +366,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeRecovery?.();
     };
   }, [resolvedAuthClient, hydrateAuthenticatedSession]);
 
@@ -1113,6 +1164,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             setPreferencesOpen(true);
           }}
           onOpenIncome={handleOpenIncome}
+          onCopyPreviousIncome={handleCopyPreviousIncome}
           onOpenQuickAdd={handleOpenQuickAdd}
           onOpenCategories={handleOpenCategories}
           onSelectTab={handleDockSelectTab}
@@ -1195,6 +1247,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
               setPreferencesOpen(true);
             }}
             onOpenIncome={handleOpenIncome}
+            onCopyPreviousIncome={handleCopyPreviousIncome}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onSelectTab={(tab) => {
@@ -1214,7 +1267,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             open={categoriesOpen}
             theme={theme}
             categories={demoState.categories}
-            entryCounts={countDemoEntriesByCategory(demoState)}
+            entryCounts={countDemoLinkedItemsByCategory(demoState)}
             onClose={() => setCategoriesOpen(false)}
             onCreateCategory={handleDemoCreateCategory}
             onUpdateCategory={handleDemoUpdateCategory}
@@ -1289,7 +1342,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             open={categoriesOpen}
             theme={theme}
             categories={demoState.categories}
-            entryCounts={countDemoEntriesByCategory(demoState)}
+            entryCounts={countDemoLinkedItemsByCategory(demoState)}
             onClose={() => setCategoriesOpen(false)}
             onCreateCategory={handleDemoCreateCategory}
             onUpdateCategory={handleDemoUpdateCategory}

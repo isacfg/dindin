@@ -16,7 +16,6 @@ import { createSessionRoutes } from "./routes/session.ts";
 export const DEFAULT_CORS_ORIGINS = [
   "https://localhost",
   "capacitor://localhost",
-  "http://localhost",
 ] as const;
 
 export interface CreateAppOptions {

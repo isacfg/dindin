@@ -76,6 +76,32 @@ describe("Seam 1 · Gestão de Categorias (GET/POST/PATCH/DELETE /api/categories
     };
     expect(listWithCounts.entryCounts[moradiaId]).toBe(1);
 
+    // Recorrência futura (sem entries materializadas ainda) também entra na contagem de vínculos
+    const transporteId = listBody.categories[2]!.id;
+    await storageAdapter.createRecurrence(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 15000,
+        description: "Bilhete Único",
+        categoryId: transporteId,
+        cardId: null,
+        dayOfMonth: 5,
+        startMonth: "2027-02",
+        endMonth: null,
+      },
+      FIXED_NOW,
+    );
+
+    const listWithRecurrenceRes = await app.request("/api/categories", {
+      headers: { Authorization: "Bearer token-ana" },
+    });
+    expect(listWithRecurrenceRes.status).toBe(200);
+    const listWithRecurrence = (await listWithRecurrenceRes.json()) as {
+      entryCounts: Record<string, number>;
+    };
+    expect(listWithRecurrence.entryCounts[transporteId]).toBe(1);
+
     // Rejeita sabor Limão (Flavor-Has-Meaning Rule)
     const limaoRes = await app.request("/api/categories", {
       method: "POST",

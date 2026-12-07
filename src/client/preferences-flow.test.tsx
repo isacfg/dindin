@@ -558,4 +558,48 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
       "R$ 3.650,00",
     );
   });
+
+  it("sincroniza tema escuro escolhido antes do cadastro no perfil recém-criado via updateProfile", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage, storageAdapter } =
+      await createSeededHarness();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /Alternar para tema escuro/i }),
+    );
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    await user.click(
+      screen.getByRole("button", { name: /Começar meu mês/i }),
+    );
+    await user.type(screen.getByLabelText(/Seu nome/i), "João Pedro");
+    await user.type(screen.getByLabelText(/^E-mail/i), "joao@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(
+      screen.getByRole("button", { name: /Criar minha conta/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
+    });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    const session = await authClient.getSession();
+    expect(session).not.toBeNull();
+    await waitFor(async () => {
+      const savedProfile = await storageAdapter.getProfile(session!.user.id);
+      expect(savedProfile?.theme).toBe("dark");
+    });
+  });
 });

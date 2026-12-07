@@ -23,7 +23,7 @@ import {
 } from "../adapters/auth.ts";
 import { DindinBot } from "../components/DindinBot.tsx";
 
-export type AuthScreenMode = "login" | "signup";
+export type AuthScreenMode = "login" | "signup" | "recovery";
 
 export interface AuthScreenProps {
   mode: AuthScreenMode;
@@ -42,6 +42,8 @@ interface FieldErrors {
   name?: string;
   email?: string;
   password?: string;
+  newPassword?: string;
+  confirmPassword?: string;
 }
 
 const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -128,6 +130,13 @@ export function AuthScreen({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordUpdated, setPasswordUpdated] = useState(false);
+  const [recoveredSession, setRecoveredSession] = useState<AuthSession | null>(
+    null,
+  );
+
   const [isRecoveryOpen, setIsRecoveryOpen] = useState(false);
   const [recoverySentEmail, setRecoverySentEmail] = useState<string | null>(
     null,
@@ -136,10 +145,11 @@ export function AuthScreen({
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<
-    "idle" | "email" | "google" | "recovery"
+    "idle" | "email" | "google" | "recovery" | "update-password"
   >("idle");
 
   const isSignup = mode === "signup";
+  const isPasswordResetMode = mode === "recovery";
   const isBusy = submitting !== "idle";
 
   const switchMode = (nextMode: AuthScreenMode) => {
@@ -148,6 +158,10 @@ export function AuthScreen({
     setIsRecoveryOpen(false);
     setRecoverySentEmail(null);
     setPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setPasswordUpdated(false);
+    setRecoveredSession(null);
     setShowPassword(false);
     onModeChange(nextMode);
   };
@@ -280,8 +294,81 @@ export function AuthScreen({
     setIsRecoveryOpen(false);
   };
 
-  const topActionLabel = isSignup ? "Entrar" : "Criar conta";
-  const topActionTarget: AuthScreenMode = isSignup ? "login" : "signup";
+  const handleUpdatePasswordSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (isBusy) {
+      return;
+    }
+
+    setFormError(null);
+    const errors: FieldErrors = {};
+    if (!newPassword) {
+      errors.newPassword = "Informe a nova senha.";
+    } else if (newPassword.length < 6) {
+      errors.newPassword =
+        "A nova senha precisa ter pelo menos 6 caracteres.";
+    }
+
+    if (!confirmPassword) {
+      errors.confirmPassword = "Confirme a nova senha.";
+    } else if (confirmPassword !== newPassword) {
+      errors.confirmPassword = "As senhas não coincidem.";
+    }
+
+    if (errors.newPassword || errors.confirmPassword) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setFieldErrors({});
+    setSubmitting("update-password");
+
+    try {
+      await authClient.updatePassword(newPassword);
+      const session = await authClient.getSession();
+      setRecoveredSession(session);
+      setPasswordUpdated(true);
+    } catch (error) {
+      setFormError(
+        resolveAuthErrorMessage(
+          error,
+          "Não foi possível atualizar sua senha. Tente novamente.",
+        ),
+      );
+    } finally {
+      setSubmitting("idle");
+    }
+  };
+
+  const handleContinueAfterRecovery = async () => {
+    if (isBusy) {
+      return;
+    }
+    if (recoveredSession) {
+      setSubmitting("email");
+      try {
+        await onAuthenticated(recoveredSession, {
+          isSignUp: false,
+          displayName: recoveredSession.user.displayName,
+        });
+      } catch (error) {
+        setFormError(
+          resolveAuthErrorMessage(
+            error,
+            "Não foi possível abrir o painel. Tente entrar novamente.",
+          ),
+        );
+      } finally {
+        setSubmitting("idle");
+      }
+      return;
+    }
+    switchMode("login");
+  };
+
+  const topActionLabel = isSignup || isPasswordResetMode ? "Entrar" : "Criar conta";
+  const topActionTarget: AuthScreenMode =
+    isSignup || isPasswordResetMode ? "login" : "signup";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -310,26 +397,30 @@ export function AuthScreen({
         <DindinBot
           flavor={mascotFlavor}
           theme={theme}
-          size={isSignup ? "compact" : "auth"}
+          size={isSignup || isPasswordResetMode ? "compact" : "auth"}
         />
 
         <h1 className="mt-3.5 font-display text-[26px] font-extrabold leading-[1.08] tracking-[-0.03em] text-ink">
-          {isRecoveryOpen
-            ? "Recuperar acesso"
-            : isSignup
-              ? "Criar conta"
-              : "Entrar no dindin"}
+          {isPasswordResetMode
+            ? "Definir nova senha"
+            : isRecoveryOpen
+              ? "Recuperar acesso"
+              : isSignup
+                ? "Criar conta"
+                : "Entrar no dindin"}
         </h1>
 
         <p className="mt-1.5 max-w-[310px] text-[14px] leading-[1.4] text-ink-muted">
-          {isRecoveryOpen
-            ? "Enviaremos um link para você redefinir sua senha."
-            : isSignup
-              ? "Organize seu ganho, seus gastos e sua sobra do mês."
-              : "Seu mês salvo e suas categorias esperando por você."}
+          {isPasswordResetMode
+            ? "Escolha uma nova senha para voltar ao seu dindin."
+            : isRecoveryOpen
+              ? "Enviaremos um link para você redefinir sua senha."
+              : isSignup
+                ? "Organize seu ganho, seus gastos e sua sobra do mês."
+                : "Seu mês salvo e suas categorias esperando por você."}
         </p>
 
-        {isSignup && !isRecoveryOpen && (
+        {isSignup && !isRecoveryOpen && !isPasswordResetMode && (
           <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-surface-frost px-3 py-1.5">
             <span className="flex items-center gap-1" aria-hidden="true">
               {DEFAULT_CATEGORIES.map((category) => (
@@ -352,7 +443,187 @@ export function AuthScreen({
 
       {/* Bottom sheet ancorado (30px top radius, borda hairline única) */}
       <section className="dindin-safe-bottom-sheet mt-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-[22px]">
-        {isRecoveryOpen ? (
+        {isPasswordResetMode ? (
+          passwordUpdated ? (
+            <div className="flex flex-col gap-4">
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-[14px] bg-accent-limao-soft px-3.5 py-3 text-[13px] font-medium text-accent-limao-text"
+              >
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  strokeWidth={2}
+                />
+                <span>
+                  Senha atualizada com sucesso! Agora você já pode continuar.
+                </span>
+              </div>
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="dindin-error-banner flex items-start gap-2 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    strokeWidth={2}
+                  />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleContinueAfterRecovery()}
+                className="dindin-cta-primary flex h-[54px] w-full items-center justify-between rounded-full pr-3 pl-[22px] text-[15px] font-semibold transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-60"
+              >
+                <span>
+                  {recoveredSession
+                    ? "Continuar para o painel"
+                    : "Ir para entrar"}
+                </span>
+                <span className="dindin-cta-badge inline-flex h-8 w-8 items-center justify-center rounded-full">
+                  {submitting === "email" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.2} />
+                  ) : (
+                    <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+                  )}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={handleUpdatePasswordSubmit}
+              noValidate
+              className="flex flex-col gap-3.5"
+            >
+              <div>
+                <label
+                  htmlFor="auth-new-password"
+                  className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                >
+                  Nova senha
+                </label>
+                <div
+                  className="dindin-auth-input flex h-12 items-center gap-2.5 rounded-[14px] px-3.5"
+                  data-invalid={Boolean(fieldErrors.newPassword)}
+                >
+                  <Lock
+                    className="dindin-auth-input-icon h-4 w-4 shrink-0"
+                    strokeWidth={2}
+                  />
+                  <input
+                    id="auth-new-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="Crie uma nova senha"
+                    value={newPassword}
+                    onChange={(event) => {
+                      setNewPassword(event.target.value);
+                      if (fieldErrors.newPassword) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          newPassword: undefined,
+                        }));
+                      }
+                    }}
+                    className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" strokeWidth={2} />
+                    ) : (
+                      <Eye className="h-4 w-4" strokeWidth={2} />
+                    )}
+                  </button>
+                </div>
+                {fieldErrors.newPassword ? (
+                  <p className="mt-1 text-[12px] font-medium text-[var(--dindin-error-text)]">
+                    {fieldErrors.newPassword}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] font-medium text-ink-muted">
+                    Mínimo de 6 caracteres
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="auth-confirm-password"
+                  className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                >
+                  Confirmar nova senha
+                </label>
+                <div
+                  className="dindin-auth-input flex h-12 items-center gap-2.5 rounded-[14px] px-3.5"
+                  data-invalid={Boolean(fieldErrors.confirmPassword)}
+                >
+                  <Lock
+                    className="dindin-auth-input-icon h-4 w-4 shrink-0"
+                    strokeWidth={2}
+                  />
+                  <input
+                    id="auth-confirm-password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="Repita a nova senha"
+                    value={confirmPassword}
+                    onChange={(event) => {
+                      setConfirmPassword(event.target.value);
+                      if (fieldErrors.confirmPassword) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          confirmPassword: undefined,
+                        }));
+                      }
+                    }}
+                    className="w-full bg-transparent text-[14px] text-ink placeholder:text-ink-muted focus:outline-none"
+                  />
+                </div>
+                {fieldErrors.confirmPassword && (
+                  <p className="mt-1 text-[12px] font-medium text-[var(--dindin-error-text)]">
+                    {fieldErrors.confirmPassword}
+                  </p>
+                )}
+              </div>
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="dindin-error-banner flex items-start gap-2 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium"
+                >
+                  <AlertCircle
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    strokeWidth={2}
+                  />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isBusy}
+                className="dindin-cta-primary mt-1 flex h-[54px] w-full items-center justify-between rounded-full pr-3 pl-[22px] text-[15px] font-semibold transition-opacity hover:opacity-95 active:scale-[0.99] disabled:opacity-60"
+              >
+                <span>Salvar nova senha</span>
+                <span className="dindin-cta-badge inline-flex h-8 w-8 items-center justify-center rounded-full">
+                  {submitting === "update-password" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.2} />
+                  ) : (
+                    <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+                  )}
+                </span>
+              </button>
+            </form>
+          )
+        ) : isRecoveryOpen ? (
           <form
             onSubmit={handleRecoverySubmit}
             noValidate

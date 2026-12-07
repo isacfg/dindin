@@ -630,4 +630,80 @@ describe("Seam 1 · Renda Mensal, Fechamento e Gestão de Lançamentos (UC-03, U
       "MONTH_ALREADY_HAS_INCOME",
     );
   });
+
+  it("copy-previous-income materializa recorrências na competência alvo e na competência anterior", async () => {
+    const { authAdapter, storageAdapter } = setupAuthAndStorage();
+    const app = createApp({
+      authAdapter,
+      storageAdapter,
+      now: () => new Date("2026-12-10T12:00:00.000Z"),
+    });
+
+    await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ana" },
+    });
+
+    // Renda fixa ativa de 2026-12 até 2027-01 (não materializada em 2027-01 ainda)
+    await storageAdapter.createRecurrence(
+      "user-ana",
+      {
+        kind: "income",
+        amountCents: 480000,
+        description: "Salário fixo",
+        categoryId: null,
+        cardId: null,
+        dayOfMonth: 5,
+        startMonth: "2026-12",
+        endMonth: "2027-01",
+      },
+      new Date("2026-12-01T10:00:00.000Z"),
+    );
+
+    // 1. Sem abrir 2027-01 antes: copy-previous-income em 2027-01 detecta que já tem renda recorrente -> 409
+    const janConflictRes = await app.request(
+      "/api/months/2027-01/copy-previous-income",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer token-ana" },
+      },
+    );
+    expect(janConflictRes.status).toBe(409);
+    expect((await readJson<ErrorBody>(janConflictRes)).error.code).toBe(
+      "MONTH_ALREADY_HAS_INCOME",
+    );
+
+    // 2. Em 2027-02 (após endMonth 2027-01), se 2027-03 não teve abertura prévia de 2027-02,
+    //    testamos outra recorrência com endMonth=2027-04 sem nunca abrir 2027-04 antes de copiar para 2027-05
+    await storageAdapter.createRecurrence(
+      "user-ana",
+      {
+        kind: "income",
+        amountCents: 510000,
+        description: "Contrato fixo",
+        categoryId: null,
+        cardId: null,
+        dayOfMonth: 7,
+        startMonth: "2027-04",
+        endMonth: "2027-04",
+      },
+      new Date("2026-12-01T10:00:00.000Z"),
+    );
+
+    const copyFromMaterializedRes = await app.request(
+      "/api/months/2027-05/copy-previous-income",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer token-ana" },
+      },
+    );
+    expect(copyFromMaterializedRes.status).toBe(201);
+    const copied = (await copyFromMaterializedRes.json()) as {
+      entries: Array<{ amountCents: number; description: string }>;
+    };
+    expect(copied.entries).toHaveLength(1);
+    expect(copied.entries[0]).toMatchObject({
+      amountCents: 510000,
+      description: "Contrato fixo",
+    });
+  });
 });

@@ -42,8 +42,10 @@ export interface AuthAdapterClient {
   signInWithEmail(input: SignInInput): Promise<AuthSession>;
   signInWithGoogle(): Promise<AuthSession | null>;
   requestPasswordReset(email: string): Promise<void>;
+  updatePassword(newPassword: string): Promise<void>;
   signOut(): Promise<void>;
   onAuthStateChange(listener: (session: AuthSession | null) => void): () => void;
+  onPasswordRecovery?: (callback: () => void) => () => void;
 }
 
 export interface SupabaseAuthConfig {
@@ -131,10 +133,16 @@ function createUnconfiguredAuthClient(): AuthAdapterClient {
     async requestPasswordReset() {
       throw notConfigured();
     },
+    async updatePassword() {
+      throw notConfigured();
+    },
     async signOut() {
       // Sem sessão ativa quando não configurado.
     },
     onAuthStateChange() {
+      return () => {};
+    },
+    onPasswordRecovery() {
       return () => {};
     },
   };
@@ -231,13 +239,42 @@ export function createSupabaseAuthClient(
       }
     },
 
+    async updatePassword(newPassword) {
+      if (newPassword.length < 6) {
+        throw new AuthClientError(
+          "WEAK_PASSWORD",
+          "A nova senha precisa ter pelo menos 6 caracteres.",
+        );
+      }
+      const { error } = await client.auth.updateUser({
+        password: newPassword,
+      });
+      if (error) {
+        throw mapSupabaseError(error.message);
+      }
+    },
+
     async signOut() {
       await client.auth.signOut();
     },
 
     onAuthStateChange(listener) {
-      const { data } = client.auth.onAuthStateChange((_event, session) => {
+      const { data } = client.auth.onAuthStateChange((event, session) => {
+        if (event === "PASSWORD_RECOVERY") {
+          return;
+        }
         listener(mapSupabaseSession(session));
+      });
+      return () => {
+        data.subscription.unsubscribe();
+      };
+    },
+
+    onPasswordRecovery(callback) {
+      const { data } = client.auth.onAuthStateChange((event) => {
+        if (event === "PASSWORD_RECOVERY") {
+          callback();
+        }
       });
       return () => {
         data.subscription.unsubscribe();
@@ -285,10 +322,12 @@ const EMAIL_CHECK_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export class InMemoryAuthClient implements AuthAdapterClient {
   private readonly usersByEmail = new Map<string, StoredMemoryUser>();
   private readonly listeners = new Set<(session: AuthSession | null) => void>();
+  private readonly recoveryListeners = new Set<() => void>();
   private readonly tokenRegistry?: TokenRegistry;
   private readonly googleUser: { id: string; name: string; email: string };
   private readonly googleError?: string;
   private currentSession: AuthSession | null = null;
+  private pendingRecoveryEmail: string | null = null;
   readonly passwordResetRequests: string[] = [];
 
   constructor(options: InMemoryAuthClientOptions = {}) {
@@ -317,11 +356,14 @@ export class InMemoryAuthClient implements AuthAdapterClient {
     }
   }
 
-  private issueSession(user: {
-    id: string;
-    email: string;
-    displayName?: string;
-  }): AuthSession {
+  private issueSession(
+    user: {
+      id: string;
+      email: string;
+      displayName?: string;
+    },
+    options?: { silent?: boolean },
+  ): AuthSession {
     if (this.currentSession) {
       this.tokenRegistry?.revokeToken(this.currentSession.accessToken);
     }
@@ -339,7 +381,9 @@ export class InMemoryAuthClient implements AuthAdapterClient {
       user: sessionUser,
     };
     this.currentSession = session;
-    this.notify(session);
+    if (!options?.silent) {
+      this.notify(session);
+    }
     return session;
   }
 
@@ -440,11 +484,66 @@ export class InMemoryAuthClient implements AuthAdapterClient {
     this.passwordResetRequests.push(normalizedEmail);
   }
 
+  triggerPasswordRecovery(email: string): void {
+    const normalizedEmail = email.trim().toLowerCase();
+    const existing = this.usersByEmail.get(normalizedEmail);
+    if (!existing) {
+      throw new AuthClientError(
+        "INVALID_EMAIL",
+        "Nenhuma conta encontrada para este e-mail.",
+      );
+    }
+    this.pendingRecoveryEmail = normalizedEmail;
+    this.issueSession(
+      {
+        id: existing.id,
+        email: existing.email,
+        displayName: existing.name,
+      },
+      { silent: true },
+    );
+    for (const callback of this.recoveryListeners) {
+      callback();
+    }
+  }
+
+  async updatePassword(newPassword: string): Promise<void> {
+    if (newPassword.length < 6) {
+      throw new AuthClientError(
+        "WEAK_PASSWORD",
+        "A nova senha precisa ter pelo menos 6 caracteres.",
+      );
+    }
+    const targetEmail =
+      this.pendingRecoveryEmail ??
+      this.currentSession?.user.email.trim().toLowerCase();
+    const existing = targetEmail ? this.usersByEmail.get(targetEmail) : undefined;
+    if (!existing) {
+      throw new AuthClientError(
+        "INVALID_CREDENTIALS",
+        "Sessão de recuperação inválida ou expirada.",
+      );
+    }
+    existing.password = newPassword;
+    this.pendingRecoveryEmail = null;
+    if (!this.currentSession) {
+      this.issueSession(
+        {
+          id: existing.id,
+          email: existing.email,
+          displayName: existing.name,
+        },
+        { silent: true },
+      );
+    }
+  }
+
   async signOut(): Promise<void> {
     if (this.currentSession) {
       this.tokenRegistry?.revokeToken(this.currentSession.accessToken);
     }
     this.currentSession = null;
+    this.pendingRecoveryEmail = null;
     this.notify(null);
   }
 
@@ -452,6 +551,13 @@ export class InMemoryAuthClient implements AuthAdapterClient {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  onPasswordRecovery(callback: () => void): () => void {
+    this.recoveryListeners.add(callback);
+    return () => {
+      this.recoveryListeners.delete(callback);
     };
   }
 }

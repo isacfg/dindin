@@ -313,4 +313,149 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
     });
     expect(screen.getByLabelText(/^E-mail/i)).toHaveValue("pedro@dindin.app");
   });
+
+  it("executa fluxo completo de recuperação de senha (PASSWORD_RECOVERY -> Definir nova senha -> updatePassword -> Painel)", async () => {
+    const user = userEvent.setup();
+    const authAdapter = new InMemoryAuthAdapter();
+    const storageAdapter = new InMemoryStorageAdapter();
+    const honoApp = createApp({
+      authAdapter,
+      storageAdapter,
+      now: () => new Date("2026-12-06T12:00:00.000Z"),
+    });
+    const apiClient = createAppRequestApiClient(honoApp);
+    const authClient = new InMemoryAuthClient({
+      tokenRegistry: authAdapter,
+      initialUsers: [
+        {
+          id: "user-ana",
+          name: "Ana Silva",
+          email: "ana@dindin.app",
+          password: "segredo123",
+        },
+      ],
+    });
+    const storage = createMemoryStorage();
+
+    render(
+      <App apiClient={apiClient} authClient={authClient} storage={storage} />,
+    );
+
+    // Dispara evento de recuperação de senha (simula retorno do link de e-mail)
+    authClient.triggerPasswordRecovery("ana@dindin.app");
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Definir nova senha/i }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("panel-sobra-value")).not.toBeInTheDocument();
+
+    // Valida senha < 6 caracteres e divergência na confirmação
+    await user.type(screen.getByLabelText(/^Nova senha$/i), "12345");
+    await user.type(screen.getByLabelText(/^Confirmar nova senha$/i), "12345");
+    await user.click(
+      screen.getByRole("button", { name: /Salvar nova senha/i }),
+    );
+    expect(
+      screen.getByText(/A nova senha precisa ter pelo menos 6 caracteres\./i),
+    ).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(/^Nova senha$/i));
+    await user.clear(screen.getByLabelText(/^Confirmar nova senha$/i));
+    await user.type(screen.getByLabelText(/^Nova senha$/i), "novaSenha99");
+    await user.type(screen.getByLabelText(/^Confirmar nova senha$/i), "outra99");
+    await user.click(
+      screen.getByRole("button", { name: /Salvar nova senha/i }),
+    );
+    expect(screen.getByText(/As senhas não coincidem\./i)).toBeInTheDocument();
+
+    // Submete senha válida
+    await user.clear(screen.getByLabelText(/^Confirmar nova senha$/i));
+    await user.type(
+      screen.getByLabelText(/^Confirmar nova senha$/i),
+      "novaSenha99",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Salvar nova senha/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(
+        /Senha atualizada com sucesso/i,
+      );
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: /Continuar para o painel/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
+    });
+
+    // Sai e entra novamente usando a nova senha
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "novaSenha99");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
+    });
+  });
+
+  it("redireciona para Página Inicial sem tela branca quando onAuthStateChange emite null em tela autenticada", async () => {
+    const user = userEvent.setup();
+    const authAdapter = new InMemoryAuthAdapter();
+    const storageAdapter = new InMemoryStorageAdapter();
+    const honoApp = createApp({
+      authAdapter,
+      storageAdapter,
+      now: () => new Date("2026-12-06T12:00:00.000Z"),
+    });
+    const apiClient = createAppRequestApiClient(honoApp);
+    const authClient = new InMemoryAuthClient({
+      tokenRegistry: authAdapter,
+      initialUsers: [
+        {
+          id: "user-ana",
+          name: "Ana Silva",
+          email: "ana@dindin.app",
+          password: "segredo123",
+        },
+      ],
+    });
+    const storage = createMemoryStorage();
+
+    render(
+      <App apiClient={apiClient} authClient={authClient} storage={storage} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toBeInTheDocument();
+    });
+
+    // Simula expiração/encerramento externo de sessão emitindo null em onAuthStateChange
+    await authClient.signOut();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Começar meu mês/i }),
+      ).toBeInTheDocument();
+    });
+  });
 });

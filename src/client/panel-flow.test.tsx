@@ -477,4 +477,167 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
     });
     expect(screen.getByText("Informe sua renda")).toBeInTheDocument();
   });
+
+  it("renderiza segmento coco_queimado no TuboDeSobra com token CSS var(--dindin-flavor-coco-queimado)", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage, storageAdapter } =
+      await createSeededHarness();
+
+    const [cocoCategory] = await storageAdapter.createCategories(
+      "user-ana",
+      [
+        {
+          name: "Café & Padaria",
+          icon: "coffee",
+          flavor: "coco_queimado",
+          isDefault: false,
+          sortOrder: 5,
+        },
+      ],
+      FIXED_NOW,
+    );
+
+    const ts = FIXED_NOW.toISOString();
+    storageAdapter.seedEntries([
+      {
+        id: "dec-coco",
+        userId: "user-ana",
+        kind: "expense",
+        amountCents: 30000,
+        occurredOn: "2026-12-13",
+        competencia: "2026-12",
+        description: "Padaria",
+        categoryId: cocoCategory!.id,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+    ]);
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 1.540,00",
+      );
+    });
+
+    const tube = screen.getByTestId("tubo-de-sobra");
+    const cocoSegment = tube.querySelector(
+      '[data-segment-flavor="coco_queimado"]',
+    ) as HTMLElement | null;
+    expect(cocoSegment).not.toBeNull();
+    expect(cocoSegment?.style.backgroundColor).toBe(
+      "var(--dindin-flavor-coco-queimado)",
+    );
+  });
+
+  it("exibe atalho 1-toque Repetir renda do mês anterior no estado vazio do Painel (autenticado e Modo Exemplo)", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    // Autenticado: Dezembro tem R$ 5.200,00; Jan 2027 está vazio
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 1.840,00",
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: /Próximo mês/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+        "Jan 2027",
+      );
+    });
+
+    const copyBtn = screen.getByRole("button", {
+      name: /Repetir renda do mês anterior/i,
+    });
+    expect(copyBtn).toHaveTextContent("R$ 5.200,00");
+
+    await user.click(copyBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 5.200,00",
+      );
+    });
+    expect(screen.getByText("100% livre")).toBeInTheDocument();
+
+    // Modo Exemplo: garante também conexão com handleCopyPreviousIncome
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Ver painel com exemplo/i }),
+      ).toBeInTheDocument();
+    });
+
+    // Prepara Modo Exemplo sem recorrências para Jan 2027 ficar vazio com renda anterior em Dezembro
+    const demoStorage = createMemoryStorage();
+    const { createInitialDemoState, DEMO_STORAGE_KEY } = await import(
+      "./demo/demoStore.ts"
+    );
+    const seedDemo = createInitialDemoState();
+    seedDemo.recurrences = [];
+    demoStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(seedDemo));
+
+    cleanup();
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={demoStorage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /Ver painel com exemplo/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /Próximo mês/i }));
+    expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+      "Jan 2027",
+    );
+
+    const demoCopyBtn = screen.getByRole("button", {
+      name: /Repetir renda do mês anterior/i,
+    });
+    expect(demoCopyBtn).toHaveTextContent("R$ 5.200,00");
+    await user.click(demoCopyBtn);
+
+    expect(screen.getByTestId("demo-sobra-value")).toHaveTextContent(
+      "R$ 5.200,00",
+    );
+  });
 });

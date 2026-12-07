@@ -7,9 +7,10 @@ import {
   CreditCard,
   Eye,
   Pencil,
+  Repeat,
   RotateCcw,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CARD_COLORS,
   CATEGORY_FLAVORS,
@@ -40,6 +41,7 @@ export interface PanelScreenProps {
   onNextCompetencia: () => void;
   onOpenPreferences?: () => void;
   onOpenIncome?: () => void;
+  onCopyPreviousIncome?: () => Promise<void> | void;
   onOpenQuickAdd?: () => void;
   onOpenCategories?: () => void;
   onSelectTab?: (tab: DockTab) => void;
@@ -87,6 +89,7 @@ export function PanelScreen({
   onNextCompetencia,
   onOpenPreferences,
   onOpenIncome,
+  onCopyPreviousIncome,
   onOpenQuickAdd,
   onOpenCategories,
   onSelectTab,
@@ -97,6 +100,31 @@ export function PanelScreen({
   const [expandedCardIds, setExpandedCardIds] = useState<
     Record<string, boolean>
   >({});
+  const [isCopyingPrevious, setIsCopyingPrevious] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCopyError(null);
+  }, [competencia]);
+
+  const handleCopyPrevious = async () => {
+    if (!onCopyPreviousIncome || isCopyingPrevious) {
+      return;
+    }
+    setIsCopyingPrevious(true);
+    setCopyError(null);
+    try {
+      await onCopyPreviousIncome();
+    } catch (error) {
+      setCopyError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível repetir a renda do mês anterior.",
+      );
+    } finally {
+      setIsCopyingPrevious(false);
+    }
+  };
 
   const competenciaLabel = formatCompetenciaShort(competencia, referenceDate);
 
@@ -118,15 +146,6 @@ export function PanelScreen({
       onOpenIncome?.();
     }
   };
-
-  const tubeSegments = summary
-    ? summary.categoryBreakdown.map((item) => ({
-        id: item.category.id,
-        label: item.category.name,
-        flavor: item.category.flavor,
-        amountCents: item.amountCents,
-      }))
-    : [];
 
   const statusBadge = summary ? getStatusBadge(summary) : null;
 
@@ -273,8 +292,7 @@ export function PanelScreen({
 
               <div className="mt-3">
                 <TuboDeSobra
-                  segments={tubeSegments}
-                  incomeCents={summary.incomeCents}
+                  segments={summary.tubeSegments}
                   size="panel"
                 />
               </div>
@@ -450,6 +468,44 @@ export function PanelScreen({
                         .join(", ")}
                     </p>
                   )}
+
+                  {summary.incomeCents === 0 &&
+                    summary.expenseCents === 0 &&
+                    summary.previousMonthIncomeCents > 0 &&
+                    onCopyPreviousIncome && (
+                      <div className="mt-4 flex flex-col gap-2">
+                        {copyError && (
+                          <div
+                            role="alert"
+                            className="dindin-error-banner flex items-center justify-center gap-2 rounded-[14px] px-3.5 py-2 text-[12px] font-medium"
+                          >
+                            <AlertCircle
+                              className="h-3.5 w-3.5 shrink-0"
+                              strokeWidth={2}
+                            />
+                            <span>{copyError}</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isCopyingPrevious}
+                          onClick={() => void handleCopyPrevious()}
+                          className="dindin-cta-primary flex w-full items-center justify-between gap-2 rounded-full px-4 py-2.5 text-[12px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-60"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Repeat className="h-3.5 w-3.5" strokeWidth={2.2} />
+                            <span>
+                              {isCopyingPrevious
+                                ? "Repetindo renda..."
+                                : "Repetir renda do mês anterior"}
+                            </span>
+                          </span>
+                          <span className="tabular-nums">
+                            {formatCurrencyBRL(summary.previousMonthIncomeCents)}
+                          </span>
+                        </button>
+                      </div>
+                    )}
 
                   <div className="mt-4 flex items-center justify-center gap-2">
                     {summary.incomeCount === 0 && onOpenIncome && (

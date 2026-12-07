@@ -16,33 +16,17 @@ import {
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
-
-function errorResponse(
-  code: string,
-  message: string,
-): { error: { code: string; message: string } } {
-  return { error: { code, message } };
-}
+import { errorResponse, parseJsonBody } from "./http-helpers.ts";
 
 export function createEntriesRoutes(): Hono<AppBindings> {
   const router = new Hono<AppBindings>();
 
   router.post("/entries", requireAuth, async (c) => {
-    let rawJson: unknown;
-    try {
-      rawJson = await c.req.json();
-    } catch {
-      return c.json(
-        errorResponse("VALIDATION_ERROR", "Corpo JSON inválido."),
-        400,
-      );
-    }
-
-    const parsed = createEntryRequestSchema.safeParse(rawJson);
-    if (!parsed.success) {
-      const message =
-        parsed.error.issues[0]?.message ?? "Dados do lançamento inválidos.";
-      return c.json(errorResponse("VALIDATION_ERROR", message), 400);
+    const parsed = await parseJsonBody(c.req.raw, createEntryRequestSchema, {
+      fallbackMessage: "Dados do lançamento inválidos.",
+    });
+    if (!parsed.ok) {
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
     }
 
     const input = parsed.data;
@@ -130,21 +114,11 @@ export function createEntriesRoutes(): Hono<AppBindings> {
   });
 
   router.patch("/entries/:id", requireAuth, async (c) => {
-    let rawJson: unknown;
-    try {
-      rawJson = await c.req.json();
-    } catch {
-      return c.json(
-        errorResponse("VALIDATION_ERROR", "Corpo JSON inválido."),
-        400,
-      );
-    }
-
-    const parsed = updateEntryRequestSchema.safeParse(rawJson);
-    if (!parsed.success) {
-      const message =
-        parsed.error.issues[0]?.message ?? "Dados do lançamento inválidos.";
-      return c.json(errorResponse("VALIDATION_ERROR", message), 400);
+    const parsed = await parseJsonBody(c.req.raw, updateEntryRequestSchema, {
+      fallbackMessage: "Dados do lançamento inválidos.",
+    });
+    if (!parsed.ok) {
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
     }
 
     const input = parsed.data;
@@ -287,7 +261,17 @@ export function createEntriesRoutes(): Hono<AppBindings> {
               ? Number(patch.occurredOn.slice(8, 10))
               : oldRecurrence.dayOfMonth;
 
+          const effectiveStartMonth =
+            patch.competencia && patch.competencia !== targetMonth
+              ? patch.competencia
+              : targetMonth;
+
           if (targetMonth <= oldRecurrence.startMonth) {
+            const nextEndMonth =
+              oldRecurrence.endMonth !== null &&
+              effectiveStartMonth > oldRecurrence.endMonth
+                ? null
+                : oldRecurrence.endMonth;
             await storage.updateRecurrence(
               user.id,
               oldRecurrence.id,
@@ -297,20 +281,40 @@ export function createEntriesRoutes(): Hono<AppBindings> {
                 categoryId: nextCategoryId,
                 cardId: nextCardId,
                 dayOfMonth: nextDayOfMonth,
+                ...(effectiveStartMonth !== oldRecurrence.startMonth
+                  ? { startMonth: effectiveStartMonth }
+                  : {}),
+                ...(nextEndMonth !== oldRecurrence.endMonth
+                  ? { endMonth: nextEndMonth }
+                  : {}),
               },
               now,
             );
+            const clearEntriesFrom =
+              effectiveStartMonth < targetMonth
+                ? effectiveStartMonth
+                : shiftCompetencia(targetMonth, 1);
             await storage.deleteRecurrenceEntriesFromMonth(
               user.id,
               oldRecurrence.id,
-              shiftCompetencia(targetMonth, 1),
+              clearEntriesFrom,
+              existing.id,
             );
             await storage.deleteRecurrenceExceptionsFromMonth(
               user.id,
               oldRecurrence.id,
-              targetMonth,
+              effectiveStartMonth < targetMonth
+                ? effectiveStartMonth
+                : targetMonth,
             );
-            updated = await storage.updateEntry(user.id, entryId, patch, now);
+            updated = await storage.updateEntry(
+              user.id,
+              entryId,
+              effectiveStartMonth !== targetMonth
+                ? { ...patch, recurrenceMonth: effectiveStartMonth }
+                : patch,
+              now,
+            );
           } else {
             await storage.updateRecurrence(
               user.id,
@@ -320,17 +324,26 @@ export function createEntriesRoutes(): Hono<AppBindings> {
               },
               now,
             );
+            const clearFrom =
+              effectiveStartMonth < targetMonth
+                ? effectiveStartMonth
+                : targetMonth;
             await storage.deleteRecurrenceEntriesFromMonth(
               user.id,
               oldRecurrence.id,
-              targetMonth,
+              clearFrom,
               existing.id,
             );
             await storage.deleteRecurrenceExceptionsFromMonth(
               user.id,
               oldRecurrence.id,
-              targetMonth,
+              clearFrom,
             );
+            const newEndMonth =
+              oldRecurrence.endMonth !== null &&
+              effectiveStartMonth > oldRecurrence.endMonth
+                ? null
+                : oldRecurrence.endMonth;
             const newRecurrence = await storage.createRecurrence(
               user.id,
               {
@@ -340,8 +353,8 @@ export function createEntriesRoutes(): Hono<AppBindings> {
                 categoryId: nextCategoryId,
                 cardId: nextCardId,
                 dayOfMonth: nextDayOfMonth,
-                startMonth: targetMonth,
-                endMonth: oldRecurrence.endMonth,
+                startMonth: effectiveStartMonth,
+                endMonth: newEndMonth,
               },
               now,
             );
@@ -351,7 +364,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
               {
                 ...patch,
                 recurrenceId: newRecurrence.id,
-                recurrenceMonth: targetMonth,
+                recurrenceMonth: effectiveStartMonth,
               },
               now,
             );

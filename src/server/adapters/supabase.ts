@@ -318,6 +318,12 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       .returns<CategoryRow[]>();
 
     if (error) {
+      if (
+        error.code === "23505" &&
+        inputs.every((input) => input.isDefault)
+      ) {
+        return this.listCategories(userId);
+      }
       throw new Error(`Falha ao criar categorias: ${error.message}`);
     }
 
@@ -398,60 +404,34 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   }
 
   async reassignAndDeleteCategory(
-    userId: string,
+    _userId: string,
     categoryId: string,
     targetCategoryId: string | null,
   ): Promise<{ deleted: boolean; movedEntriesCount: number }> {
-    let movedEntriesCount = 0;
+    const { data, error } = await this.client.rpc(
+      "reassign_and_delete_category",
+      {
+        p_category_id: categoryId,
+        p_target_category_id: targetCategoryId,
+      },
+    );
 
-    if (targetCategoryId !== null) {
-      const { data: movedEntries, error: entriesError } = await this.client
-        .from("entries")
-        .update({ category_id: targetCategoryId })
-        .eq("user_id", userId)
-        .eq("category_id", categoryId)
-        .select("id")
-        .returns<Array<{ id: string }>>();
-
-      if (entriesError) {
-        throw new Error(
-          `Falha ao reatribuir lançamentos: ${entriesError.message}`,
-        );
-      }
-      movedEntriesCount += movedEntries?.length ?? 0;
-
-      const { data: movedRecurrences, error: recurrencesError } =
-        await this.client
-          .from("recurrences")
-          .update({ category_id: targetCategoryId })
-          .eq("user_id", userId)
-          .eq("category_id", categoryId)
-          .select("id")
-          .returns<Array<{ id: string }>>();
-
-      if (recurrencesError) {
-        throw new Error(
-          `Falha ao reatribuir recorrências: ${recurrencesError.message}`,
-        );
-      }
-      movedEntriesCount += movedRecurrences?.length ?? 0;
+    if (error) {
+      throw new Error(`Falha ao excluir categoria: ${error.message}`);
     }
 
-    const { data: deletedRow, error: deleteError } = await this.client
-      .from("categories")
-      .delete()
-      .eq("user_id", userId)
-      .eq("id", categoryId)
-      .select("id")
-      .maybeSingle<{ id: string }>();
-
-    if (deleteError) {
-      throw new Error(`Falha ao excluir categoria: ${deleteError.message}`);
-    }
+    const row = Array.isArray(data)
+      ? (data[0] as
+          | { deleted?: boolean; moved_entries_count?: number }
+          | undefined)
+      : (data as
+          | { deleted?: boolean; moved_entries_count?: number }
+          | null
+          | undefined);
 
     return {
-      deleted: Boolean(deletedRow),
-      movedEntriesCount,
+      deleted: Boolean(row?.deleted),
+      movedEntriesCount: Number(row?.moved_entries_count ?? 0),
     };
   }
 

@@ -421,7 +421,7 @@ export const entrySchema = z.object({
   id: z.string(),
   userId: z.string(),
   kind: entryKindSchema,
-  amountCents: z.number().int().nonnegative(),
+  amountCents: amountCentsSchema,
   occurredOn: isoDateSchema,
   competencia: competenciaSchema,
   description: z.string(),

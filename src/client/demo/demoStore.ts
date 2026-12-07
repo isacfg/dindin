@@ -38,6 +38,7 @@ import {
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
 } from "../../shared/index.ts";
+import { ApiClientError } from "../adapters/http.ts";
 
 export const DEMO_STORAGE_KEY = "dindin:demo-state";
 export const DEMO_DEFAULT_COMPETENCIA: Competencia = "2026-12";
@@ -771,7 +772,15 @@ export function updateDemoEntry(
             ? Number(parsed.occurredOn.slice(8, 10))
             : oldRecurrence.dayOfMonth;
 
+        const effectiveStartMonth =
+          nextCompetencia !== targetMonth ? nextCompetencia : targetMonth;
+
         if (targetMonth <= oldRecurrence.startMonth) {
+          const nextEndMonth =
+            oldRecurrence.endMonth !== null &&
+            effectiveStartMonth > oldRecurrence.endMonth
+              ? null
+              : oldRecurrence.endMonth;
           nextRecurrences = nextRecurrences.map((rec) =>
             rec.id === oldRecurrence.id
               ? {
@@ -781,28 +790,46 @@ export function updateDemoEntry(
                   categoryId: nextCategoryId,
                   cardId: nextCardId,
                   dayOfMonth: nextDayOfMonth,
+                  startMonth:
+                    effectiveStartMonth !== oldRecurrence.startMonth
+                      ? effectiveStartMonth
+                      : rec.startMonth,
+                  endMonth: nextEndMonth,
                   updatedAt: timestamp,
                 }
               : rec,
           );
-          const nextMonth = shiftCompetencia(targetMonth, 1);
+          const clearEntriesFrom =
+            effectiveStartMonth < targetMonth
+              ? effectiveStartMonth
+              : shiftCompetencia(targetMonth, 1);
+          const clearExceptionsFrom =
+            effectiveStartMonth < targetMonth
+              ? effectiveStartMonth
+              : targetMonth;
           nextEntries = nextEntries.filter(
             (item) =>
               !(
+                item.id !== existing.id &&
                 item.recurrenceId === oldRecurrence.id &&
                 item.recurrenceMonth !== null &&
-                item.recurrenceMonth >= nextMonth
+                item.recurrenceMonth >= clearEntriesFrom
               ),
           );
           nextExceptions = nextExceptions.filter(
             (ex) =>
               !(
                 ex.recurrenceId === oldRecurrence.id &&
-                ex.competencia >= targetMonth
+                ex.competencia >= clearExceptionsFrom
               ),
           );
+          nextRecurrenceMonth = effectiveStartMonth;
         } else {
           const prevMonth = shiftCompetencia(targetMonth, -1);
+          const clearFrom =
+            effectiveStartMonth < targetMonth
+              ? effectiveStartMonth
+              : targetMonth;
           nextRecurrences = nextRecurrences.map((rec) =>
             rec.id === oldRecurrence.id
               ? { ...rec, endMonth: prevMonth, updatedAt: timestamp }
@@ -813,7 +840,7 @@ export function updateDemoEntry(
               !(
                 item.recurrenceId === oldRecurrence.id &&
                 item.recurrenceMonth !== null &&
-                item.recurrenceMonth >= targetMonth &&
+                item.recurrenceMonth >= clearFrom &&
                 item.id !== existing.id
               ),
           );
@@ -821,9 +848,14 @@ export function updateDemoEntry(
             (ex) =>
               !(
                 ex.recurrenceId === oldRecurrence.id &&
-                ex.competencia >= targetMonth
+                ex.competencia >= clearFrom
               ),
           );
+          const newEndMonth =
+            oldRecurrence.endMonth !== null &&
+            effectiveStartMonth > oldRecurrence.endMonth
+              ? null
+              : oldRecurrence.endMonth;
           const newRecurrence: Recurrence = {
             id: `demo-rec-${crypto.randomUUID()}`,
             userId: state.profile.userId,
@@ -833,14 +865,14 @@ export function updateDemoEntry(
             categoryId: nextCategoryId,
             cardId: nextCardId,
             dayOfMonth: nextDayOfMonth,
-            startMonth: targetMonth,
-            endMonth: oldRecurrence.endMonth,
+            startMonth: effectiveStartMonth,
+            endMonth: newEndMonth,
             createdAt: timestamp,
             updatedAt: timestamp,
           };
           nextRecurrences = [newRecurrence, ...nextRecurrences];
           nextRecurrenceId = newRecurrence.id;
-          nextRecurrenceMonth = targetMonth;
+          nextRecurrenceMonth = effectiveStartMonth;
         }
       }
     }
@@ -961,15 +993,22 @@ export function copyPreviousDemoIncome(
   competencia: Competencia,
   now: Date = new Date("2026-12-18T12:00:00.000Z"),
 ): DemoState {
-  const hasTargetIncome = state.entries.some(
+  const sourceCompetencia = shiftCompetencia(competencia, -1);
+  const withTarget = materializeDemoStateForCompetencia(state, competencia, now);
+  const materializedState = materializeDemoStateForCompetencia(
+    withTarget,
+    sourceCompetencia,
+    now,
+  );
+
+  const hasTargetIncome = materializedState.entries.some(
     (entry) => entry.competencia === competencia && entry.kind === "income",
   );
   if (hasTargetIncome) {
     throw new Error("Esta competência já possui renda cadastrada.");
   }
 
-  const sourceCompetencia = shiftCompetencia(competencia, -1);
-  const previousIncomes = state.entries.filter(
+  const previousIncomes = materializedState.entries.filter(
     (entry) =>
       entry.competencia === sourceCompetencia && entry.kind === "income",
   );
@@ -980,7 +1019,7 @@ export function copyPreviousDemoIncome(
   const timestamp = now.toISOString();
   const copied: Entry[] = previousIncomes.map((source) => ({
     id: `demo-ent-${crypto.randomUUID()}`,
-    userId: state.profile.userId,
+    userId: materializedState.profile.userId,
     kind: "income",
     amountCents: source.amountCents,
     occurredOn: clampDateToCompetencia(source.occurredOn, competencia),
@@ -995,8 +1034,8 @@ export function copyPreviousDemoIncome(
   }));
 
   return saveDemoState(storage, {
-    ...state,
-    entries: [...copied, ...state.entries],
+    ...materializedState,
+    entries: [...copied, ...materializedState.entries],
   });
 }
 
@@ -1206,8 +1245,11 @@ export function deleteDemoCategory(
   const { reassignToCategoryId, useOutros } = parsedOptions.data;
 
   if (linkedCount > 0 && !reassignToCategoryId && !useOutros) {
-    throw new Error(
+    throw new ApiClientError(
       "Escolha outra categoria ou Outros antes de excluir esta categoria.",
+      400,
+      "REASSIGNMENT_REQUIRED",
+      linkedCount,
     );
   }
 

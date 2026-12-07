@@ -546,7 +546,7 @@ export function CardsManager({
                       ? "gasto vinculado"
                       : "gastos vinculados"}
                   </strong>
-                  . Ao excluir, todos os lançamentos e assinaturas fixas serão{" "}
+                  . Ao excluir, todos os lançamentos e lançamentos fixos serão{" "}
                   <strong className="font-semibold text-ink">
                     preservados como gastos diretos sem perda de histórico
                   </strong>
@@ -554,7 +554,7 @@ export function CardsManager({
                 </>
               ) : (
                 <>
-                  Ao excluir este cartão, eventuais assinaturas fixas ou gastos
+                  Ao excluir este cartão, eventuais lançamentos fixos ou gastos
                   vinculados serão{" "}
                   <strong className="font-semibold text-ink">
                     preservados como gastos diretos sem perda de histórico

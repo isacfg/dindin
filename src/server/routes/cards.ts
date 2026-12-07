@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import type { z } from "zod";
 import {
   createCardRequestSchema,
   updateCardRequestSchema,
@@ -11,6 +10,7 @@ import {
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
+import { errorResponse, parseJsonBody } from "./http-helpers.ts";
 
 function normalizeName(name: string): string {
   return name.trim().toLowerCase();
@@ -26,28 +26,6 @@ function hasDuplicateCardName(
     (card) =>
       card.id !== ignoreCardId && normalizeName(card.name) === normalized,
   );
-}
-
-async function parseJsonBody<T>(
-  request: Request,
-  schema: z.ZodType<T>,
-): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return { ok: false, message: "Corpo JSON inválido." };
-  }
-
-  const parsed = schema.safeParse(json);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      message: parsed.error.issues[0]?.message ?? "Dados do cartão inválidos.",
-    };
-  }
-
-  return { ok: true, data: parsed.data };
 }
 
 export function createCardsRoutes(): Hono<AppBindings> {
@@ -70,17 +48,11 @@ export function createCardsRoutes(): Hono<AppBindings> {
   });
 
   router.post("/cards", requireAuth, async (c) => {
-    const parsed = await parseJsonBody(c.req.raw, createCardRequestSchema);
+    const parsed = await parseJsonBody(c.req.raw, createCardRequestSchema, {
+      fallbackMessage: "Dados do cartão inválidos.",
+    });
     if (!parsed.ok) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: parsed.message,
-          },
-        },
-        400,
-      );
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
     }
 
     const user = c.get("user");
@@ -92,12 +64,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
 
     if (hasDuplicateCardName(existingCards, parsed.data.name)) {
       return c.json(
-        {
-          error: {
-            code: "CARD_DUPLICATE",
-            message: "Já existe um cartão com esse nome.",
-          },
-        },
+        errorResponse("CARD_DUPLICATE", "Já existe um cartão com esse nome."),
         409,
       );
     }
@@ -109,17 +76,11 @@ export function createCardsRoutes(): Hono<AppBindings> {
 
   router.patch("/cards/:id", requireAuth, async (c) => {
     const cardId = c.req.param("id");
-    const parsed = await parseJsonBody(c.req.raw, updateCardRequestSchema);
+    const parsed = await parseJsonBody(c.req.raw, updateCardRequestSchema, {
+      fallbackMessage: "Dados do cartão inválidos.",
+    });
     if (!parsed.ok) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: parsed.message,
-          },
-        },
-        400,
-      );
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
     }
 
     const user = c.get("user");
@@ -131,12 +92,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
     const existing = cards.find((card) => card.id === cardId);
     if (!existing) {
       return c.json(
-        {
-          error: {
-            code: "CARD_NOT_FOUND",
-            message: "Cartão não encontrado.",
-          },
-        },
+        errorResponse("CARD_NOT_FOUND", "Cartão não encontrado."),
         404,
       );
     }
@@ -146,12 +102,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
       hasDuplicateCardName(cards, parsed.data.name, cardId)
     ) {
       return c.json(
-        {
-          error: {
-            code: "CARD_DUPLICATE",
-            message: "Já existe um cartão com esse nome.",
-          },
-        },
+        errorResponse("CARD_DUPLICATE", "Já existe um cartão com esse nome."),
         409,
       );
     }
@@ -159,12 +110,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
     const updated = await storage.updateCard(user.id, cardId, parsed.data, now);
     if (!updated) {
       return c.json(
-        {
-          error: {
-            code: "CARD_NOT_FOUND",
-            message: "Cartão não encontrado.",
-          },
-        },
+        errorResponse("CARD_NOT_FOUND", "Cartão não encontrado."),
         404,
       );
     }
@@ -184,12 +130,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
     const existing = cards.find((card) => card.id === cardId);
     if (!existing) {
       return c.json(
-        {
-          error: {
-            code: "CARD_NOT_FOUND",
-            message: "Cartão não encontrado.",
-          },
-        },
+        errorResponse("CARD_NOT_FOUND", "Cartão não encontrado."),
         404,
       );
     }
@@ -197,12 +138,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
     const result = await storage.unlinkAndDeleteCard(user.id, cardId, now);
     if (!result.deleted) {
       return c.json(
-        {
-          error: {
-            code: "CARD_NOT_FOUND",
-            message: "Cartão não encontrado.",
-          },
-        },
+        errorResponse("CARD_NOT_FOUND", "Cartão não encontrado."),
         404,
       );
     }

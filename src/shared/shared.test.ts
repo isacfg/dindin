@@ -8,6 +8,7 @@ import {
   categoryFlavorSchema,
   clampDayToCompetencia,
   competenciaSchema,
+  entrySchema,
   formatCompactBRL,
   formatCurrencyBRL,
   mascotFlavorSchema,
@@ -106,6 +107,24 @@ describe("Domínio compartilhado (src/shared)", () => {
     expect(amountCentsSchema.safeParse(0).success).toBe(false);
     expect(amountCentsSchema.safeParse(-100).success).toBe(false);
     expect(amountCentsSchema.safeParse(12.5).success).toBe(false);
+
+    expect(
+      entrySchema.safeParse({
+        id: "ent-0",
+        userId: "user-1",
+        kind: "expense",
+        amountCents: 0,
+        occurredOn: "2026-12-01",
+        competencia: "2026-12",
+        description: "Zero",
+        categoryId: "cat-1",
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      }).success,
+    ).toBe(false);
   });
 
   it("ajusta o dia da recorrência ao último dia válido da competência via clampDayToCompetencia", () => {

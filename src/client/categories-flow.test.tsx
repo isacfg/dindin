@@ -484,4 +484,78 @@ describe("Seam 2 · Gestão de Categorias (UC-07)", () => {
     const breakdown = screen.getByTestId("category-breakdown-list");
     expect(within(breakdown).getByText("Pet")).toBeInTheDocument();
   });
+
+  it("conta recorrências futuras no Modo Exemplo e lança ApiClientError REASSIGNMENT_REQUIRED em deleteDemoCategory", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient } = await createSeededHarness();
+    const {
+      createInitialDemoState,
+      deleteDemoCategory,
+      DEMO_STORAGE_KEY,
+    } = await import("./demo/demoStore.ts");
+    const { ApiClientError } = await import("./adapters/http.ts");
+
+    const demoState = createInitialDemoState();
+    const transporteId = demoState.categories.find(
+      (c) => c.name === "Transporte",
+    )!.id;
+    demoState.entries = demoState.entries.filter(
+      (e) => e.categoryId !== transporteId,
+    );
+    demoState.recurrences.push({
+      id: "demo-rec-transp-future",
+      userId: demoState.profile.userId,
+      kind: "expense",
+      amountCents: 20000,
+      description: "Passe mensal",
+      categoryId: transporteId,
+      cardId: null,
+      dayOfMonth: 5,
+      startMonth: "2027-02",
+      endMonth: null,
+      createdAt: FIXED_NOW.toISOString(),
+      updatedAt: FIXED_NOW.toISOString(),
+    });
+
+    // 1. deleteDemoCategory sem reatribuição deve lançar ApiClientError REASSIGNMENT_REQUIRED
+    expect(() => deleteDemoCategory(null, demoState, transporteId)).toThrowError(
+      ApiClientError,
+    );
+    try {
+      deleteDemoCategory(null, demoState, transporteId);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiClientError);
+      expect((error as InstanceType<typeof ApiClientError>).code).toBe(
+        "REASSIGNMENT_REQUIRED",
+      );
+      expect(
+        (error as InstanceType<typeof ApiClientError>).linkedEntriesCount,
+      ).toBe(1);
+    }
+
+    // 2. App no Modo Exemplo exibe a contagem de recorrência no CategoriesManager
+    const demoStorage = createMemoryStorage();
+    demoStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoState));
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={demoStorage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /Ver painel com exemplo/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Gerenciar$/i }));
+    const manager = screen.getByRole("dialog", {
+      name: /Gerenciar categorias/i,
+    });
+    const transpRow = within(manager)
+      .getByText("Transporte")
+      .closest("li") as HTMLElement;
+    expect(transpRow).toHaveTextContent(/1 lançamento/i);
+  });
 });

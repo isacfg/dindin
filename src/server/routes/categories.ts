@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import type { z } from "zod";
 import {
   createCategoryRequestSchema,
   deleteCategoryRequestSchema,
@@ -11,6 +10,7 @@ import type { AppBindings } from "../app.ts";
 import type { StorageAdapter } from "../adapters/types.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
+import { errorResponse, parseJsonBody } from "./http-helpers.ts";
 
 function normalizeName(name: string): string {
   return name.trim().toLowerCase();
@@ -27,28 +27,6 @@ function hasDuplicateName(
       category.id !== ignoreCategoryId &&
       normalizeName(category.name) === normalized,
   );
-}
-
-async function parseJsonBody<T>(
-  request: Request,
-  schema: z.ZodType<T>,
-): Promise<{ ok: true; data: T } | { ok: false; message: string }> {
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return { ok: false, message: "Corpo JSON inválido." };
-  }
-
-  const parsed = schema.safeParse(json);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      message: parsed.error.issues[0]?.message ?? "Dados da categoria inválidos.",
-    };
-  }
-
-  return { ok: true, data: parsed.data };
 }
 
 async function parseDeleteOptions(
@@ -149,26 +127,26 @@ export function createCategoriesRoutes(): Hono<AppBindings> {
     const storage = c.get("getStorage")(c.get("accessToken"));
     const now = c.get("now")();
 
-    const [{ categories }, entryCounts] = await Promise.all([
+    const [{ categories }, rawEntryCounts, recurrenceCounts] = await Promise.all([
       ensureUserOnboarding(storage, user, { now }),
       storage.countEntriesByCategory(user.id),
+      storage.countRecurrencesByCategory(user.id),
     ]);
+
+    const entryCounts: Record<string, number> = { ...rawEntryCounts };
+    for (const [categoryId, count] of Object.entries(recurrenceCounts)) {
+      entryCounts[categoryId] = (entryCounts[categoryId] ?? 0) + count;
+    }
 
     return c.json({ categories, entryCounts }, 200);
   });
 
   router.post("/categories", requireAuth, async (c) => {
-    const parsed = await parseJsonBody(c.req.raw, createCategoryRequestSchema);
+    const parsed = await parseJsonBody(c.req.raw, createCategoryRequestSchema, {
+      fallbackMessage: "Dados da categoria inválidos.",
+    });
     if (!parsed.ok) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: parsed.message,
-          },
-        },
-        400,
-      );
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
     }
 
     const user = c.get("user");
@@ -213,17 +191,11 @@ export function createCategoriesRoutes(): Hono<AppBindings> {
 
   router.patch("/categories/:id", requireAuth, async (c) => {
     const categoryId = c.req.param("id");
-    const parsed = await parseJsonBody(c.req.raw, updateCategoryRequestSchema);
+    const parsed = await parseJsonBody(c.req.raw, updateCategoryRequestSchema, {
+      fallbackMessage: "Dados da categoria inválidos.",
+    });
     if (!parsed.ok) {
-      return c.json(
-        {
-          error: {
-            code: "VALIDATION_ERROR",
-            message: parsed.message,
-          },
-        },
-        400,
-      );
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
     }
 
     const user = c.get("user");
