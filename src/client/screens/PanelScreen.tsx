@@ -1,0 +1,602 @@
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  CreditCard,
+  Eye,
+  Pencil,
+  RotateCcw,
+} from "lucide-react";
+import { useState } from "react";
+import {
+  CARD_COLORS,
+  CATEGORY_FLAVORS,
+  formatCompetenciaShort,
+  formatCurrencyBRL,
+  type Competencia,
+  type MascotFlavorId,
+  type MonthSummaryResponse,
+  type ThemeMode,
+} from "../../shared/index.ts";
+import { CategoryIcon } from "../components/CategoryIcon.tsx";
+import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
+import { DindinBot } from "../components/DindinBot.tsx";
+import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { TuboDeSobra } from "../components/TuboDeSobra.tsx";
+
+export interface PanelScreenProps {
+  summary: MonthSummaryResponse | null;
+  competencia: Competencia;
+  theme: ThemeMode;
+  mascotFlavor: MascotFlavorId;
+  referenceDate?: Date;
+  isDemo?: boolean;
+  isLoading?: boolean;
+  errorMessage?: string | null;
+  onRetry?: () => void;
+  onPreviousCompetencia: () => void;
+  onNextCompetencia: () => void;
+  onOpenPreferences?: () => void;
+  onOpenIncome?: () => void;
+  onOpenQuickAdd?: () => void;
+  onOpenCategories?: () => void;
+  onSelectTab?: (tab: DockTab) => void;
+  onCreateAccount?: () => void;
+  onResetDemo?: () => void;
+  onBackHome?: () => void;
+}
+
+function getStatusBadge(summary: MonthSummaryResponse): {
+  label: string;
+  className: string;
+} {
+  if (summary.status === "exceeded") {
+    return {
+      label: `Excedido em ${summary.exceededPercent}%`,
+      className: "dindin-badge-goiaba",
+    };
+  }
+  if (summary.status === "no_income") {
+    return {
+      label: "Informe sua renda",
+      className: "bg-surface-frost text-ink-muted",
+    };
+  }
+  return {
+    label: `${summary.freePercent}% livre`,
+    className: "bg-accent-limao-soft text-accent-limao-text",
+  };
+}
+
+/**
+ * 02 · Painel do Mês (Gelado Fosco & Companion Noturno) — UC-06 / UC-09 / DESIGN.md.
+ */
+export function PanelScreen({
+  summary,
+  competencia,
+  theme,
+  mascotFlavor,
+  referenceDate,
+  isDemo = false,
+  isLoading = false,
+  errorMessage = null,
+  onRetry,
+  onPreviousCompetencia,
+  onNextCompetencia,
+  onOpenPreferences,
+  onOpenIncome,
+  onOpenQuickAdd,
+  onOpenCategories,
+  onSelectTab,
+  onCreateAccount,
+  onResetDemo,
+  onBackHome,
+}: PanelScreenProps) {
+  const [expandedCardIds, setExpandedCardIds] = useState<
+    Record<string, boolean>
+  >({});
+
+  const competenciaLabel = formatCompetenciaShort(competencia, referenceDate);
+
+  const toggleInvoice = (cardId: string) => {
+    setExpandedCardIds((prev) => ({
+      ...prev,
+      [cardId]: !prev[cardId],
+    }));
+  };
+
+  const handleSelectTab = (tab: DockTab) => {
+    if (onSelectTab) {
+      onSelectTab(tab);
+      return;
+    }
+    if (tab === "home") {
+      onBackHome?.();
+    } else if (tab === "income") {
+      onOpenIncome?.();
+    }
+  };
+
+  const tubeSegments = summary
+    ? summary.categoryBreakdown.map((item) => ({
+        id: item.category.id,
+        label: item.category.name,
+        flavor: item.category.flavor,
+        amountCents: item.amountCents,
+      }))
+    : [];
+
+  const statusBadge = summary ? getStatusBadge(summary) : null;
+
+  return (
+    <div className="flex flex-1 flex-col">
+      {isDemo && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-frost px-4 py-2 text-[11px]">
+          <div className="inline-flex items-center gap-1.5 font-semibold text-ink-muted">
+            <Eye className="h-3.5 w-3.5" strokeWidth={2.2} />
+            <span>Modo exemplo</span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {onCreateAccount && (
+              <button
+                type="button"
+                onClick={onCreateAccount}
+                className="font-semibold text-accent-limao-text hover:underline"
+              >
+                Criar conta
+              </button>
+            )}
+            {onResetDemo && (
+              <button
+                type="button"
+                onClick={onResetDemo}
+                className="inline-flex items-center gap-1 font-medium text-ink-muted hover:text-ink"
+              >
+                <RotateCcw className="h-3 w-3" strokeWidth={2.2} />
+                Reiniciar exemplo
+              </button>
+            )}
+            {onBackHome && (
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="font-medium text-ink-muted hover:text-ink"
+              >
+                Voltar ao início
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Cabeçalho: mini Dindin Bot + wordmark + seletor < Competência > */}
+      <header className="flex items-center justify-between px-[22px] pt-6 pb-2">
+        <button
+          type="button"
+          onClick={onOpenPreferences}
+          aria-label="Preferências e conta"
+          className="flex items-center gap-2 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
+        >
+          <DindinBot flavor={mascotFlavor} theme={theme} size="mini" />
+          <span className="font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink">
+            dindin
+          </span>
+        </button>
+
+        <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
+          <button
+            type="button"
+            onClick={onPreviousCompetencia}
+            aria-label="Mês anterior"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+          >
+            <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
+          </button>
+
+          <span
+            data-testid="competencia-label"
+            className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
+          >
+            {competenciaLabel}
+          </span>
+
+          <button
+            type="button"
+            onClick={onNextCompetencia}
+            aria-label="Próximo mês"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+          >
+            <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+          </button>
+        </div>
+      </header>
+
+      {/* Conteúdo principal do Painel */}
+      <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-[22px] pt-2 pb-4">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="dindin-error-banner flex items-center justify-between gap-2 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium"
+          >
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2} />
+              <span>{errorMessage}</span>
+            </span>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="shrink-0 font-semibold underline"
+              >
+                Tentar novamente
+              </button>
+            )}
+          </div>
+        )}
+
+        {isLoading && !summary ? (
+          <div className="flex flex-col gap-4 py-2" aria-busy="true">
+            <div className="h-14 w-3/4 animate-pulse rounded-[14px] bg-surface-frost" />
+            <div className="h-6 w-full animate-pulse rounded-full bg-surface-frost" />
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="h-20 animate-pulse rounded-[16px] bg-surface-frost" />
+              <div className="h-20 animate-pulse rounded-[16px] bg-surface-frost" />
+            </div>
+          </div>
+        ) : summary ? (
+          <>
+            {/* Bloco de Sobra + Tubo de Sobra */}
+            <section>
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-ink-muted">
+                  Sobra no fim do mês
+                </span>
+                {statusBadge && (
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusBadge.className}`}
+                  >
+                    {statusBadge.label}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-1">
+                <CurrencyDisplay
+                  testId={isDemo ? "demo-sobra-value" : "panel-sobra-value"}
+                  cents={summary.sobraCents}
+                  className="text-[44px] leading-[1.08]"
+                />
+              </div>
+
+              <div className="mt-3">
+                <TuboDeSobra
+                  segments={tubeSegments}
+                  incomeCents={summary.incomeCents}
+                  size="panel"
+                />
+              </div>
+
+              <div className="mt-2 flex items-center justify-between text-[12px]">
+                {summary.status === "no_income" ? (
+                  <>
+                    <span className="font-medium text-ink-muted">
+                      Informe sua renda para calcular a sobra
+                    </span>
+                    {summary.expenseCents > 0 && (
+                      <span className="font-semibold text-ink-muted tabular-nums">
+                        Gastos: {formatCurrencyBRL(summary.expenseCents)}
+                      </span>
+                    )}
+                  </>
+                ) : summary.status === "exceeded" ? (
+                  <>
+                    <span className="font-medium text-ink-muted">
+                      {summary.committedPercent}% usado em{" "}
+                      {summary.categoryBreakdown.length}{" "}
+                      {summary.categoryBreakdown.length === 1
+                        ? "categoria"
+                        : "categorias"}
+                    </span>
+                    <span className="font-semibold text-[var(--dindin-error-text)] tabular-nums">
+                      Excedido:{" "}
+                      {formatCurrencyBRL(Math.abs(summary.sobraCents))}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-medium text-ink-muted">
+                      {summary.committedPercent}% usado em{" "}
+                      {summary.categoryBreakdown.length}{" "}
+                      {summary.categoryBreakdown.length === 1
+                        ? "categoria"
+                        : "categorias"}
+                    </span>
+                    <span className="font-semibold text-accent-limao-text tabular-nums">
+                      Livre: {formatCurrencyBRL(summary.sobraCents)}
+                    </span>
+                  </>
+                )}
+              </div>
+            </section>
+
+            {/* Poços Você ganha / Você gastou (Single-Elevation: superfície fosca sem borda) */}
+            <section className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onOpenIncome}
+                className="dindin-card-frost rounded-[16px] px-[15px] py-[13px] text-left transition-opacity hover:opacity-90 active:scale-[0.99]"
+              >
+                <div className="flex items-center justify-between text-[12px] font-semibold text-ink-muted">
+                  <span>Você ganha</span>
+                  <Pencil className="h-3.5 w-3.5 text-ink-soft" strokeWidth={2} />
+                </div>
+                <p className="mt-1 font-display text-[19px] font-bold tracking-[-0.02em] text-ink tabular-nums">
+                  {formatCurrencyBRL(summary.incomeCents)}
+                </p>
+                <p className="mt-0.5 text-[11px] font-medium text-ink-soft">
+                  {summary.incomeCount}{" "}
+                  {summary.incomeCount === 1 ? "entrada" : "entradas"}
+                </p>
+              </button>
+
+              <div className="dindin-card-frost rounded-[16px] px-[15px] py-[13px]">
+                <p className="text-[12px] font-semibold text-ink-muted">
+                  Você gastou
+                </p>
+                <p className="mt-1 font-display text-[19px] font-bold tracking-[-0.02em] text-ink tabular-nums">
+                  {formatCurrencyBRL(summary.expenseCents)}
+                </p>
+                <p className="mt-0.5 text-[11px] font-medium text-ink-soft">
+                  {summary.expenseCount}{" "}
+                  {summary.expenseCount === 1 ? "item" : "itens"}
+                </p>
+              </div>
+            </section>
+
+            {/* Ranking de Gastos por categoria ou Estado Vazio acolhedor */}
+            <section>
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="font-display text-[16px] font-bold tracking-[-0.02em] text-ink">
+                  Gastos por categoria
+                </h2>
+                {onOpenCategories ? (
+                  <button
+                    type="button"
+                    onClick={onOpenCategories}
+                    className="text-[12px] font-semibold text-accent-limao-text hover:opacity-80"
+                  >
+                    Gerenciar
+                  </button>
+                ) : (
+                  summary.categoryBreakdown.length > 0 && (
+                    <span className="text-[11px] font-medium text-ink-muted">
+                      {summary.categoryBreakdown.length} categorias
+                    </span>
+                  )
+                )}
+              </div>
+
+              {summary.categoryBreakdown.length > 0 ? (
+                <ul
+                  data-testid="category-breakdown-list"
+                  className="flex flex-col gap-2"
+                >
+                  {summary.categoryBreakdown.map(
+                    ({ category, amountCents, percentOfExpenses }) => {
+                      const palette = CATEGORY_FLAVORS[category.flavor][theme];
+                      return (
+                        <li
+                          key={category.id}
+                          data-testid="category-breakdown-row"
+                          data-category-name={category.name}
+                          className="dindin-card-bordered flex items-center justify-between rounded-[15px] px-[14px] py-[11px]"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className="h-7 w-[5px] shrink-0 rounded-full"
+                              style={{ backgroundColor: palette.color }}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px]"
+                              style={{ backgroundColor: palette.softBg }}
+                            >
+                              <CategoryIcon
+                                icon={category.icon}
+                                color={palette.iconColor}
+                                className="h-4 w-4"
+                              />
+                            </span>
+                            <span className="text-[14px] font-semibold leading-tight text-ink">
+                              {category.name}
+                            </span>
+                          </div>
+
+                          <div className="text-right">
+                            <p className="text-[14px] font-semibold leading-tight text-ink tabular-nums">
+                              {formatCurrencyBRL(amountCents)}
+                            </p>
+                            <p className="mt-0.5 text-[11px] font-medium text-ink-muted tabular-nums">
+                              {percentOfExpenses}%
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    },
+                  )}
+                </ul>
+              ) : (
+                <div className="dindin-card-bordered rounded-[16px] px-5 py-5 text-center">
+                  <p className="font-display text-[16px] font-bold tracking-[-0.02em] text-ink">
+                    {summary.incomeCount === 0
+                      ? `Nenhum lançamento em ${competenciaLabel}`
+                      : `Sem gastos em ${competenciaLabel}`}
+                  </p>
+                  <p className="mt-1.5 text-[13px] leading-[1.45] text-ink-muted">
+                    {summary.incomeCount === 0
+                      ? "Informe sua renda mensal ou toque no botão + para registrar seu primeiro gasto."
+                      : `Sua renda de ${formatCurrencyBRL(summary.incomeCents)} está livre. Toque no botão + para lançar seu primeiro gasto.`}
+                  </p>
+
+                  {summary.categories.length > 0 && (
+                    <p className="mt-2.5 text-[11px] font-medium text-ink-soft">
+                      Categorias prontas:{" "}
+                      {summary.categories
+                        .slice(0, 5)
+                        .map((c) => c.name)
+                        .join(", ")}
+                    </p>
+                  )}
+
+                  <div className="mt-4 flex items-center justify-center gap-2">
+                    {summary.incomeCount === 0 && onOpenIncome && (
+                      <button
+                        type="button"
+                        onClick={onOpenIncome}
+                        className="dindin-card-frost rounded-full px-3.5 py-2 text-[12px] font-semibold text-ink transition-opacity hover:opacity-85"
+                      >
+                        Informar renda
+                      </button>
+                    )}
+                    {onOpenQuickAdd && (
+                      <button
+                        type="button"
+                        onClick={onOpenQuickAdd}
+                        className="rounded-full bg-accent-limao-soft px-3.5 py-2 text-[12px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
+                      >
+                        Lançar gasto
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Faturas do mês (expansível sem dupla contagem) */}
+            {summary.invoices.length > 0 && (
+              <section>
+                <div className="mb-2 flex items-center justify-between">
+                  <h2 className="font-display text-[16px] font-bold tracking-[-0.02em] text-ink">
+                    Faturas do mês
+                  </h2>
+                  <span className="text-[11px] font-medium text-ink-muted">
+                    Somadas nas categorias
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {summary.invoices.map((invoice) => {
+                    const isExpanded = Boolean(
+                      expandedCardIds[invoice.card.id],
+                    );
+                    const cardColor = CARD_COLORS[invoice.card.color][theme];
+                    return (
+                      <div
+                        key={invoice.card.id}
+                        className="dindin-card-bordered overflow-hidden rounded-[15px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleInvoice(invoice.card.id)}
+                          aria-expanded={isExpanded}
+                          className="flex w-full items-center justify-between px-[14px] py-[12px] text-left"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-surface-frost"
+                              style={{ color: cardColor }}
+                            >
+                              <CreditCard
+                                className="h-4 w-4"
+                                strokeWidth={2}
+                              />
+                            </span>
+                            <div>
+                              <p className="text-[14px] font-semibold leading-tight text-ink">
+                                Fatura {invoice.card.name}
+                              </p>
+                              <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                                {invoice.fixedCount} fixos ·{" "}
+                                {invoice.items.length} itens
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-[14px] font-semibold text-ink tabular-nums">
+                              {formatCurrencyBRL(invoice.totalCents)}
+                            </span>
+                            {isExpanded ? (
+                              <ChevronUp
+                                className="h-4 w-4 text-ink-muted"
+                                strokeWidth={2}
+                              />
+                            ) : (
+                              <ChevronDown
+                                className="h-4 w-4 text-ink-muted"
+                                strokeWidth={2}
+                              />
+                            )}
+                          </div>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="border-t border-border bg-ground/60 px-[14px] py-2">
+                            <ul className="flex flex-col divide-y divide-border">
+                              {invoice.items.map(
+                                ({ entry, category, isFixed }) => {
+                                  const dotColor = category
+                                    ? CATEGORY_FLAVORS[category.flavor][theme]
+                                        .color
+                                    : "var(--dindin-ink-soft)";
+                                  return (
+                                    <li
+                                      key={entry.id}
+                                      className="flex items-center justify-between py-2 text-[13px]"
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <span
+                                          className="h-2 w-2 rounded-full"
+                                          style={{ backgroundColor: dotColor }}
+                                          aria-hidden="true"
+                                        />
+                                        <span className="font-medium text-ink">
+                                          {entry.description}
+                                        </span>
+                                        {isFixed && (
+                                          <span className="rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                            Fixo
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="font-semibold text-ink tabular-nums">
+                                        {formatCurrencyBRL(entry.amountCents)}
+                                      </span>
+                                    </li>
+                                  );
+                                },
+                              )}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </>
+        ) : null}
+      </div>
+
+      <FloatingDock
+        activeTab="panel"
+        onSelectTab={handleSelectTab}
+        onQuickAdd={() => onOpenQuickAdd?.()}
+      />
+    </div>
+  );
+}

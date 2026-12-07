@@ -81,14 +81,23 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Maria Souza/i)).toBeInTheDocument();
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
     });
 
-    expect(screen.getByText("Moradia")).toBeInTheDocument();
-    expect(screen.getByText("Mercado")).toBeInTheDocument();
-    expect(screen.getByText("Transporte")).toBeInTheDocument();
-    expect(screen.getByText("Lazer")).toBeInTheDocument();
-    expect(screen.getByText("Assinaturas")).toBeInTheDocument();
+    expect(screen.getByText("Sobra no fim do mês")).toBeInTheDocument();
+    expect(screen.getByText("Você ganha")).toBeInTheDocument();
+    expect(screen.getByText("Você gastou")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Moradia, Mercado, Transporte, Lazer, Assinaturas/),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    expect(screen.getByText("Maria Souza")).toBeInTheDocument();
+    expect(screen.getByText("maria@dindin.app")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
 
@@ -152,11 +161,19 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
     await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Olá, Carlos Lima/i)).toBeInTheDocument();
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
     });
     expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(screen.getByText("Moradia")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Moradia, Mercado, Transporte, Lazer, Assinaturas/),
+    ).toBeInTheDocument();
 
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    expect(screen.getByText("Carlos Lima")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
     await user.click(screen.getByRole("button", { name: /^Painel$/i }));
 
@@ -165,9 +182,15 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Olá, Lia Google/i)).toBeInTheDocument();
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
     });
-    expect(screen.getByText("Assinaturas")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    expect(screen.getByText("Lia Google")).toBeInTheDocument();
+    expect(screen.getByText("lia@gmail.com")).toBeInTheDocument();
   });
 
   it("permite alternar entre Login e Cadastro preservando o e-mail, exibe os 5 sabores de categoria (sem Limão) e aciona Esqueci minha senha", async () => {

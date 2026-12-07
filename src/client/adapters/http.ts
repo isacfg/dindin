@@ -1,14 +1,21 @@
 import {
   healthResponseSchema,
   meResponseSchema,
+  monthSummaryResponseSchema,
+  type Competencia,
   type HealthResponse,
   type MeResponse,
+  type MonthSummaryResponse,
 } from "../../shared/index.ts";
 
 export interface ApiClient {
   getHealth(): Promise<HealthResponse>;
   onboarding(token: string, displayName?: string): Promise<MeResponse>;
   getMe(token: string): Promise<MeResponse>;
+  getMonthSummary(
+    token: string,
+    competencia: Competencia,
+  ): Promise<MonthSummaryResponse>;
 }
 
 export class ApiClientError extends Error {
@@ -119,6 +126,18 @@ function createApiClientFromTransport(
     async getMe(token: string): Promise<MeResponse> {
       const payload = await requestJson("/api/me", { method: "GET" }, token);
       return meResponseSchema.parse(payload);
+    },
+
+    async getMonthSummary(
+      token: string,
+      competencia: Competencia,
+    ): Promise<MonthSummaryResponse> {
+      const payload = await requestJson(
+        `/api/months/${encodeURIComponent(competencia)}`,
+        { method: "GET" },
+        token,
+      );
+      return monthSummaryResponseSchema.parse(payload);
     },
   };
 }

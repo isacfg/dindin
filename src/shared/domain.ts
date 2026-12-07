@@ -202,3 +202,102 @@ export const meResponseSchema = z.object({
 });
 
 export type MeResponse = z.infer<typeof meResponseSchema>;
+
+export const cardSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  color: cardColorSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const entrySchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  kind: entryKindSchema,
+  amountCents: z.number().int().nonnegative(),
+  occurredOn: isoDateSchema,
+  competencia: competenciaSchema,
+  description: z.string(),
+  categoryId: z.string().nullable(),
+  cardId: z.string().nullable(),
+  recurrenceId: z.string().nullable(),
+  recurrenceMonth: competenciaSchema.nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const MONTH_SUMMARY_STATUSES = [
+  "positive",
+  "exceeded",
+  "no_income",
+] as const;
+
+export type MonthSummaryStatus = (typeof MONTH_SUMMARY_STATUSES)[number];
+export const monthSummaryStatusSchema = z.enum(MONTH_SUMMARY_STATUSES);
+
+export const tubeSegmentSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  flavor: z.union([categoryFlavorSchema, z.literal("limao")]),
+  amountCents: z.number().int().nonnegative(),
+  percent: z.number().int().nonnegative(),
+});
+
+export type SummaryTubeSegment = z.infer<typeof tubeSegmentSchema>;
+
+export const categoryBreakdownItemSchema = z.object({
+  category: categorySchema,
+  amountCents: z.number().int().nonnegative(),
+  percentOfExpenses: z.number().int().nonnegative(),
+});
+
+export type CategoryBreakdownItem = z.infer<typeof categoryBreakdownItemSchema>;
+
+export const invoiceItemSchema = z.object({
+  entry: entrySchema,
+  category: categorySchema.nullable(),
+  isFixed: z.boolean(),
+});
+
+export type InvoiceItem = z.infer<typeof invoiceItemSchema>;
+
+export const invoiceSummarySchema = z.object({
+  card: cardSchema,
+  totalCents: z.number().int().nonnegative(),
+  fixedCount: z.number().int().nonnegative(),
+  items: z.array(invoiceItemSchema),
+});
+
+export type InvoiceSummary = z.infer<typeof invoiceSummarySchema>;
+
+export const closingSummarySchema = z.object({
+  dailyAverageCents: z.number().int().nonnegative(),
+  committedPercent: z.number().int().nonnegative(),
+  projectedSobraCents: z.number().int(),
+});
+
+export type ClosingSummary = z.infer<typeof closingSummarySchema>;
+
+export const monthSummaryResponseSchema = z.object({
+  competencia: competenciaSchema,
+  incomeCents: z.number().int().nonnegative(),
+  expenseCents: z.number().int().nonnegative(),
+  sobraCents: z.number().int(),
+  incomeCount: z.number().int().nonnegative(),
+  expenseCount: z.number().int().nonnegative(),
+  status: monthSummaryStatusSchema,
+  committedPercent: z.number().int().nonnegative(),
+  freePercent: z.number().int().nonnegative(),
+  exceededPercent: z.number().int().nonnegative(),
+  tubeSegments: z.array(tubeSegmentSchema),
+  categoryBreakdown: z.array(categoryBreakdownItemSchema),
+  closing: closingSummarySchema,
+  invoices: z.array(invoiceSummarySchema),
+  entries: z.array(entrySchema),
+  categories: z.array(categorySchema),
+  cards: z.array(cardSchema),
+});
+
+export type MonthSummaryResponse = z.infer<typeof monthSummaryResponseSchema>;

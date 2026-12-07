@@ -221,3 +221,8 @@
   background-color: var(--dindin-error-soft);
   color: var(--dindin-error-text);
 }
+
+.dindin-badge-goiaba {
+  background-color: var(--dindin-error-soft);
+  color: var(--dindin-error-text);
+}

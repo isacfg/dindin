@@ -1,0 +1,472 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  InMemoryAuthAdapter,
+  InMemoryStorageAdapter,
+} from "../server/adapters/in-memory.ts";
+import { createApp } from "../server/app.ts";
+import { InMemoryAuthClient } from "./adapters/auth.ts";
+import { createAppRequestApiClient } from "./adapters/http.ts";
+import { App } from "./App.tsx";
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.get(key) ?? null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, value);
+    },
+  };
+}
+
+const FIXED_NOW = new Date("2026-12-06T12:00:00.000Z");
+
+async function createSeededHarness() {
+  const authAdapter = new InMemoryAuthAdapter();
+  const storageAdapter = new InMemoryStorageAdapter();
+  const honoApp = createApp({
+    authAdapter,
+    storageAdapter,
+    now: () => FIXED_NOW,
+  });
+  const apiClient = createAppRequestApiClient(honoApp);
+  const authClient = new InMemoryAuthClient({
+    tokenRegistry: authAdapter,
+    initialUsers: [
+      {
+        id: "user-ana",
+        name: "Ana Silva",
+        email: "ana@dindin.app",
+        password: "segredo123",
+      },
+    ],
+  });
+  const storage = createMemoryStorage();
+
+  // Garante onboarding para obter categorias da Ana
+  authAdapter.registerToken("seed-token", {
+    id: "user-ana",
+    email: "ana@dindin.app",
+    displayName: "Ana Silva",
+  });
+  const meRes = await honoApp.request("/api/me", {
+    headers: { Authorization: "Bearer seed-token" },
+  });
+  const me = (await meRes.json()) as {
+    categories: Array<{ id: string; flavor: string }>;
+  };
+  authAdapter.revokeToken("seed-token");
+
+  const catByFlavor = new Map(me.categories.map((c) => [c.flavor, c.id]));
+  const ts = "2026-12-01T10:00:00.000Z";
+
+  storageAdapter.seedEntries([
+    // Dezembro 2026: R$ 5.200 entrada, R$ 3.360 gasto, R$ 1.840 sobra (35% livre)
+    {
+      id: "dec-sal",
+      userId: "user-ana",
+      kind: "income",
+      amountCents: 460000,
+      occurredOn: "2026-12-05",
+      competencia: "2026-12",
+      description: "Salário",
+      categoryId: null,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "dec-extra",
+      userId: "user-ana",
+      kind: "income",
+      amountCents: 60000,
+      occurredOn: "2026-12-10",
+      competencia: "2026-12",
+      description: "Freelance",
+      categoryId: null,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "dec-moradia",
+      userId: "user-ana",
+      kind: "expense",
+      amountCents: 155000,
+      occurredOn: "2026-12-05",
+      competencia: "2026-12",
+      description: "Aluguel",
+      categoryId: catByFlavor.get("goiaba")!,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "dec-mercado",
+      userId: "user-ana",
+      kind: "expense",
+      amountCents: 78000,
+      occurredOn: "2026-12-08",
+      competencia: "2026-12",
+      description: "Supermercado",
+      categoryId: catByFlavor.get("maracuja")!,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "dec-transp",
+      userId: "user-ana",
+      kind: "expense",
+      amountCents: 42000,
+      occurredOn: "2026-12-09",
+      competencia: "2026-12",
+      description: "Transporte",
+      categoryId: catByFlavor.get("ceu")!,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "dec-lazer",
+      userId: "user-ana",
+      kind: "expense",
+      amountCents: 36000,
+      occurredOn: "2026-12-11",
+      competencia: "2026-12",
+      description: "Lazer",
+      categoryId: catByFlavor.get("acai")!,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "dec-assin",
+      userId: "user-ana",
+      kind: "expense",
+      amountCents: 25000,
+      occurredOn: "2026-12-12",
+      competencia: "2026-12",
+      description: "Assinaturas",
+      categoryId: catByFlavor.get("cupuacu")!,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    // Novembro 2026: gasto acima da renda (R$ 2.000 entrada, R$ 2.500 gasto -> -R$ 500, Excedido em 25%)
+    {
+      id: "nov-sal",
+      userId: "user-ana",
+      kind: "income",
+      amountCents: 200000,
+      occurredOn: "2026-11-05",
+      competencia: "2026-11",
+      description: "Salário",
+      categoryId: null,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "nov-moradia",
+      userId: "user-ana",
+      kind: "expense",
+      amountCents: 180000,
+      occurredOn: "2026-11-06",
+      competencia: "2026-11",
+      description: "Aluguel",
+      categoryId: catByFlavor.get("goiaba")!,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+    {
+      id: "nov-mercado",
+      userId: "user-ana",
+      kind: "expense",
+      amountCents: 70000,
+      occurredOn: "2026-11-10",
+      competencia: "2026-11",
+      description: "Mercado",
+      categoryId: catByFlavor.get("maracuja")!,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: ts,
+      updatedAt: ts,
+    },
+  ]);
+
+  return { authAdapter, storageAdapter, apiClient, authClient, storage };
+}
+
+afterEach(() => {
+  cleanup();
+  document.documentElement.dataset.theme = "light";
+});
+
+describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competências (UC-06, UC-09)", () => {
+  it("renderiza 02 · Painel do Mês autenticado com Sobra, Tubo de Sobra, poços, ranking de categorias e FloatingDock", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 1.840,00",
+      );
+    });
+
+    expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+      "Dezembro",
+    );
+    expect(screen.getByText("35% livre")).toBeInTheDocument();
+    expect(screen.getByText(/65% usado em 5 categorias/i)).toBeInTheDocument();
+    expect(screen.getByText("Livre: R$ 1.840,00")).toBeInTheDocument();
+
+    const tube = screen.getByTestId("tubo-de-sobra");
+    expect(tube.querySelector('[data-segment-flavor="limao"]')).not.toBeNull();
+    expect(tube.querySelector('[data-segment-flavor="goiaba"]')).not.toBeNull();
+
+    // Poços Você ganha e Você gastou
+    expect(screen.getByText("Você ganha")).toBeInTheDocument();
+    expect(screen.getByText("R$ 5.200,00")).toBeInTheDocument();
+    expect(screen.getByText("2 entradas")).toBeInTheDocument();
+    expect(screen.getByText("Você gastou")).toBeInTheDocument();
+    expect(screen.getByText("R$ 3.360,00")).toBeInTheDocument();
+    expect(screen.getByText("5 itens")).toBeInTheDocument();
+
+    // Ranking decrescente de categorias
+    const list = screen.getByTestId("category-breakdown-list");
+    const items = within(list).getAllByTestId("category-breakdown-row");
+    expect(items.map((el) => el.getAttribute("data-category-name"))).toEqual([
+      "Moradia",
+      "Mercado",
+      "Transporte",
+      "Lazer",
+      "Assinaturas",
+    ]);
+
+    // FloatingDock com 3 abas + FAB +
+    const nav = screen.getByRole("navigation", { name: /Navegação principal/i });
+    expect(within(nav).getByRole("button", { name: "Início" })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Painel" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(nav).getByRole("button", { name: "Renda" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Novo lançamento/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("alterna entre competências com < e >, exibe alerta Goiaba quando excedido e estado vazio acolhedor em mês sem lançamentos", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 1.840,00",
+      );
+    });
+
+    // Navega para Novembro (estado excedido)
+    await user.click(screen.getByRole("button", { name: /Mês anterior/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+        "Novembro",
+      );
+    });
+    expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+      "-R$ 500,00",
+    );
+    expect(screen.getByText("Excedido em 25%")).toBeInTheDocument();
+    expect(screen.getByText("Excedido: R$ 500,00")).toBeInTheDocument();
+    expect(
+      screen
+        .getByTestId("tubo-de-sobra")
+        .querySelector('[data-segment-flavor="limao"]'),
+    ).toBeNull();
+
+    // Avança de volta para Dezembro e depois para Jan 2027 (vazio)
+    await user.click(screen.getByRole("button", { name: /Próximo mês/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+        "Dezembro",
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: /Próximo mês/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+        "Jan 2027",
+      );
+    });
+    expect(screen.getByText("Informe sua renda")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Nenhum lançamento em Jan 2027/i),
+    ).toBeInTheDocument();
+  });
+
+  it("permite navegar entre competências no Modo Exemplo sem chamar API e abrir preferências/sair no modo autenticado", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    // Modo Exemplo: navega de Dezembro para Jan 2027 localmente
+    await user.click(
+      screen.getByRole("button", { name: /Ver painel com exemplo/i }),
+    );
+    expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+      "Dezembro",
+    );
+    await user.click(screen.getByRole("button", { name: /Próximo mês/i }));
+    expect(screen.getByTestId("competencia-label")).toHaveTextContent(
+      "Jan 2027",
+    );
+    expect(
+      screen.getByText(/Nenhum lançamento em Jan 2027/i),
+    ).toBeInTheDocument();
+
+    // Volta ao início e entra na conta real
+    await user.click(screen.getByRole("button", { name: "Voltar ao início" }));
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 1.840,00",
+      );
+    });
+
+    // Abre menu de Preferências e conta, alterna tema para escuro e sai da conta
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    expect(screen.getByText("Ana Silva")).toBeInTheDocument();
+    expect(screen.getByText("ana@dindin.app")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Alternar para tema escuro/i }),
+    );
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Começar meu mês/i }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("hidrata sessão OAuth quando onAuthStateChange emite sessão após inicialização sem duplicar chamadas", async () => {
+    const authAdapter = new InMemoryAuthAdapter();
+    const storageAdapter = new InMemoryStorageAdapter();
+    const honoApp = createApp({
+      authAdapter,
+      storageAdapter,
+      now: () => FIXED_NOW,
+    });
+    const apiClient = createAppRequestApiClient(honoApp);
+    const authClient = new InMemoryAuthClient({
+      tokenRegistry: authAdapter,
+      googleUser: {
+        id: "user-oauth",
+        name: "Bia OAuth",
+        email: "bia@gmail.com",
+      },
+    });
+    const storage = createMemoryStorage();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    // Simula callback OAuth assíncrono disparando onAuthStateChange
+    await authClient.signInWithGoogle();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
+    });
+    expect(screen.getByText("Informe sua renda")).toBeInTheDocument();
+  });
+});

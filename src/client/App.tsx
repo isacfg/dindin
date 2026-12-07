@@ -1,9 +1,12 @@
-import { LogOut, Moon, Sun } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { LogOut, Moon, Sun, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CATEGORY_FLAVORS,
+  getCurrentCompetencia,
+  shiftCompetencia,
+  type Competencia,
   type MascotFlavorId,
   type MeResponse,
+  type MonthSummaryResponse,
   type ThemeMode,
 } from "../shared/index.ts";
 import {
@@ -13,27 +16,31 @@ import {
 } from "./adapters/auth.ts";
 import { createHttpApiClient, type ApiClient } from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
-import { CategoryIcon } from "./components/CategoryIcon.tsx";
-import { DindinBot } from "./components/DindinBot.tsx";
+import type { DockTab } from "./components/FloatingDock.tsx";
 import {
   loadDemoState,
   resetDemoState,
+  setDemoCompetencia,
+  summarizeDemoCompetencia,
   type DemoState,
 } from "./demo/demoStore.ts";
 import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
-import { DemoPreviewScreen } from "./screens/DemoPreviewScreen.tsx";
 import { HomeScreen } from "./screens/HomeScreen.tsx";
+import { PanelScreen } from "./screens/PanelScreen.tsx";
 
 const THEME_STORAGE_KEY = "dindin:theme";
+const DEMO_REFERENCE_DATE = new Date("2026-12-18T12:00:00.000Z");
 
 export interface AppProps {
   apiClient?: ApiClient;
   authClient?: AuthAdapterClient;
   storage?: Storage;
+  now?: () => Date;
 }
 
 type AppScreen =
   | { kind: "home" }
+  | { kind: "panel" }
   | { kind: "demo" }
   | { kind: "auth"; mode: AuthScreenMode };
 
@@ -71,7 +78,7 @@ function applyThemeToDocument(theme: ThemeMode): void {
   }
 }
 
-export function App({ apiClient, authClient, storage }: AppProps) {
+export function App({ apiClient, authClient, storage, now }: AppProps) {
   const resolvedStorage = useMemo(() => getSafeStorage(storage), [storage]);
   const resolvedClient = useMemo(
     () => apiClient ?? createHttpApiClient(),
@@ -81,6 +88,7 @@ export function App({ apiClient, authClient, storage }: AppProps) {
     () => authClient ?? createSupabaseAuthClient(),
     [authClient],
   );
+  const getNow = useCallback(() => (now ? now() : new Date()), [now]);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
     const initial = readInitialTheme(resolvedStorage);
@@ -91,7 +99,21 @@ export function App({ apiClient, authClient, storage }: AppProps) {
   const [activeFlavor, setActiveFlavor] = useState<MascotFlavorId>("limao");
   const [screen, setScreen] = useState<AppScreen>({ kind: "home" });
   const [demoState, setDemoState] = useState<DemoState | null>(null);
+
   const [account, setAccount] = useState<MeResponse | null>(null);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [activeCompetencia, setActiveCompetencia] = useState<Competencia>(() =>
+    getCurrentCompetencia(getNow()),
+  );
+  const [monthSummary, setMonthSummary] = useState<MonthSummaryResponse | null>(
+    null,
+  );
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+
+  const hydratedTokenRef = useRef<string | null>(null);
+  const hydratingTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -107,21 +129,43 @@ export function App({ apiClient, authClient, storage }: AppProps) {
       session: AuthSession,
       options?: { isSignUp?: boolean; displayName?: string },
     ) => {
-      const me = options?.isSignUp
-        ? await resolvedClient.onboarding(
-            session.accessToken,
-            options.displayName ?? session.user.displayName,
-          )
-        : await resolvedClient.getMe(session.accessToken);
-
-      setAccount(me);
-      if (!options?.isSignUp) {
-        setTheme(me.profile.theme);
+      if (
+        !options?.isSignUp &&
+        (hydratedTokenRef.current === session.accessToken ||
+          hydratingTokenRef.current === session.accessToken)
+      ) {
+        return;
       }
-      setActiveFlavor(me.profile.mascotFlavor);
-      setScreen({ kind: "home" });
+
+      hydratingTokenRef.current = session.accessToken;
+      const wasUnauthenticated = hydratedTokenRef.current === null;
+      try {
+        const me = options?.isSignUp
+          ? await resolvedClient.onboarding(
+              session.accessToken,
+              options.displayName ?? session.user.displayName,
+            )
+          : await resolvedClient.getMe(session.accessToken);
+
+        hydratedTokenRef.current = session.accessToken;
+        setAccessToken(session.accessToken);
+        setAccount(me);
+        if (!options?.isSignUp) {
+          setTheme(me.profile.theme);
+        }
+        setActiveFlavor(me.profile.mascotFlavor);
+        if (wasUnauthenticated || options !== undefined) {
+          setActiveCompetencia(getCurrentCompetencia(getNow()));
+          setPreferencesOpen(false);
+          setScreen({ kind: "panel" });
+        }
+      } finally {
+        if (hydratingTokenRef.current === session.accessToken) {
+          hydratingTokenRef.current = null;
+        }
+      }
     },
-    [resolvedClient],
+    [resolvedClient, getNow],
   );
 
   useEffect(() => {
@@ -144,8 +188,18 @@ export function App({ apiClient, authClient, storage }: AppProps) {
         return;
       }
       if (!session) {
+        hydratedTokenRef.current = null;
+        hydratingTokenRef.current = null;
+        setAccessToken(null);
         setAccount(null);
+        setMonthSummary(null);
+        setSummaryError(null);
+        setPreferencesOpen(false);
+        return;
       }
+      void hydrateAuthenticatedSession(session).catch(() => {
+        // Falha tratada pelo fluxo de login quando interativo.
+      });
     });
 
     return () => {
@@ -153,6 +207,65 @@ export function App({ apiClient, authClient, storage }: AppProps) {
       unsubscribe();
     };
   }, [resolvedAuthClient, hydrateAuthenticatedSession]);
+
+  const refreshMonthSummary = useCallback(
+    async (token: string, competencia: Competencia) => {
+      setSummaryLoading(true);
+      setSummaryError(null);
+      try {
+        const summary = await resolvedClient.getMonthSummary(
+          token,
+          competencia,
+        );
+        setMonthSummary(summary);
+      } catch (error) {
+        setSummaryError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar o painel do mês.",
+        );
+      } finally {
+        setSummaryLoading(false);
+      }
+    },
+    [resolvedClient],
+  );
+
+  useEffect(() => {
+    if (!account || !accessToken) {
+      return;
+    }
+
+    let cancelled = false;
+    setSummaryLoading(true);
+    setSummaryError(null);
+
+    resolvedClient
+      .getMonthSummary(accessToken, activeCompetencia)
+      .then((summary) => {
+        if (!cancelled) {
+          setMonthSummary(summary);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setSummaryError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar o painel do mês.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setSummaryLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [account, accessToken, activeCompetencia, resolvedClient]);
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
@@ -165,6 +278,7 @@ export function App({ apiClient, authClient, storage }: AppProps) {
 
   const openDemoMode = () => {
     setDemoState(loadDemoState(resolvedStorage));
+    setPreferencesOpen(false);
     setScreen({ kind: "demo" });
   };
 
@@ -174,123 +288,142 @@ export function App({ apiClient, authClient, storage }: AppProps) {
 
   const handleSignOut = async () => {
     await resolvedAuthClient.signOut();
+    hydratedTokenRef.current = null;
+    hydratingTokenRef.current = null;
+    setAccessToken(null);
     setAccount(null);
+    setMonthSummary(null);
+    setSummaryError(null);
+    setPreferencesOpen(false);
     setActiveFlavor("limao");
     setScreen({ kind: "home" });
   };
 
-  if (account) {
-    const greetingName =
-      account.profile.displayName || account.user.displayName || account.user.email;
+  // Slots limpos para os tickets paralelos #6 (Lançar Gasto), #7 (Categorias), #8 (Renda)
+  const handleOpenQuickAdd = () => {
+    // Ticket #6 conectará a tela 03 · Lançar Gasto aqui
+  };
+
+  const handleOpenIncome = () => {
+    // Ticket #8 conectará a tela 04 · Ganho & Fechamento aqui
+  };
+
+  const handleOpenCategories = () => {
+    // Ticket #7 conectará o gerenciamento de Categorias aqui
+  };
+
+  const handleDockSelectTab = (tab: DockTab) => {
+    if (tab === "home") {
+      setScreen({ kind: "home" });
+    } else if (tab === "panel") {
+      setScreen({ kind: account ? "panel" : "demo" });
+    } else if (tab === "income") {
+      handleOpenIncome();
+    }
+  };
+
+  const renderPreferencesSheet = () => {
+    if (!preferencesOpen) {
+      return null;
+    }
+
+    const displayName =
+      account?.profile.displayName ||
+      account?.user.displayName ||
+      account?.user.email ||
+      "Modo exemplo";
 
     return (
-      <AppShell>
-        <header className="flex items-center justify-between px-[22px] pt-7 pb-3">
-          <div className="flex items-center gap-2.5">
-            <DindinBot flavor={activeFlavor} theme={theme} size="mini" />
-            <span className="font-display text-[22px] font-extrabold tracking-[-0.03em] text-ink">
-              dindin
-            </span>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Preferências e conta"
+        className="absolute inset-0 z-20 flex flex-col justify-end bg-ink/30"
+      >
+        <div className="rounded-t-[30px] border-t border-border bg-surface px-6 pt-5 pb-7">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
+                {displayName}
+              </p>
+              {account && (
+                <p className="mt-0.5 text-[12px] text-ink-muted">
+                  {account.user.email}
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPreferencesOpen(false)}
+              aria-label="Fechar preferências"
+              className="dindin-card-frost inline-flex h-9 w-9 items-center justify-center rounded-full text-ink"
+            >
+              <X className="h-4 w-4" strokeWidth={2} />
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="mt-4 flex flex-col gap-2.5">
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={toggleLabel}
-              className="dindin-card-frost inline-flex h-10 w-10 items-center justify-center rounded-full text-ink transition-opacity hover:opacity-85 active:scale-95"
+              className="dindin-card-frost flex h-12 w-full items-center justify-between rounded-[14px] px-4 text-[14px] font-semibold text-ink transition-opacity hover:opacity-85"
             >
+              <span>
+                {theme === "light"
+                  ? "Tema claro (Gelado Fosco)"
+                  : "Tema escuro (Companion Noturno)"}
+              </span>
               {theme === "light" ? (
-                <Moon className="h-[18px] w-[18px]" strokeWidth={2} />
+                <Moon className="h-4 w-4" strokeWidth={2} />
               ) : (
-                <Sun className="h-[18px] w-[18px]" strokeWidth={2} />
+                <Sun className="h-4 w-4" strokeWidth={2} />
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={handleSignOut}
-              aria-label="Sair da conta"
-              className="dindin-card-frost inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-ink transition-opacity hover:opacity-85 active:scale-95"
-            >
-              <LogOut className="h-3.5 w-3.5" strokeWidth={2} />
-              <span>Sair</span>
-            </button>
+            {account && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                aria-label="Sair da conta"
+                className="dindin-error-banner flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-4 text-[14px] font-semibold transition-opacity hover:opacity-90"
+              >
+                <LogOut className="h-4 w-4" strokeWidth={2} />
+                <span>Sair da conta</span>
+              </button>
+            )}
           </div>
-        </header>
+        </div>
+      </div>
+    );
+  };
 
-        <section className="flex flex-1 flex-col gap-5 px-[22px] py-4">
-          <div>
-            <p className="text-[12px] font-semibold text-ink-muted">
-              Conta conectada
-            </p>
-            <h1 className="mt-1 font-display text-[28px] font-extrabold leading-[1.1] tracking-[-0.03em] text-ink">
-              Olá, {greetingName}
-            </h1>
-            <p className="mt-1 text-[13px] text-ink-muted">
-              {account.user.email}
-            </p>
-          </div>
-
-          <div className="dindin-card-frost rounded-[16px] px-4 py-3.5">
-            <div className="mb-2 flex items-center justify-between text-[12px] font-semibold text-ink-muted">
-              <span>Tubo de Sobra</span>
-              <span className="text-accent-limao-text">
-                {account.categories.length} categorias prontas
-              </span>
-            </div>
-            <div
-              className="flex h-5 w-full items-center gap-[3px] rounded-full bg-tube-track p-1"
-              aria-hidden="true"
-            >
-              {account.categories.map((category) => (
-                <span
-                  key={category.id}
-                  className="h-full flex-1 rounded-full"
-                  style={{
-                    backgroundColor: `var(--dindin-flavor-${category.flavor})`,
-                  }}
-                />
-              ))}
-              <span className="h-full flex-[1.5] rounded-full bg-accent-limao" />
-            </div>
-          </div>
-
-          <div>
-            <h2 className="mb-2.5 text-[13px] font-semibold text-ink-muted">
-              Suas categorias
-            </h2>
-            <ul className="flex flex-col gap-2">
-              {account.categories.map((category) => {
-                const palette = CATEGORY_FLAVORS[category.flavor][theme];
-                return (
-                  <li
-                    key={category.id}
-                    className="dindin-card-bordered flex items-center justify-between rounded-[15px] px-3.5 py-2.5"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-[10px]"
-                        style={{ backgroundColor: palette.softBg }}
-                      >
-                        <CategoryIcon
-                          icon={category.icon}
-                          color={palette.iconColor}
-                        />
-                      </span>
-                      <span className="text-[14px] font-semibold text-ink">
-                        {category.name}
-                      </span>
-                    </div>
-                    <span className="text-[12px] font-medium text-ink-soft">
-                      {CATEGORY_FLAVORS[category.flavor].label}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        </section>
+  if (account && accessToken && screen.kind !== "home") {
+    return (
+      <AppShell>
+        <PanelScreen
+          summary={monthSummary}
+          competencia={activeCompetencia}
+          theme={theme}
+          mascotFlavor={activeFlavor}
+          referenceDate={getNow()}
+          isLoading={summaryLoading}
+          errorMessage={summaryError}
+          onRetry={() => void refreshMonthSummary(accessToken, activeCompetencia)}
+          onPreviousCompetencia={() =>
+            setActiveCompetencia((prev) => shiftCompetencia(prev, -1))
+          }
+          onNextCompetencia={() =>
+            setActiveCompetencia((prev) => shiftCompetencia(prev, 1))
+          }
+          onOpenPreferences={() => setPreferencesOpen(true)}
+          onOpenIncome={handleOpenIncome}
+          onOpenQuickAdd={handleOpenQuickAdd}
+          onOpenCategories={handleOpenCategories}
+          onSelectTab={handleDockSelectTab}
+        />
+        {renderPreferencesSheet()}
       </AppShell>
     );
   }
@@ -302,21 +435,74 @@ export function App({ apiClient, authClient, storage }: AppProps) {
           theme={theme}
           mascotFlavor={activeFlavor}
           onToggleTheme={toggleTheme}
-          onStartMonth={() => setScreen({ kind: "auth", mode: "signup" })}
-          onOpenPanel={() => setScreen({ kind: "auth", mode: "login" })}
+          onStartMonth={() =>
+            account
+              ? setScreen({ kind: "panel" })
+              : setScreen({ kind: "auth", mode: "signup" })
+          }
+          onOpenPanel={() =>
+            account
+              ? setScreen({ kind: "panel" })
+              : setScreen({ kind: "auth", mode: "login" })
+          }
           onOpenDemo={openDemoMode}
         />
       )}
 
       {screen.kind === "demo" && demoState && (
-        <DemoPreviewScreen
-          demoState={demoState}
-          theme={theme}
-          onToggleTheme={toggleTheme}
-          onResetDemo={handleResetDemo}
-          onBackHome={() => setScreen({ kind: "home" })}
-          onCreateAccount={() => setScreen({ kind: "auth", mode: "signup" })}
-        />
+        <>
+          <PanelScreen
+            summary={summarizeDemoCompetencia(
+              demoState,
+              demoState.activeCompetencia,
+              DEMO_REFERENCE_DATE,
+            )}
+            competencia={demoState.activeCompetencia}
+            theme={theme}
+            mascotFlavor={demoState.profile.mascotFlavor}
+            referenceDate={DEMO_REFERENCE_DATE}
+            isDemo
+            onPreviousCompetencia={() =>
+              setDemoState((prev) =>
+                prev
+                  ? setDemoCompetencia(
+                      resolvedStorage,
+                      prev,
+                      shiftCompetencia(prev.activeCompetencia, -1),
+                    )
+                  : prev,
+              )
+            }
+            onNextCompetencia={() =>
+              setDemoState((prev) =>
+                prev
+                  ? setDemoCompetencia(
+                      resolvedStorage,
+                      prev,
+                      shiftCompetencia(prev.activeCompetencia, 1),
+                    )
+                  : prev,
+              )
+            }
+            onOpenPreferences={() => setPreferencesOpen(true)}
+            onOpenIncome={handleOpenIncome}
+            onOpenQuickAdd={handleOpenQuickAdd}
+            onOpenCategories={handleOpenCategories}
+            onSelectTab={(tab) => {
+              if (tab === "home") {
+                setScreen({ kind: "home" });
+              } else if (tab === "income") {
+                handleOpenIncome();
+              }
+            }}
+            onCreateAccount={() =>
+              setScreen({ kind: "auth", mode: "signup" })
+            }
+            onResetDemo={handleResetDemo}
+            onBackHome={() => setScreen({ kind: "home" })}
+          />
+          {renderPreferencesSheet()}
+        </>
       )}
 
       {screen.kind === "auth" && (
