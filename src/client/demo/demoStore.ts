@@ -2,11 +2,16 @@ import {
   CATEGORY_FLAVORS,
   DEFAULT_CATEGORIES,
   formatCurrencyBRL,
+  summarizeCompetencia,
   type Card,
   type Category,
+  type CategoryBreakdownItem,
   type CategoryFlavorId,
   type Competencia,
   type Entry,
+  type InvoiceItem,
+  type InvoiceSummary,
+  type MonthSummaryResponse,
   type Profile,
   type Recurrence,
   type RecurrenceException,
@@ -26,36 +31,10 @@ export interface DemoState {
   recurrenceExceptions: RecurrenceException[];
 }
 
-export interface DemoCategorySummary {
-  category: Category;
-  amountCents: number;
-  percentOfExpenses: number;
-}
-
-export interface DemoInvoiceItem {
-  entry: Entry;
-  category: Category | null;
-  isFixed: boolean;
-}
-
-export interface DemoInvoiceSummary {
-  card: Card;
-  totalCents: number;
-  fixedCount: number;
-  items: DemoInvoiceItem[];
-}
-
-export interface DemoCompetenciaSummary {
-  competencia: Competencia;
-  incomeCents: number;
-  expenseCents: number;
-  sobraCents: number;
-  freePercent: number;
-  incomeCount: number;
-  expenseCount: number;
-  categoryBreakdown: DemoCategorySummary[];
-  invoices: DemoInvoiceSummary[];
-}
+export type DemoCategorySummary = CategoryBreakdownItem;
+export type DemoInvoiceItem = InvoiceItem;
+export type DemoInvoiceSummary = InvoiceSummary;
+export type DemoCompetenciaSummary = MonthSummaryResponse;
 
 const SEED_TIMESTAMP = "2026-12-01T10:00:00.000Z";
 const DEMO_USER_ID = "demo-user";
@@ -425,87 +404,29 @@ export function resetDemoState(storage: Storage | null): DemoState {
   return saveDemoState(storage, createInitialDemoState());
 }
 
+export function setDemoCompetencia(
+  storage: Storage | null,
+  state: DemoState,
+  competencia: Competencia,
+): DemoState {
+  return saveDemoState(storage, {
+    ...state,
+    activeCompetencia: competencia,
+  });
+}
+
 export function summarizeDemoCompetencia(
   state: DemoState,
   competencia: Competencia = state.activeCompetencia,
-): DemoCompetenciaSummary {
-  const monthEntries = state.entries.filter(
-    (entry) => entry.competencia === competencia,
-  );
-  const incomeEntries = monthEntries.filter((entry) => entry.kind === "income");
-  const expenseEntries = monthEntries.filter(
-    (entry) => entry.kind === "expense",
-  );
-
-  const incomeCents = incomeEntries.reduce(
-    (sum, entry) => sum + entry.amountCents,
-    0,
-  );
-  const expenseCents = expenseEntries.reduce(
-    (sum, entry) => sum + entry.amountCents,
-    0,
-  );
-  const sobraCents = incomeCents - expenseCents;
-  const freePercent =
-    incomeCents > 0
-      ? Math.round((sobraCents / incomeCents) * 100)
-      : 0;
-
-  const categoryTotalsMap = new Map<string, number>();
-  for (const entry of expenseEntries) {
-    if (!entry.categoryId) continue;
-    categoryTotalsMap.set(
-      entry.categoryId,
-      (categoryTotalsMap.get(entry.categoryId) ?? 0) + entry.amountCents,
-    );
-  }
-
-  const categoryById = new Map(state.categories.map((cat) => [cat.id, cat]));
-
-  const categoryBreakdown: DemoCategorySummary[] = state.categories
-    .map((category) => {
-      const amountCents = categoryTotalsMap.get(category.id) ?? 0;
-      const percentOfExpenses =
-        expenseCents > 0 ? Math.round((amountCents / expenseCents) * 100) : 0;
-      return { category, amountCents, percentOfExpenses };
-    })
-    .filter((item) => item.amountCents > 0)
-    .sort((a, b) => b.amountCents - a.amountCents);
-
-  const invoices: DemoInvoiceSummary[] = state.cards
-    .map((card) => {
-      const items: DemoInvoiceItem[] = expenseEntries
-        .filter((entry) => entry.cardId === card.id)
-        .map((entry) => ({
-          entry,
-          category: entry.categoryId
-            ? (categoryById.get(entry.categoryId) ?? null)
-            : null,
-          isFixed: entry.recurrenceId !== null,
-        }))
-        .sort((a, b) => Number(b.isFixed) - Number(a.isFixed));
-
-      const totalCents = items.reduce(
-        (sum, item) => sum + item.entry.amountCents,
-        0,
-      );
-      const fixedCount = items.filter((item) => item.isFixed).length;
-
-      return { card, totalCents, fixedCount, items };
-    })
-    .filter((invoice) => invoice.items.length > 0);
-
-  return {
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
+): MonthSummaryResponse {
+  return summarizeCompetencia({
     competencia,
-    incomeCents,
-    expenseCents,
-    sobraCents,
-    freePercent,
-    incomeCount: incomeEntries.length,
-    expenseCount: expenseEntries.length,
-    categoryBreakdown,
-    invoices,
-  };
+    entries: state.entries,
+    categories: state.categories,
+    cards: state.cards,
+    now,
+  });
 }
 
 export function formatCompetenciaLabel(competencia: Competencia): string {

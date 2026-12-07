@@ -134,6 +134,18 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       .map((exception) => ({ ...exception }));
   }
 
+  seedCards(cards: readonly Card[]): void {
+    for (const card of cards) {
+      this.cards.set(card.id, { ...card });
+    }
+  }
+
+  seedEntries(entries: readonly Entry[]): void {
+    for (const entry of entries) {
+      this.entries.set(entry.id, { ...entry });
+    }
+  }
+
   reset(): void {
     this.profiles.clear();
     this.categories.clear();
