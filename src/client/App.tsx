@@ -4,11 +4,14 @@ import {
   getCurrentCompetencia,
   shiftCompetencia,
   type Competencia,
+  type CreateCategoryRequest,
   type CreateEntryRequest,
+  type DeleteCategoryRequest,
   type MascotFlavorId,
   type MeResponse,
   type MonthSummaryResponse,
   type ThemeMode,
+  type UpdateCategoryRequest,
   type UpdateProfileRequest,
 } from "../shared/index.ts";
 import {
@@ -18,14 +21,22 @@ import {
 } from "./adapters/auth.ts";
 import { createHttpApiClient, type ApiClient } from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
+import {
+  CategoriesManager,
+  CategoryFormModal,
+} from "./components/CategoriesManager.tsx";
 import type { DockTab } from "./components/FloatingDock.tsx";
 import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
 import {
   addDemoEntry,
+  countDemoEntriesByCategory,
+  createDemoCategory,
+  deleteDemoCategory,
   loadDemoState,
   resetDemoState,
   setDemoCompetencia,
   summarizeDemoCompetencia,
+  updateDemoCategory,
   updateDemoProfile,
   type DemoState,
 } from "./demo/demoStore.ts";
@@ -142,6 +153,16 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferencesError, setPreferencesError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [categoryEntryCounts, setCategoryEntryCounts] = useState<
+    Record<string, number>
+  >({});
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [quickAddCategoryOpen, setQuickAddCategoryOpen] = useState(false);
+  const [quickAddSelectedCategoryId, setQuickAddSelectedCategoryId] = useState<
+    string | null
+  >(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
   const hydratingTokenRef = useRef<string | null>(null);
@@ -232,9 +253,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         hydratingTokenRef.current = null;
         setAccessToken(null);
         setAccount(null);
-        setMonthSummary(null);
+        setSummaryLoading(false);
         setSummaryError(null);
         setPreferencesOpen(false);
+        setCategoriesOpen(false);
+        setCategoryEntryCounts({});
+        setCategoriesError(null);
         return;
       }
       void hydrateAuthenticatedSession(session).catch(() => {
@@ -417,6 +441,9 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       setSummaryError(null);
       setPreferencesError(null);
       setPreferencesOpen(false);
+      setCategoriesOpen(false);
+      setCategoryEntryCounts({});
+      setCategoriesError(null);
       setActiveFlavor("limao");
       setScreen({ kind: "home" });
     } finally {
@@ -426,6 +453,8 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
 
   // Slots limpos para os tickets paralelos #6 (Lançar Gasto), #7 (Categorias), #8 (Renda)
   const handleOpenQuickAdd = () => {
+    setQuickAddSelectedCategoryId(null);
+    setQuickAddCategoryOpen(false);
     if (account && accessToken) {
       setScreen({ kind: "quick-add", origin: "panel" });
       return;
@@ -471,7 +500,149 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   };
 
   const handleOpenCategories = () => {
-    // Ticket #7 conectará o gerenciamento de Categorias aqui
+    setCategoriesOpen(true);
+    setCategoriesError(null);
+
+    if (account && accessToken) {
+      setCategoriesLoading(true);
+      void resolvedClient
+        .listCategories(accessToken)
+        .then((res) => {
+          setAccount((prev) =>
+            prev ? { ...prev, categories: res.categories } : prev,
+          );
+          setCategoryEntryCounts(res.entryCounts);
+        })
+        .catch((error) => {
+          setCategoriesError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar as categorias.",
+          );
+        })
+        .finally(() => {
+          setCategoriesLoading(false);
+        });
+    }
+  };
+
+  const handleAuthCreateCategory = async (input: CreateCategoryRequest) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.createCategory(accessToken, input);
+    setAccount((prev) =>
+      prev
+        ? {
+            ...prev,
+            categories: [...prev.categories, res.category].sort(
+              (a, b) => a.sortOrder - b.sortOrder,
+            ),
+          }
+        : prev,
+    );
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res.category;
+  };
+
+  const handleAuthUpdateCategory = async (
+    categoryId: string,
+    patch: UpdateCategoryRequest,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.updateCategory(
+      accessToken,
+      categoryId,
+      patch,
+    );
+    setAccount((prev) =>
+      prev
+        ? {
+            ...prev,
+            categories: prev.categories
+              .map((c) => (c.id === categoryId ? res.category : c))
+              .sort((a, b) => a.sortOrder - b.sortOrder),
+          }
+        : prev,
+    );
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res.category;
+  };
+
+  const handleAuthDeleteCategory = async (
+    categoryId: string,
+    options?: DeleteCategoryRequest,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.deleteCategory(
+      accessToken,
+      categoryId,
+      options,
+    );
+    setAccount((prev) =>
+      prev ? { ...prev, categories: res.categories } : prev,
+    );
+    const listRes = await resolvedClient.listCategories(accessToken);
+    setAccount((prev) =>
+      prev ? { ...prev, categories: listRes.categories } : prev,
+    );
+    setCategoryEntryCounts(listRes.entryCounts);
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res;
+  };
+
+  const handleDemoCreateCategory = async (input: CreateCategoryRequest) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, category } = createDemoCategory(
+      resolvedStorage,
+      demoState,
+      input,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return category;
+  };
+
+  const handleDemoUpdateCategory = async (
+    categoryId: string,
+    patch: UpdateCategoryRequest,
+  ) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, category } = updateDemoCategory(
+      resolvedStorage,
+      demoState,
+      categoryId,
+      patch,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return category;
+  };
+
+  const handleDemoDeleteCategory = async (
+    categoryId: string,
+    options?: DeleteCategoryRequest,
+  ) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, result } = deleteDemoCategory(
+      resolvedStorage,
+      demoState,
+      categoryId,
+      options,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return result;
   };
 
   const handleDockSelectTab = (tab: DockTab) => {
@@ -511,15 +682,27 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   );
 
   if (account && accessToken && screen.kind === "quick-add") {
+    const activeCategories = account.categories;
     return (
       <AppShell>
         <QuickAddScreen
-          categories={monthSummary?.categories ?? account.categories}
+          categories={activeCategories}
           currentSobraCents={monthSummary?.sobraCents ?? 0}
           theme={theme}
           referenceDate={getNow()}
+          initialSelectedCategoryId={quickAddSelectedCategoryId}
+          onCreateCategory={() => setQuickAddCategoryOpen(true)}
           onBack={() => setScreen({ kind: "panel" })}
           onSubmit={handleSubmitQuickAdd}
+        />
+        <CategoryFormModal
+          open={quickAddCategoryOpen}
+          theme={theme}
+          mode="create"
+          existingNames={activeCategories.map((c) => c.name)}
+          onClose={() => setQuickAddCategoryOpen(false)}
+          onSubmit={handleAuthCreateCategory}
+          onSaved={(created) => setQuickAddSelectedCategoryId(created.id)}
         />
       </AppShell>
     );
@@ -551,6 +734,18 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           onOpenQuickAdd={handleOpenQuickAdd}
           onOpenCategories={handleOpenCategories}
           onSelectTab={handleDockSelectTab}
+        />
+        <CategoriesManager
+          open={categoriesOpen}
+          theme={theme}
+          categories={account.categories}
+          entryCounts={categoryEntryCounts}
+          isLoading={categoriesLoading}
+          errorMessage={categoriesError}
+          onClose={() => setCategoriesOpen(false)}
+          onCreateCategory={handleAuthCreateCategory}
+          onUpdateCategory={handleAuthUpdateCategory}
+          onDeleteCategory={handleAuthDeleteCategory}
         />
         {preferencesSheet}
       </AppShell>
@@ -633,6 +828,16 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             onResetDemo={handleResetDemo}
             onBackHome={() => setScreen({ kind: "home" })}
           />
+          <CategoriesManager
+            open={categoriesOpen}
+            theme={theme}
+            categories={demoState.categories}
+            entryCounts={countDemoEntriesByCategory(demoState)}
+            onClose={() => setCategoriesOpen(false)}
+            onCreateCategory={handleDemoCreateCategory}
+            onUpdateCategory={handleDemoUpdateCategory}
+            onDeleteCategory={handleDemoDeleteCategory}
+          />
           {preferencesSheet}
         </>
       )}
@@ -640,20 +845,33 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       {screen.kind === "quick-add" &&
         screen.origin === "demo" &&
         demoState && (
-          <QuickAddScreen
-            categories={demoState.categories}
-            currentSobraCents={
-              summarizeDemoCompetencia(
-                demoState,
-                demoState.activeCompetencia,
-                DEMO_REFERENCE_DATE,
-              ).sobraCents
-            }
-            theme={theme}
-            referenceDate={DEMO_REFERENCE_DATE}
-            onBack={() => setScreen({ kind: "demo" })}
-            onSubmit={handleSubmitQuickAdd}
-          />
+          <>
+            <QuickAddScreen
+              categories={demoState.categories}
+              currentSobraCents={
+                summarizeDemoCompetencia(
+                  demoState,
+                  demoState.activeCompetencia,
+                  DEMO_REFERENCE_DATE,
+                ).sobraCents
+              }
+              theme={theme}
+              referenceDate={DEMO_REFERENCE_DATE}
+              initialSelectedCategoryId={quickAddSelectedCategoryId}
+              onCreateCategory={() => setQuickAddCategoryOpen(true)}
+              onBack={() => setScreen({ kind: "demo" })}
+              onSubmit={handleSubmitQuickAdd}
+            />
+            <CategoryFormModal
+              open={quickAddCategoryOpen}
+              theme={theme}
+              mode="create"
+              existingNames={demoState.categories.map((c) => c.name)}
+              onClose={() => setQuickAddCategoryOpen(false)}
+              onSubmit={handleDemoCreateCategory}
+              onSaved={(created) => setQuickAddSelectedCategoryId(created.id)}
+            />
+          </>
         )}
 
       {screen.kind === "auth" && (

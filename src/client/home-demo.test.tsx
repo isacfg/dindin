@@ -65,6 +65,22 @@ function createSpyApiClient() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
     },
+    async listCategories() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async createCategory() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async updateCategory() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async deleteCategory() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
     async createEntry() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
