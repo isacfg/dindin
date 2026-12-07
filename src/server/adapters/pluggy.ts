@@ -1,0 +1,493 @@
+export interface PluggyCredentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface PluggyRemoteItem {
+  id: string;
+  connector?: {
+    id: number;
+    name: string;
+    institutionUrl?: string;
+  };
+  status?: string;
+  executionStatus?: string;
+  lastUpdatedAt?: string | null;
+}
+
+export interface PluggyRemoteAccount {
+  id: string;
+  itemId: string;
+  type: "BANK" | "CREDIT";
+  subtype?: string;
+  name: string;
+  number?: string;
+  balance: number;
+  currencyCode: string;
+}
+
+export interface PluggyRemoteTransaction {
+  id: string;
+  accountId: string;
+  date: string;
+  description: string;
+  amount: number;
+  type: "DEBIT" | "CREDIT";
+  currencyCode?: string;
+  category?: string | null;
+  status?: string;
+  merchant?: {
+    name?: string;
+    businessName?: string;
+    cnpj?: string;
+  } | null;
+  creditCardMetadata?: {
+    billId?: string | null;
+    installmentNumber?: number | null;
+    totalInstallments?: number | null;
+  } | null;
+}
+
+export interface PluggyRemoteBill {
+  id: string;
+  dueDate: string;
+  totalAmount: number;
+  totalAmountCurrencyCode?: string;
+}
+
+export type PluggyAdapterErrorCode =
+  | "PLUGGY_AUTH_FAILED"
+  | "PLUGGY_ITEM_NOT_FOUND"
+  | "PLUGGY_UPSTREAM_ERROR";
+
+export class PluggyAdapterError extends Error {
+  readonly code: PluggyAdapterErrorCode;
+  readonly status?: number;
+
+  constructor(
+    code: PluggyAdapterErrorCode,
+    message: string,
+    status?: number,
+  ) {
+    super(message);
+    this.name = "PluggyAdapterError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export interface PluggyAdapter {
+  verifyAndFetchItem(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteItem>;
+  listAccounts(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteAccount[]>;
+  listTransactions(
+    credentials: PluggyCredentials,
+    accountId: string,
+    options?: { from?: string; to?: string },
+  ): Promise<PluggyRemoteTransaction[]>;
+  listBills(
+    credentials: PluggyCredentials,
+    accountId: string,
+  ): Promise<PluggyRemoteBill[]>;
+}
+
+const DEFAULT_PLUGGY_BASE_URL = "https://api.pluggy.ai";
+const API_KEY_TTL_MS = 100 * 60 * 1000;
+const TRANSACTIONS_PAGE_SIZE = 500;
+
+interface CachedApiKey {
+  apiKey: string;
+  clientSecret: string;
+  expiresAtMs: number;
+}
+
+interface PluggyPaginatedResponse<T> {
+  results?: T[];
+  page?: number;
+  totalPages?: number;
+}
+
+export interface HttpPluggyAdapterOptions {
+  baseUrl?: string;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+}
+
+export class HttpPluggyAdapter implements PluggyAdapter {
+  private readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly now: () => number;
+  private readonly apiKeyCache = new Map<string, CachedApiKey>();
+
+  constructor(options: HttpPluggyAdapterOptions = {}) {
+    this.baseUrl = (options.baseUrl ?? DEFAULT_PLUGGY_BASE_URL).replace(
+      /\/+$/,
+      "",
+    );
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  private async authenticate(
+    credentials: PluggyCredentials,
+    forceRefresh = false,
+  ): Promise<string> {
+    const cacheKey = credentials.clientId.trim();
+    const cached = this.apiKeyCache.get(cacheKey);
+    const currentMs = this.now();
+
+    if (
+      !forceRefresh &&
+      cached &&
+      cached.clientSecret === credentials.clientSecret &&
+      cached.expiresAtMs > currentMs
+    ) {
+      return cached.apiKey;
+    }
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl(`${this.baseUrl}/auth`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          clientId: credentials.clientId,
+          clientSecret: credentials.clientSecret,
+        }),
+      });
+    } catch (error) {
+      throw new PluggyAdapterError(
+        "PLUGGY_UPSTREAM_ERROR",
+        `Falha de rede ao autenticar no Meu Pluggy: ${error instanceof Error ? error.message : "erro desconhecido"}`,
+      );
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      this.apiKeyCache.delete(cacheKey);
+      throw new PluggyAdapterError(
+        "PLUGGY_AUTH_FAILED",
+        "Credenciais do Meu Pluggy inválidas ou sem permissão.",
+        response.status,
+      );
+    }
+
+    if (!response.ok) {
+      throw new PluggyAdapterError(
+        "PLUGGY_UPSTREAM_ERROR",
+        `Erro ao autenticar no Meu Pluggy (HTTP ${response.status}).`,
+        response.status,
+      );
+    }
+
+    const payload = (await response.json()) as { apiKey?: string };
+    if (!payload.apiKey) {
+      throw new PluggyAdapterError(
+        "PLUGGY_UPSTREAM_ERROR",
+        "Resposta de autenticação do Meu Pluggy sem apiKey.",
+        response.status,
+      );
+    }
+
+    this.apiKeyCache.set(cacheKey, {
+      apiKey: payload.apiKey,
+      clientSecret: credentials.clientSecret,
+      expiresAtMs: currentMs + API_KEY_TTL_MS,
+    });
+
+    return payload.apiKey;
+  }
+
+  private async requestJson<T>(
+    credentials: PluggyCredentials,
+    path: string,
+    notFoundMessage: string,
+  ): Promise<T> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const forceRefresh = attempt > 0;
+      const apiKey = await this.authenticate(credentials, forceRefresh);
+
+      let response: Response;
+      try {
+        response = await this.fetchImpl(`${this.baseUrl}${path}`, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            "X-API-KEY": apiKey,
+          },
+        });
+      } catch (error) {
+        throw new PluggyAdapterError(
+          "PLUGGY_UPSTREAM_ERROR",
+          `Falha de rede ao consultar Meu Pluggy: ${error instanceof Error ? error.message : "erro desconhecido"}`,
+        );
+      }
+
+      if (response.status === 401 || response.status === 403) {
+        this.apiKeyCache.delete(credentials.clientId.trim());
+        if (attempt === 0) {
+          continue;
+        }
+        throw new PluggyAdapterError(
+          "PLUGGY_AUTH_FAILED",
+          "Credenciais do Meu Pluggy inválidas ou expiradas.",
+          response.status,
+        );
+      }
+
+      if (response.status === 404) {
+        throw new PluggyAdapterError(
+          "PLUGGY_ITEM_NOT_FOUND",
+          notFoundMessage,
+          404,
+        );
+      }
+
+      if (!response.ok) {
+        throw new PluggyAdapterError(
+          "PLUGGY_UPSTREAM_ERROR",
+          `Erro na API do Meu Pluggy (HTTP ${response.status}).`,
+          response.status,
+        );
+      }
+
+      return (await response.json()) as T;
+    }
+
+    throw new PluggyAdapterError(
+      "PLUGGY_AUTH_FAILED",
+      "Credenciais do Meu Pluggy inválidas ou expiradas.",
+      401,
+    );
+  }
+
+  async verifyAndFetchItem(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteItem> {
+    return this.requestJson<PluggyRemoteItem>(
+      credentials,
+      `/items/${encodeURIComponent(itemId)}`,
+      "Item do Meu Pluggy não encontrado para estas credenciais.",
+    );
+  }
+
+  async listAccounts(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteAccount[]> {
+    const payload = await this.requestJson<
+      PluggyPaginatedResponse<PluggyRemoteAccount> | PluggyRemoteAccount[]
+    >(
+      credentials,
+      `/accounts?itemId=${encodeURIComponent(itemId)}`,
+      "Item do Meu Pluggy não encontrado ao listar contas.",
+    );
+
+    const accounts = Array.isArray(payload)
+      ? payload
+      : (payload.results ?? []);
+    return accounts.filter(
+      (account) => account.type === "BANK" || account.type === "CREDIT",
+    );
+  }
+
+  async listTransactions(
+    credentials: PluggyCredentials,
+    accountId: string,
+    options?: { from?: string; to?: string },
+  ): Promise<PluggyRemoteTransaction[]> {
+    const allTransactions: PluggyRemoteTransaction[] = [];
+    let page = 1;
+    let totalPages = 1;
+
+    while (page <= totalPages) {
+      const params = new URLSearchParams({
+        accountId,
+        page: String(page),
+        pageSize: String(TRANSACTIONS_PAGE_SIZE),
+      });
+      if (options?.from) {
+        params.set("from", options.from);
+      }
+      if (options?.to) {
+        params.set("to", options.to);
+      }
+
+      const payload = await this.requestJson<
+        | PluggyPaginatedResponse<PluggyRemoteTransaction>
+        | PluggyRemoteTransaction[]
+      >(
+        credentials,
+        `/transactions?${params.toString()}`,
+        "Conta do Meu Pluggy não encontrada ao listar transações.",
+      );
+
+      if (Array.isArray(payload)) {
+        allTransactions.push(...payload);
+        break;
+      }
+
+      const pageResults = payload.results ?? [];
+      allTransactions.push(...pageResults);
+      totalPages = Math.max(1, payload.totalPages ?? 1);
+      if (pageResults.length === 0) {
+        break;
+      }
+      page += 1;
+    }
+
+    return allTransactions;
+  }
+
+  async listBills(
+    credentials: PluggyCredentials,
+    accountId: string,
+  ): Promise<PluggyRemoteBill[]> {
+    const payload = await this.requestJson<
+      PluggyPaginatedResponse<PluggyRemoteBill> | PluggyRemoteBill[]
+    >(
+      credentials,
+      `/bills?accountId=${encodeURIComponent(accountId)}`,
+      "Conta de cartão não encontrada ao listar faturas.",
+    );
+
+    return Array.isArray(payload) ? payload : (payload.results ?? []);
+  }
+}
+
+export class InMemoryPluggyAdapter implements PluggyAdapter {
+  private readonly credentials = new Map<string, string>();
+  private readonly items = new Map<string, PluggyRemoteItem>();
+  private readonly accountsByItem = new Map<string, PluggyRemoteAccount[]>();
+  private readonly transactionsByAccount = new Map<
+    string,
+    PluggyRemoteTransaction[]
+  >();
+  private readonly billsByAccount = new Map<string, PluggyRemoteBill[]>();
+
+  registerCredentials(clientId: string, clientSecret: string): void {
+    this.credentials.set(clientId.trim(), clientSecret);
+  }
+
+  seedItem(item: PluggyRemoteItem): void {
+    this.items.set(item.id, { ...item });
+  }
+
+  seedAccounts(
+    itemId: string,
+    accounts: readonly PluggyRemoteAccount[],
+  ): void {
+    this.accountsByItem.set(
+      itemId,
+      accounts.map((account) => ({ ...account })),
+    );
+  }
+
+  seedTransactions(
+    accountId: string,
+    transactions: readonly PluggyRemoteTransaction[],
+  ): void {
+    this.transactionsByAccount.set(
+      accountId,
+      transactions.map((tx) => ({ ...tx })),
+    );
+  }
+
+  seedBills(accountId: string, bills: readonly PluggyRemoteBill[]): void {
+    this.billsByAccount.set(
+      accountId,
+      bills.map((bill) => ({ ...bill })),
+    );
+  }
+
+  reset(): void {
+    this.credentials.clear();
+    this.items.clear();
+    this.accountsByItem.clear();
+    this.transactionsByAccount.clear();
+    this.billsByAccount.clear();
+  }
+
+  private assertCredentials(credentials: PluggyCredentials): void {
+    const expectedSecret = this.credentials.get(credentials.clientId.trim());
+    if (!expectedSecret || expectedSecret !== credentials.clientSecret) {
+      throw new PluggyAdapterError(
+        "PLUGGY_AUTH_FAILED",
+        "Credenciais do Meu Pluggy inválidas.",
+        401,
+      );
+    }
+  }
+
+  async verifyAndFetchItem(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteItem> {
+    this.assertCredentials(credentials);
+    const item = this.items.get(itemId);
+    if (!item) {
+      throw new PluggyAdapterError(
+        "PLUGGY_ITEM_NOT_FOUND",
+        "Item do Meu Pluggy não encontrado.",
+        404,
+      );
+    }
+    return { ...item };
+  }
+
+  async listAccounts(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteAccount[]> {
+    this.assertCredentials(credentials);
+    if (!this.items.has(itemId)) {
+      throw new PluggyAdapterError(
+        "PLUGGY_ITEM_NOT_FOUND",
+        "Item do Meu Pluggy não encontrado.",
+        404,
+      );
+    }
+    return (this.accountsByItem.get(itemId) ?? []).map((account) => ({
+      ...account,
+    }));
+  }
+
+  async listTransactions(
+    credentials: PluggyCredentials,
+    accountId: string,
+    options?: { from?: string; to?: string },
+  ): Promise<PluggyRemoteTransaction[]> {
+    this.assertCredentials(credentials);
+    const list = this.transactionsByAccount.get(accountId) ?? [];
+    return list
+      .filter((tx) => {
+        const day = tx.date.slice(0, 10);
+        if (options?.from && day < options.from.slice(0, 10)) {
+          return false;
+        }
+        if (options?.to && day > options.to.slice(0, 10)) {
+          return false;
+        }
+        return true;
+      })
+      .map((tx) => ({ ...tx }));
+  }
+
+  async listBills(
+    credentials: PluggyCredentials,
+    accountId: string,
+  ): Promise<PluggyRemoteBill[]> {
+    this.assertCredentials(credentials);
+    return (this.billsByAccount.get(accountId) ?? []).map((bill) => ({
+      ...bill,
+    }));
+  }
+}

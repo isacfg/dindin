@@ -10,6 +10,9 @@ import type {
   Household,
   HouseholdMember,
   HouseholdRole,
+  PluggyAccount,
+  PluggyCategoryRule,
+  PluggyConnectionRecord,
   Profile,
   Recurrence,
   RecurrenceException,
@@ -22,8 +25,12 @@ import type {
 import type {
   AuthAdapter,
   AuthenticatedUser,
+  CreatePluggyConnectionStorageInput,
   JoinHouseholdResult,
   StorageAdapter,
+  UpdatePluggyAccountStoragePatch,
+  UpdatePluggyConnectionStoragePatch,
+  UpsertPluggyAccountStorageInput,
 } from "./types.ts";
 
 function tallyByCategory(
@@ -81,6 +88,9 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   readonly entries = new Map<string, Entry>();
   readonly recurrences = new Map<string, Recurrence>();
   readonly recurrenceExceptions = new Map<string, RecurrenceException>();
+  readonly pluggyConnections = new Map<string, PluggyConnectionRecord>();
+  readonly pluggyAccounts = new Map<string, PluggyAccount>();
+  readonly pluggyCategoryRules = new Map<string, PluggyCategoryRule>();
 
   private buildHousehold(householdId: string): Household | null {
     const stored = this.households.get(householdId);
@@ -548,6 +558,25 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       cardId: input.cardId,
       recurrenceId: input.recurrenceId ?? null,
       recurrenceMonth: input.recurrenceMonth ?? null,
+      ...(input.externalSource !== undefined
+        ? { externalSource: input.externalSource }
+        : {}),
+      ...(input.externalId !== undefined
+        ? { externalId: input.externalId }
+        : {}),
+      ...(input.isIgnored !== undefined ? { isIgnored: input.isIgnored } : {}),
+      ...(input.ignoreReason !== undefined
+        ? { ignoreReason: input.ignoreReason }
+        : {}),
+      ...(input.manualOverride !== undefined
+        ? { manualOverride: input.manualOverride }
+        : {}),
+      ...(input.pluggyAccountId !== undefined
+        ? { pluggyAccountId: input.pluggyAccountId }
+        : {}),
+      ...(input.pluggyBillId !== undefined
+        ? { pluggyBillId: input.pluggyBillId }
+        : {}),
       createdAt: timestamp,
       updatedAt: timestamp,
     };
@@ -607,6 +636,19 @@ export class InMemoryStorageAdapter implements StorageAdapter {
         : {}),
       ...(patch.recurrenceMonth !== undefined
         ? { recurrenceMonth: patch.recurrenceMonth }
+        : {}),
+      ...(patch.isIgnored !== undefined ? { isIgnored: patch.isIgnored } : {}),
+      ...(patch.ignoreReason !== undefined
+        ? { ignoreReason: patch.ignoreReason }
+        : {}),
+      ...(patch.manualOverride !== undefined
+        ? { manualOverride: patch.manualOverride }
+        : {}),
+      ...(patch.pluggyAccountId !== undefined
+        ? { pluggyAccountId: patch.pluggyAccountId }
+        : {}),
+      ...(patch.pluggyBillId !== undefined
+        ? { pluggyBillId: patch.pluggyBillId }
         : {}),
       updatedAt: now.toISOString(),
     };
@@ -819,6 +861,302 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return deletedCount;
   }
 
+  async listPluggyConnections(userId: string): Promise<PluggyConnectionRecord[]> {
+    return Array.from(this.pluggyConnections.values())
+      .filter((conn) => conn.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((conn) => ({ ...conn }));
+  }
+
+  async getPluggyConnectionById(
+    userId: string,
+    connectionId: string,
+  ): Promise<PluggyConnectionRecord | null> {
+    const conn = this.pluggyConnections.get(connectionId);
+    if (!conn || conn.userId !== userId) {
+      return null;
+    }
+    return { ...conn };
+  }
+
+  async findPluggyConnectionByItemId(
+    pluggyItemId: string,
+  ): Promise<PluggyConnectionRecord | null> {
+    for (const conn of this.pluggyConnections.values()) {
+      if (conn.pluggyItemId === pluggyItemId) {
+        return { ...conn };
+      }
+    }
+    return null;
+  }
+
+  async listAllActivePluggyConnections(): Promise<PluggyConnectionRecord[]> {
+    return Array.from(this.pluggyConnections.values())
+      .filter((conn) => conn.status !== "error")
+      .map((conn) => ({ ...conn }));
+  }
+
+  async createPluggyConnection(
+    userId: string,
+    input: CreatePluggyConnectionStorageInput,
+    now: Date = new Date(),
+  ): Promise<PluggyConnectionRecord> {
+    for (const candidate of this.pluggyConnections.values()) {
+      if (
+        candidate.userId === userId &&
+        candidate.pluggyItemId === input.pluggyItemId
+      ) {
+        throw new Error("CONNECTION_DUPLICATE");
+      }
+    }
+
+    const timestamp = now.toISOString();
+    const record: PluggyConnectionRecord = {
+      id: crypto.randomUUID(),
+      userId,
+      pluggyItemId: input.pluggyItemId,
+      label: input.label.trim(),
+      institutionName: input.institutionName.trim(),
+      pluggyClientId: input.pluggyClientId.trim(),
+      encryptedClientSecret: input.encryptedClientSecret,
+      secretIv: input.secretIv,
+      status: input.status ?? "active",
+      lastSyncedAt: input.lastSyncedAt ?? null,
+      lastError: input.lastError ?? null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.pluggyConnections.set(record.id, record);
+    return { ...record };
+  }
+
+  async updatePluggyConnection(
+    userId: string,
+    connectionId: string,
+    patch: UpdatePluggyConnectionStoragePatch,
+    now: Date = new Date(),
+  ): Promise<PluggyConnectionRecord | null> {
+    const existing = this.pluggyConnections.get(connectionId);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
+
+    const updated: PluggyConnectionRecord = {
+      ...existing,
+      ...(patch.label !== undefined ? { label: patch.label.trim() } : {}),
+      ...(patch.institutionName !== undefined
+        ? { institutionName: patch.institutionName.trim() }
+        : {}),
+      ...(patch.pluggyClientId !== undefined
+        ? { pluggyClientId: patch.pluggyClientId.trim() }
+        : {}),
+      ...(patch.encryptedClientSecret !== undefined
+        ? { encryptedClientSecret: patch.encryptedClientSecret }
+        : {}),
+      ...(patch.secretIv !== undefined ? { secretIv: patch.secretIv } : {}),
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.lastSyncedAt !== undefined
+        ? { lastSyncedAt: patch.lastSyncedAt }
+        : {}),
+      ...(patch.lastError !== undefined ? { lastError: patch.lastError } : {}),
+      updatedAt: now.toISOString(),
+    };
+    this.pluggyConnections.set(connectionId, updated);
+    return { ...updated };
+  }
+
+  async deletePluggyConnection(
+    userId: string,
+    connectionId: string,
+  ): Promise<boolean> {
+    const existing = this.pluggyConnections.get(connectionId);
+    if (!existing || existing.userId !== userId) {
+      return false;
+    }
+
+    const deletedAccountIds = new Set<string>();
+    for (const [accountId, account] of this.pluggyAccounts.entries()) {
+      if (account.userId === userId && account.connectionId === connectionId) {
+        this.pluggyAccounts.delete(accountId);
+        deletedAccountIds.add(accountId);
+      }
+    }
+
+    if (deletedAccountIds.size > 0) {
+      for (const [entryId, entry] of this.entries.entries()) {
+        if (
+          entry.pluggyAccountId &&
+          deletedAccountIds.has(entry.pluggyAccountId)
+        ) {
+          this.entries.set(entryId, { ...entry, pluggyAccountId: null });
+        }
+      }
+    }
+
+    this.pluggyConnections.delete(connectionId);
+    return true;
+  }
+
+  async listPluggyAccountsByConnection(
+    userId: string,
+    connectionId: string,
+  ): Promise<PluggyAccount[]> {
+    return Array.from(this.pluggyAccounts.values())
+      .filter(
+        (account) =>
+          account.userId === userId && account.connectionId === connectionId,
+      )
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+      .map((account) => ({ ...account }));
+  }
+
+  async listPluggyAccountsForUsers(
+    userIds: readonly string[],
+  ): Promise<PluggyAccount[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const allowed = new Set(userIds);
+    return Array.from(this.pluggyAccounts.values())
+      .filter((account) => allowed.has(account.userId))
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+      .map((account) => ({ ...account }));
+  }
+
+  async upsertPluggyAccount(
+    userId: string,
+    input: UpsertPluggyAccountStorageInput,
+    now: Date = new Date(),
+  ): Promise<PluggyAccount> {
+    const timestamp = now.toISOString();
+    for (const [id, existing] of this.pluggyAccounts.entries()) {
+      if (
+        existing.userId === userId &&
+        existing.pluggyAccountId === input.pluggyAccountId
+      ) {
+        const updated: PluggyAccount = {
+          ...existing,
+          connectionId: input.connectionId,
+          type: input.type,
+          subtype: input.subtype,
+          name: input.name,
+          numberMask: input.numberMask,
+          balanceCents: input.balanceCents,
+          currencyCode: input.currencyCode,
+          cardId: input.cardId !== undefined ? input.cardId : existing.cardId,
+          syncEnabled:
+            input.syncEnabled !== undefined
+              ? input.syncEnabled
+              : existing.syncEnabled,
+          updatedAt: timestamp,
+        };
+        this.pluggyAccounts.set(id, updated);
+        return { ...updated };
+      }
+    }
+
+    const created: PluggyAccount = {
+      id: crypto.randomUUID(),
+      userId,
+      connectionId: input.connectionId,
+      pluggyAccountId: input.pluggyAccountId,
+      type: input.type,
+      subtype: input.subtype,
+      name: input.name,
+      numberMask: input.numberMask,
+      balanceCents: input.balanceCents,
+      currencyCode: input.currencyCode,
+      cardId: input.cardId ?? null,
+      syncEnabled: input.syncEnabled ?? true,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.pluggyAccounts.set(created.id, created);
+    return { ...created };
+  }
+
+  async updatePluggyAccount(
+    userId: string,
+    accountId: string,
+    patch: UpdatePluggyAccountStoragePatch,
+    now: Date = new Date(),
+  ): Promise<PluggyAccount | null> {
+    const existing = this.pluggyAccounts.get(accountId);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
+
+    const updated: PluggyAccount = {
+      ...existing,
+      ...(patch.syncEnabled !== undefined
+        ? { syncEnabled: patch.syncEnabled }
+        : {}),
+      ...(patch.cardId !== undefined ? { cardId: patch.cardId } : {}),
+      updatedAt: now.toISOString(),
+    };
+    this.pluggyAccounts.set(accountId, updated);
+    return { ...updated };
+  }
+
+  async listPluggyCategoryRulesForUsers(
+    userIds: readonly string[],
+  ): Promise<PluggyCategoryRule[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const allowed = new Set(userIds);
+    return Array.from(this.pluggyCategoryRules.values())
+      .filter((rule) => allowed.has(rule.userId))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((rule) => ({ ...rule }));
+  }
+
+  async upsertPluggyCategoryRule(
+    userId: string,
+    matchPattern: string,
+    categoryId: string,
+    now: Date = new Date(),
+  ): Promise<PluggyCategoryRule> {
+    const trimmed = matchPattern.trim();
+    const normalized = trimmed.toLowerCase();
+    for (const [id, existing] of this.pluggyCategoryRules.entries()) {
+      if (
+        existing.userId === userId &&
+        existing.matchPattern.trim().toLowerCase() === normalized
+      ) {
+        const updated: PluggyCategoryRule = {
+          ...existing,
+          matchPattern: trimmed,
+          categoryId,
+        };
+        this.pluggyCategoryRules.set(id, updated);
+        return { ...updated };
+      }
+    }
+
+    const created: PluggyCategoryRule = {
+      id: crypto.randomUUID(),
+      userId,
+      matchPattern: trimmed,
+      categoryId,
+      createdAt: now.toISOString(),
+    };
+    this.pluggyCategoryRules.set(created.id, created);
+    return { ...created };
+  }
+
+  async deletePluggyCategoryRule(
+    userId: string,
+    ruleId: string,
+  ): Promise<boolean> {
+    const existing = this.pluggyCategoryRules.get(ruleId);
+    if (!existing || existing.userId !== userId) {
+      return false;
+    }
+    this.pluggyCategoryRules.delete(ruleId);
+    return true;
+  }
+
   seedCards(cards: readonly Card[]): void {
     for (const card of cards) {
       this.cards.set(card.id, { ...card });
@@ -846,5 +1184,8 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     this.entries.clear();
     this.recurrences.clear();
     this.recurrenceExceptions.clear();
+    this.pluggyConnections.clear();
+    this.pluggyAccounts.clear();
+    this.pluggyCategoryRules.clear();
   }
 }
