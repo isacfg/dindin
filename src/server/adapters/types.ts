@@ -7,6 +7,7 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  UpdateCategoryPatch,
 } from "../../shared/index.ts";
 
 export interface AuthenticatedUser {
@@ -28,6 +29,20 @@ export interface StorageAdapter {
     categories: readonly CreateCategoryInput[],
     now?: Date,
   ): Promise<Category[]>;
+  countEntriesByCategory(userId: string): Promise<Record<string, number>>;
+  countRecurrencesByCategory(userId: string): Promise<Record<string, number>>;
+  updateCategory(
+    userId: string,
+    categoryId: string,
+    patch: UpdateCategoryPatch,
+    now?: Date,
+  ): Promise<Category | null>;
+  reassignAndDeleteCategory(
+    userId: string,
+    categoryId: string,
+    targetCategoryId: string | null,
+    now?: Date,
+  ): Promise<{ deleted: boolean; movedEntriesCount: number }>;
   listCards(userId: string): Promise<Card[]>;
   listEntriesByCompetencia(
     userId: string,

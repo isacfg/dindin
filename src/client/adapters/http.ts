@@ -1,11 +1,20 @@
 import {
+  categoriesListResponseSchema,
+  categoryResponseSchema,
+  deleteCategoryResponseSchema,
   healthResponseSchema,
   meResponseSchema,
   monthSummaryResponseSchema,
+  type CategoriesListResponse,
+  type CategoryResponse,
   type Competencia,
+  type CreateCategoryRequest,
+  type DeleteCategoryRequest,
+  type DeleteCategoryResponse,
   type HealthResponse,
   type MeResponse,
   type MonthSummaryResponse,
+  type UpdateCategoryRequest,
 } from "../../shared/index.ts";
 
 export interface ApiClient {
@@ -16,17 +25,39 @@ export interface ApiClient {
     token: string,
     competencia: Competencia,
   ): Promise<MonthSummaryResponse>;
+  listCategories(token: string): Promise<CategoriesListResponse>;
+  createCategory(
+    token: string,
+    input: CreateCategoryRequest,
+  ): Promise<CategoryResponse>;
+  updateCategory(
+    token: string,
+    id: string,
+    patch: UpdateCategoryRequest,
+  ): Promise<CategoryResponse>;
+  deleteCategory(
+    token: string,
+    id: string,
+    options?: DeleteCategoryRequest,
+  ): Promise<DeleteCategoryResponse>;
 }
 
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly linkedEntriesCount?: number;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    linkedEntriesCount?: number,
+  ) {
     super(message);
     this.name = "ApiClientError";
     this.status = status;
     this.code = code;
+    this.linkedEntriesCount = linkedEntriesCount;
   }
 }
 
@@ -59,15 +90,23 @@ function buildHeaders(
 async function readErrorDetails(
   response: Response,
   path: string,
-): Promise<{ message: string; code?: string }> {
+): Promise<{ message: string; code?: string; linkedEntriesCount?: number }> {
   try {
     const body = (await response.json()) as {
-      error?: { code?: string; message?: string };
+      error?: {
+        code?: string;
+        message?: string;
+        linkedEntriesCount?: number;
+      };
     };
     if (body?.error?.message) {
       return {
         message: body.error.message,
         code: body.error.code,
+        linkedEntriesCount:
+          typeof body.error.linkedEntriesCount === "number"
+            ? body.error.linkedEntriesCount
+            : undefined,
       };
     }
   } catch {
@@ -96,7 +135,12 @@ function createApiClientFromTransport(
 
     if (!response.ok) {
       const details = await readErrorDetails(response, path);
-      throw new ApiClientError(details.message, response.status, details.code);
+      throw new ApiClientError(
+        details.message,
+        response.status,
+        details.code,
+        details.linkedEntriesCount,
+      );
     }
 
     return response.json();
@@ -138,6 +182,65 @@ function createApiClientFromTransport(
         token,
       );
       return monthSummaryResponseSchema.parse(payload);
+    },
+
+    async listCategories(token: string): Promise<CategoriesListResponse> {
+      const payload = await requestJson(
+        "/api/categories",
+        { method: "GET" },
+        token,
+      );
+      return categoriesListResponseSchema.parse(payload);
+    },
+
+    async createCategory(
+      token: string,
+      input: CreateCategoryRequest,
+    ): Promise<CategoryResponse> {
+      const payload = await requestJson(
+        "/api/categories",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return categoryResponseSchema.parse(payload);
+    },
+
+    async updateCategory(
+      token: string,
+      id: string,
+      patch: UpdateCategoryRequest,
+    ): Promise<CategoryResponse> {
+      const payload = await requestJson(
+        `/api/categories/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return categoryResponseSchema.parse(payload);
+    },
+
+    async deleteCategory(
+      token: string,
+      id: string,
+      options?: DeleteCategoryRequest,
+    ): Promise<DeleteCategoryResponse> {
+      const payload = await requestJson(
+        `/api/categories/${encodeURIComponent(id)}`,
+        {
+          method: "DELETE",
+          headers: options ? { "Content-Type": "application/json" } : undefined,
+          body: options ? JSON.stringify(options) : undefined,
+        },
+        token,
+      );
+      return deleteCategoryResponseSchema.parse(payload);
     },
   };
 }

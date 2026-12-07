@@ -4,10 +4,13 @@ import {
   getCurrentCompetencia,
   shiftCompetencia,
   type Competencia,
+  type CreateCategoryRequest,
+  type DeleteCategoryRequest,
   type MascotFlavorId,
   type MeResponse,
   type MonthSummaryResponse,
   type ThemeMode,
+  type UpdateCategoryRequest,
 } from "../shared/index.ts";
 import {
   createSupabaseAuthClient,
@@ -16,12 +19,17 @@ import {
 } from "./adapters/auth.ts";
 import { createHttpApiClient, type ApiClient } from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
+import { CategoriesManager } from "./components/CategoriesManager.tsx";
 import type { DockTab } from "./components/FloatingDock.tsx";
 import {
+  countDemoEntriesByCategory,
+  createDemoCategory,
+  deleteDemoCategory,
   loadDemoState,
   resetDemoState,
   setDemoCompetencia,
   summarizeDemoCompetencia,
+  updateDemoCategory,
   type DemoState,
 } from "./demo/demoStore.ts";
 import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
@@ -111,6 +119,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [categoryEntryCounts, setCategoryEntryCounts] = useState<
+    Record<string, number>
+  >({});
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
   const hydratingTokenRef = useRef<string | null>(null);
@@ -192,9 +206,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         hydratingTokenRef.current = null;
         setAccessToken(null);
         setAccount(null);
-        setMonthSummary(null);
+        setSummaryLoading(false);
         setSummaryError(null);
         setPreferencesOpen(false);
+        setCategoriesOpen(false);
+        setCategoryEntryCounts({});
+        setCategoriesError(null);
         return;
       }
       void hydrateAuthenticatedSession(session).catch(() => {
@@ -295,6 +312,9 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     setMonthSummary(null);
     setSummaryError(null);
     setPreferencesOpen(false);
+    setCategoriesOpen(false);
+    setCategoryEntryCounts({});
+    setCategoriesError(null);
     setActiveFlavor("limao");
     setScreen({ kind: "home" });
   };
@@ -309,7 +329,149 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   };
 
   const handleOpenCategories = () => {
-    // Ticket #7 conectará o gerenciamento de Categorias aqui
+    setCategoriesOpen(true);
+    setCategoriesError(null);
+
+    if (account && accessToken) {
+      setCategoriesLoading(true);
+      void resolvedClient
+        .listCategories(accessToken)
+        .then((res) => {
+          setAccount((prev) =>
+            prev ? { ...prev, categories: res.categories } : prev,
+          );
+          setCategoryEntryCounts(res.entryCounts);
+        })
+        .catch((error) => {
+          setCategoriesError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar as categorias.",
+          );
+        })
+        .finally(() => {
+          setCategoriesLoading(false);
+        });
+    }
+  };
+
+  const handleAuthCreateCategory = async (input: CreateCategoryRequest) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.createCategory(accessToken, input);
+    setAccount((prev) =>
+      prev
+        ? {
+            ...prev,
+            categories: [...prev.categories, res.category].sort(
+              (a, b) => a.sortOrder - b.sortOrder,
+            ),
+          }
+        : prev,
+    );
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res.category;
+  };
+
+  const handleAuthUpdateCategory = async (
+    categoryId: string,
+    patch: UpdateCategoryRequest,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.updateCategory(
+      accessToken,
+      categoryId,
+      patch,
+    );
+    setAccount((prev) =>
+      prev
+        ? {
+            ...prev,
+            categories: prev.categories
+              .map((c) => (c.id === categoryId ? res.category : c))
+              .sort((a, b) => a.sortOrder - b.sortOrder),
+          }
+        : prev,
+    );
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res.category;
+  };
+
+  const handleAuthDeleteCategory = async (
+    categoryId: string,
+    options?: DeleteCategoryRequest,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.deleteCategory(
+      accessToken,
+      categoryId,
+      options,
+    );
+    setAccount((prev) =>
+      prev ? { ...prev, categories: res.categories } : prev,
+    );
+    const listRes = await resolvedClient.listCategories(accessToken);
+    setAccount((prev) =>
+      prev ? { ...prev, categories: listRes.categories } : prev,
+    );
+    setCategoryEntryCounts(listRes.entryCounts);
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res;
+  };
+
+  const handleDemoCreateCategory = async (input: CreateCategoryRequest) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, category } = createDemoCategory(
+      resolvedStorage,
+      demoState,
+      input,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return category;
+  };
+
+  const handleDemoUpdateCategory = async (
+    categoryId: string,
+    patch: UpdateCategoryRequest,
+  ) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, category } = updateDemoCategory(
+      resolvedStorage,
+      demoState,
+      categoryId,
+      patch,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return category;
+  };
+
+  const handleDemoDeleteCategory = async (
+    categoryId: string,
+    options?: DeleteCategoryRequest,
+  ) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, result } = deleteDemoCategory(
+      resolvedStorage,
+      demoState,
+      categoryId,
+      options,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return result;
   };
 
   const handleDockSelectTab = (tab: DockTab) => {
@@ -423,6 +585,18 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           onOpenCategories={handleOpenCategories}
           onSelectTab={handleDockSelectTab}
         />
+        <CategoriesManager
+          open={categoriesOpen}
+          theme={theme}
+          categories={account.categories}
+          entryCounts={categoryEntryCounts}
+          isLoading={categoriesLoading}
+          errorMessage={categoriesError}
+          onClose={() => setCategoriesOpen(false)}
+          onCreateCategory={handleAuthCreateCategory}
+          onUpdateCategory={handleAuthUpdateCategory}
+          onDeleteCategory={handleAuthDeleteCategory}
+        />
         {renderPreferencesSheet()}
       </AppShell>
     );
@@ -500,6 +674,16 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             }
             onResetDemo={handleResetDemo}
             onBackHome={() => setScreen({ kind: "home" })}
+          />
+          <CategoriesManager
+            open={categoriesOpen}
+            theme={theme}
+            categories={demoState.categories}
+            entryCounts={countDemoEntriesByCategory(demoState)}
+            onClose={() => setCategoriesOpen(false)}
+            onCreateCategory={handleDemoCreateCategory}
+            onUpdateCategory={handleDemoUpdateCategory}
+            onDeleteCategory={handleDemoDeleteCategory}
           />
           {renderPreferencesSheet()}
         </>

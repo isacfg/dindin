@@ -6,6 +6,7 @@ import type {
   AuthenticatedUser,
   StorageAdapter,
 } from "./adapters/types.ts";
+import { createCategoriesRoutes } from "./routes/categories.ts";
 import { createMonthsRoutes } from "./routes/months.ts";
 import { createSessionRoutes } from "./routes/session.ts";
 
@@ -75,6 +76,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
 
   app.route("/api", createSessionRoutes());
   app.route("/api", createMonthsRoutes());
+  app.route("/api", createCategoriesRoutes());
 
   app.all("/api/*", (c) =>
     c.json(

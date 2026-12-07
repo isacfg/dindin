@@ -154,6 +154,49 @@ export interface CreateCategoryInput {
   sortOrder: number;
 }
 
+export interface UpdateCategoryPatch {
+  name?: string;
+  icon?: CategoryIconId;
+  flavor?: CategoryFlavorId;
+}
+
+const categoryNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Informe o nome da categoria.")
+  .max(40, "Nome deve ter no máximo 40 caracteres.");
+
+export const createCategoryRequestSchema = z.object({
+  name: categoryNameSchema,
+  icon: categoryIconSchema,
+  flavor: categoryFlavorSchema,
+});
+
+export type CreateCategoryRequest = z.infer<typeof createCategoryRequestSchema>;
+
+export const updateCategoryRequestSchema = z
+  .object({
+    name: categoryNameSchema.optional(),
+    icon: categoryIconSchema.optional(),
+    flavor: categoryFlavorSchema.optional(),
+  })
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.icon !== undefined ||
+      data.flavor !== undefined,
+    { message: "Informe ao menos um campo para atualizar." },
+  );
+
+export type UpdateCategoryRequest = z.infer<typeof updateCategoryRequestSchema>;
+
+export const deleteCategoryRequestSchema = z.object({
+  reassignToCategoryId: z.string().trim().min(1).optional(),
+  useOutros: z.boolean().optional(),
+});
+
+export type DeleteCategoryRequest = z.infer<typeof deleteCategoryRequestSchema>;
+
 export const authenticatedSessionUserSchema = z.object({
   id: z.string(),
   email: z.string(),
@@ -184,6 +227,32 @@ export const categorySchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
+
+export const categoriesListResponseSchema = z.object({
+  categories: z.array(categorySchema),
+  entryCounts: z.record(z.string(), z.number().int().nonnegative()),
+});
+
+export type CategoriesListResponse = z.infer<
+  typeof categoriesListResponseSchema
+>;
+
+export const categoryResponseSchema = z.object({
+  category: categorySchema,
+});
+
+export type CategoryResponse = z.infer<typeof categoryResponseSchema>;
+
+export const deleteCategoryResponseSchema = z.object({
+  deletedCategoryId: z.string(),
+  reassignedToCategoryId: z.string().nullable(),
+  movedEntriesCount: z.number().int().nonnegative(),
+  categories: z.array(categorySchema),
+});
+
+export type DeleteCategoryResponse = z.infer<
+  typeof deleteCategoryResponseSchema
+>;
 
 export const onboardingRequestSchema = z.object({
   displayName: z
