@@ -3,12 +3,14 @@ import {
   DEFAULT_CATEGORIES,
   clampDateToCompetencia,
   clampDayToCompetencia,
+  createCardRequestSchema,
   createCategoryRequestSchema,
   createEntryRequestSchema,
   deleteCategoryRequestSchema,
   formatCurrencyBRL,
   shiftCompetencia,
   summarizeCompetencia,
+  updateCardRequestSchema,
   updateCategoryRequestSchema,
   updateEntryRequestSchema,
   type Card,
@@ -16,8 +18,10 @@ import {
   type CategoryBreakdownItem,
   type CategoryFlavorId,
   type Competencia,
+  type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
+  type DeleteCardResponse,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
   type Entry,
@@ -30,6 +34,7 @@ import {
   type RecurrenceException,
   type RecurrenceScope,
   type ThemeMode,
+  type UpdateCardRequest,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
 } from "../../shared/index.ts";
@@ -1290,6 +1295,163 @@ export function deleteDemoCategory(
       reassignedToCategoryId: resolvedTargetId,
       movedEntriesCount,
       categories,
+    },
+  };
+}
+
+export function countDemoEntriesByCard(
+  state: DemoState,
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const entry of state.entries) {
+    if (!entry.cardId) continue;
+    counts[entry.cardId] = (counts[entry.cardId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function createDemoCard(
+  storage: Storage | null,
+  state: DemoState,
+  input: CreateCardRequest,
+  now: Date = new Date(),
+): { state: DemoState; card: Card } {
+  const parsed = createCardRequestSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(
+      parsed.error.issues[0]?.message ?? "Dados do cartão inválidos.",
+    );
+  }
+
+  const normalized = parsed.data.name.trim().toLowerCase();
+  if (
+    state.cards.some(
+      (card) => card.name.trim().toLowerCase() === normalized,
+    )
+  ) {
+    throw new Error("Já existe um cartão com esse nome.");
+  }
+
+  const timestamp = now.toISOString();
+  const card: Card = {
+    id: `demo-card-${crypto.randomUUID()}`,
+    userId: DEMO_USER_ID,
+    name: parsed.data.name,
+    color: parsed.data.color,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  const nextState = saveDemoState(storage, {
+    ...state,
+    cards: [...state.cards, card].sort((a, b) =>
+      a.name.localeCompare(b.name, "pt-BR"),
+    ),
+  });
+
+  return { state: nextState, card };
+}
+
+export function updateDemoCard(
+  storage: Storage | null,
+  state: DemoState,
+  cardId: string,
+  patch: UpdateCardRequest,
+  now: Date = new Date(),
+): { state: DemoState; card: Card } {
+  const parsed = updateCardRequestSchema.safeParse(patch);
+  if (!parsed.success) {
+    throw new Error(
+      parsed.error.issues[0]?.message ?? "Dados do cartão inválidos.",
+    );
+  }
+
+  const existing = state.cards.find((card) => card.id === cardId);
+  if (!existing) {
+    throw new Error("Cartão não encontrado.");
+  }
+
+  if (parsed.data.name !== undefined) {
+    const normalized = parsed.data.name.trim().toLowerCase();
+    if (
+      state.cards.some(
+        (card) =>
+          card.id !== cardId && card.name.trim().toLowerCase() === normalized,
+      )
+    ) {
+      throw new Error("Já existe um cartão com esse nome.");
+    }
+  }
+
+  const updated: Card = {
+    ...existing,
+    name: parsed.data.name ?? existing.name,
+    color: parsed.data.color ?? existing.color,
+    updatedAt: now.toISOString(),
+  };
+
+  const nextState = saveDemoState(storage, {
+    ...state,
+    cards: state.cards
+      .map((card) => (card.id === cardId ? updated : card))
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+  });
+
+  return { state: nextState, card: updated };
+}
+
+export function deleteDemoCard(
+  storage: Storage | null,
+  state: DemoState,
+  cardId: string,
+  now: Date = new Date(),
+): { state: DemoState; result: DeleteCardResponse } {
+  const existing = state.cards.find((card) => card.id === cardId);
+  if (!existing) {
+    throw new Error("Cartão não encontrado.");
+  }
+
+  const timestamp = now.toISOString();
+  let unlinkedEntriesCount = 0;
+
+  const entries = state.entries.map((entry) => {
+    if (entry.cardId !== cardId) {
+      return entry;
+    }
+    unlinkedEntriesCount += 1;
+    return {
+      ...entry,
+      cardId: null,
+      updatedAt: timestamp,
+    };
+  });
+
+  const recurrences = state.recurrences.map((recurrence) => {
+    if (recurrence.cardId !== cardId) {
+      return recurrence;
+    }
+    unlinkedEntriesCount += 1;
+    return {
+      ...recurrence,
+      cardId: null,
+      updatedAt: timestamp,
+    };
+  });
+
+  const cards = state.cards.filter((card) => card.id !== cardId);
+  const nextState = saveDemoState(storage, {
+    ...state,
+    cards,
+    entries,
+    recurrences,
+  });
+
+  return {
+    state: nextState,
+    result: {
+      deletedCardId: cardId,
+      unlinkedEntriesCount,
+      cards,
     },
   };
 }

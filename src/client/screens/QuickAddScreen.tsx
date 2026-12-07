@@ -1,8 +1,17 @@
-import { Check, ChevronLeft, Delete, Plus, Repeat } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  CreditCard,
+  Delete,
+  Plus,
+  Repeat,
+} from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import {
+  CARD_COLORS,
   CATEGORY_FLAVORS,
   formatCurrencyBRL,
+  type Card,
   type Category,
   type CreateEntryRequest,
   type EntryKind,
@@ -13,10 +22,12 @@ import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 
 export interface QuickAddScreenProps {
   categories: readonly Category[];
+  cards?: readonly Card[];
   currentSobraCents: number;
   theme: ThemeMode;
   referenceDate?: Date;
   initialSelectedCategoryId?: string | null;
+  initialSelectedCardId?: string | null;
   onCreateCategory?: () => void;
   onBack: () => void;
   onSubmit: (payload: CreateEntryRequest) => Promise<void> | void;
@@ -62,10 +73,12 @@ function appendKeypadDigits(current: string, input: string): string {
  */
 export function QuickAddScreen({
   categories,
+  cards = [],
   currentSobraCents,
   theme,
   referenceDate,
   initialSelectedCategoryId = null,
+  initialSelectedCardId = null,
   onCreateCategory,
   onBack,
   onSubmit,
@@ -76,6 +89,9 @@ export function QuickAddScreen({
   const [digits, setDigits] = useState("");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     initialSelectedCategoryId,
+  );
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(
+    initialSelectedCardId,
   );
   const [description, setDescription] = useState("");
   const [occurredOn, setOccurredOn] = useState(todayIso);
@@ -88,6 +104,10 @@ export function QuickAddScreen({
       setSelectedCategoryId(initialSelectedCategoryId);
     }
   }, [initialSelectedCategoryId]);
+
+  useEffect(() => {
+    setSelectedCardId(initialSelectedCardId ?? null);
+  }, [initialSelectedCardId]);
 
   const amountCents = digits ? Number(digits) : 0;
   const projectedSobraCents =
@@ -155,6 +175,7 @@ export function QuickAddScreen({
               amountCents,
               occurredOn,
               categoryId: selectedCategoryId,
+              ...(selectedCardId ? { cardId: selectedCardId } : {}),
               ...(trimmedDescription
                 ? { description: trimmedDescription }
                 : {}),
@@ -381,6 +402,74 @@ export function QuickAddScreen({
           />
         </div>
       </section>
+
+      {/* Seletor opcional de Cartão (exibido em Gasto quando há cartões cadastrados) */}
+      {kind === "expense" && cards.length > 0 && (
+        <section className="mt-2.5" aria-label="Cartão">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={selectedCardId === null}
+              onClick={() => {
+                setErrorMessage(null);
+                setSelectedCardId(null);
+              }}
+              className={`inline-flex h-[34px] items-center gap-1.5 rounded-full px-3 text-[12px] transition-colors ${
+                selectedCardId === null
+                  ? "dindin-card-frost font-bold text-ink"
+                  : "dindin-card-bordered font-medium text-ink-muted hover:text-ink"
+              }`}
+            >
+              <CreditCard className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              <span>Sem cartão</span>
+            </button>
+
+            {cards.map((card) => {
+              const isSelected = selectedCardId === card.id;
+              const cardColor = CARD_COLORS[card.color][theme];
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    setErrorMessage(null);
+                    setSelectedCardId(card.id);
+                  }}
+                  style={
+                    isSelected
+                      ? {
+                          border: `1.5px solid ${cardColor}`,
+                          backgroundColor: "var(--dindin-surface)",
+                        }
+                      : undefined
+                  }
+                  className={`inline-flex h-[34px] items-center gap-1.5 rounded-full px-3 text-[12px] transition-colors ${
+                    isSelected
+                      ? "font-bold text-ink"
+                      : "dindin-card-bordered font-semibold text-ink hover:border-border-strong"
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: cardColor }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate max-w-[110px]">{card.name}</span>
+                  {isSelected && (
+                    <Check
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: cardColor }}
+                      strokeWidth={2.4}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Controle Fixo (repete todo mês) disponível em Gasto e Ganho */}
       <section className="mt-2.5">

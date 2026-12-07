@@ -1,8 +1,11 @@
 import {
   AlertCircle,
   ArrowDownLeft,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  CreditCard,
   Eye,
   Pencil,
   Plus,
@@ -14,10 +17,12 @@ import {
 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import {
+  CARD_COLORS,
   CATEGORY_FLAVORS,
   formatCompetenciaShort,
   formatCurrencyBRL,
   getCurrentCompetencia,
+  type Card,
   type Category,
   type Competencia,
   type CreateEntryRequest,
@@ -35,6 +40,7 @@ import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
 
 export interface IncomeScreenProps {
   summary: MonthSummaryResponse | null;
+  cards?: readonly Card[];
   competencia: Competencia;
   theme: ThemeMode;
   mascotFlavor: MascotFlavorId;
@@ -48,6 +54,8 @@ export interface IncomeScreenProps {
   onOpenPreferences?: () => void;
   onOpenQuickAdd?: () => void;
   onOpenCategories?: () => void;
+  onOpenCards?: () => void;
+  onAddToInvoice?: (cardId: string) => void;
   onSelectTab?: (tab: DockTab) => void;
   onCreateAccount?: () => void;
   onResetDemo?: () => void;
@@ -132,6 +140,7 @@ type ModalState =
  */
 export function IncomeScreen({
   summary,
+  cards,
   competencia,
   theme,
   mascotFlavor,
@@ -145,6 +154,8 @@ export function IncomeScreen({
   onOpenPreferences,
   onOpenQuickAdd,
   onOpenCategories,
+  onOpenCards,
+  onAddToInvoice,
   onSelectTab,
   onCreateAccount,
   onResetDemo,
@@ -155,6 +166,9 @@ export function IncomeScreen({
   onCopyPreviousIncome,
 }: IncomeScreenProps) {
   const [showAllEntries, setShowAllEntries] = useState(false);
+  const [expandedCardIds, setExpandedCardIds] = useState<
+    Record<string, boolean>
+  >({});
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
   const [isCopyingPrevious, setIsCopyingPrevious] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -164,12 +178,26 @@ export function IncomeScreen({
   const [formDescription, setFormDescription] = useState("");
   const [formOccurredOn, setFormOccurredOn] = useState("");
   const [formCategoryId, setFormCategoryId] = useState("");
+  const [formCardId, setFormCardId] = useState("");
   const [formIsFixed, setFormIsFixed] = useState(false);
   const [formScope, setFormScope] = useState<RecurrenceScope>("single_month");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
 
   const competenciaLabel = formatCompetenciaShort(competencia, referenceDate);
+
+  const activeCards = useMemo(
+    () => cards ?? summary?.cards ?? [],
+    [cards, summary?.cards],
+  );
+
+  const cardById = useMemo(() => {
+    const map = new Map<string, Card>();
+    for (const card of activeCards) {
+      map.set(card.id, card);
+    }
+    return map;
+  }, [activeCards]);
 
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -184,6 +212,22 @@ export function IncomeScreen({
     [summary?.entries],
   );
 
+  const invoiceCardIds = useMemo(
+    () => new Set((summary?.invoices ?? []).map((inv) => inv.card.id)),
+    [summary?.invoices],
+  );
+  const emptyCards = useMemo(
+    () => activeCards.filter((card) => !invoiceCardIds.has(card.id)),
+    [activeCards, invoiceCardIds],
+  );
+
+  const toggleInvoice = (cardId: string) => {
+    setExpandedCardIds((prev) => ({
+      ...prev,
+      [cardId]: !prev[cardId],
+    }));
+  };
+
   const allEntries = summary?.entries ?? [];
   const visibleEntries = showAllEntries
     ? allEntries
@@ -195,6 +239,7 @@ export function IncomeScreen({
     setFormDescription("");
     setFormOccurredOn(getDefaultDateForCompetencia(competencia, referenceDate));
     setFormCategoryId("");
+    setFormCardId("");
     setFormIsFixed(false);
     setFormError(null);
     setModal({ kind: "create-income" });
@@ -205,6 +250,7 @@ export function IncomeScreen({
     setFormDescription(entry.description);
     setFormOccurredOn(entry.occurredOn);
     setFormCategoryId(entry.categoryId ?? "");
+    setFormCardId(entry.cardId ?? "");
     setFormScope("single_month");
     setFormError(null);
     setModal({ kind: "edit-entry", entry });
@@ -278,6 +324,9 @@ export function IncomeScreen({
           description: formDescription.trim(),
           ...(entry.kind === "expense" && formCategoryId
             ? { categoryId: formCategoryId }
+            : {}),
+          ...(entry.kind === "expense"
+            ? { cardId: formCardId ? formCardId : null }
             : {}),
           ...(entry.recurrenceId !== null ? { scope: formScope } : {}),
         };
@@ -624,6 +673,222 @@ export function IncomeScreen({
               </div>
             </section>
 
+            {/* Faturas do mês (expansível sem dupla contagem) */}
+            <section data-testid="invoices-section">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="font-display text-[16px] font-bold tracking-[-0.02em] text-ink">
+                  Faturas do mês
+                </h2>
+                {onOpenCards && (
+                  <button
+                    type="button"
+                    onClick={onOpenCards}
+                    className="text-[12px] font-semibold text-accent-limao-text hover:opacity-80"
+                  >
+                    Gerenciar cartões
+                  </button>
+                )}
+              </div>
+
+              {summary.invoices.length > 0 || emptyCards.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {summary.invoices.map((invoice) => {
+                    const isExpanded = Boolean(
+                      expandedCardIds[invoice.card.id],
+                    );
+                    const cardColor = CARD_COLORS[invoice.card.color][theme];
+                    const fixedLabel =
+                      invoice.fixedCount === 1
+                        ? "1 fixo"
+                        : `${invoice.fixedCount} fixos`;
+                    const itemsLabel =
+                      invoice.items.length === 1
+                        ? "1 item"
+                        : `${invoice.items.length} itens`;
+
+                    return (
+                      <div
+                        key={invoice.card.id}
+                        className="dindin-card-bordered overflow-hidden rounded-[15px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleInvoice(invoice.card.id)}
+                          aria-expanded={isExpanded}
+                          className="flex w-full items-center justify-between px-[14px] py-[12px] text-left"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-surface-frost"
+                              style={{ color: cardColor }}
+                            >
+                              <CreditCard
+                                className="h-4 w-4"
+                                strokeWidth={2}
+                              />
+                            </span>
+                            <div>
+                              <p className="text-[14px] font-semibold leading-tight text-ink">
+                                Fatura {invoice.card.name}
+                              </p>
+                              <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                                {fixedLabel} · {itemsLabel}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-[14px] font-semibold text-ink tabular-nums">
+                              {formatCurrencyBRL(invoice.totalCents)}
+                            </span>
+                            {isExpanded ? (
+                              <ChevronUp
+                                className="h-4 w-4 text-ink-muted"
+                                strokeWidth={2}
+                              />
+                            ) : (
+                              <ChevronDown
+                                className="h-4 w-4 text-ink-muted"
+                                strokeWidth={2}
+                              />
+                            )}
+                          </div>
+                        </button>
+
+                        {isExpanded && (
+                          <div className="border-t border-border bg-ground/60 px-[14px] py-2">
+                            <ul className="flex flex-col divide-y divide-border">
+                              {invoice.items.map(
+                                ({ entry, category, isFixed }) => {
+                                  const dotColor = category
+                                    ? CATEGORY_FLAVORS[category.flavor][theme]
+                                        .color
+                                    : "var(--dindin-ink-soft)";
+                                  return (
+                                    <li key={entry.id}>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditEntryModal(entry)}
+                                        className="flex w-full items-center justify-between py-2 text-left transition-opacity hover:opacity-80"
+                                      >
+                                        <div className="min-w-0 pr-3">
+                                          <div className="flex items-center gap-2">
+                                            <span
+                                              className="h-2 w-2 shrink-0 rounded-full"
+                                              style={{
+                                                backgroundColor: dotColor,
+                                              }}
+                                              aria-hidden="true"
+                                            />
+                                            <span className="truncate text-[13px] font-semibold text-ink">
+                                              {entry.description}
+                                            </span>
+                                            {isFixed && (
+                                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                <Repeat
+                                                  className="h-2.5 w-2.5"
+                                                  strokeWidth={2.2}
+                                                />
+                                                Fixo
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p className="mt-0.5 pl-4 text-[11px] font-medium text-ink-muted">
+                                            {category?.name ?? "Gasto"} ·{" "}
+                                            {formatShortBrDate(entry.occurredOn)}
+                                          </p>
+                                        </div>
+                                        <span className="shrink-0 text-[13px] font-semibold text-ink tabular-nums">
+                                          {formatCurrencyBRL(entry.amountCents)}
+                                        </span>
+                                      </button>
+                                    </li>
+                                  );
+                                },
+                              )}
+                            </ul>
+
+                            {onAddToInvoice && (
+                              <div className="mt-2 border-t border-border pt-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onAddToInvoice(invoice.card.id)
+                                  }
+                                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-accent-limao-soft px-3 py-2 text-[12px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
+                                >
+                                  <Plus className="h-3.5 w-3.5" strokeWidth={2.4} />
+                                  <span>Adicionar na fatura</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {emptyCards.map((card) => {
+                    const cardColor = CARD_COLORS[card.color][theme];
+                    return (
+                      <div
+                        key={card.id}
+                        className="dindin-card-bordered flex items-center justify-between rounded-[15px] px-[14px] py-[11px]"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-surface-frost"
+                            style={{ color: cardColor }}
+                          >
+                            <CreditCard className="h-4 w-4" strokeWidth={2} />
+                          </span>
+                          <div>
+                            <p className="text-[14px] font-semibold leading-tight text-ink">
+                              Fatura {card.name}
+                            </p>
+                            <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
+                              Sem gastos em {competenciaLabel}
+                            </p>
+                          </div>
+                        </div>
+
+                        {onAddToInvoice ? (
+                          <button
+                            type="button"
+                            onClick={() => onAddToInvoice(card.id)}
+                            className="inline-flex items-center gap-1 rounded-full bg-accent-limao-soft px-3 py-1.5 text-[11px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
+                          >
+                            <Plus className="h-3 w-3" strokeWidth={2.4} />
+                            <span>Adicionar na fatura</span>
+                          </button>
+                        ) : (
+                          <span className="text-[13px] font-semibold text-ink-muted tabular-nums">
+                            {formatCurrencyBRL(0)}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="dindin-card-bordered rounded-[15px] px-4 py-4 text-center">
+                  <p className="text-[13px] font-medium text-ink-muted">
+                    Nenhum cartão cadastrado em {competenciaLabel}.
+                  </p>
+                  {onOpenCards && (
+                    <button
+                      type="button"
+                      onClick={onOpenCards}
+                      className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-accent-limao-soft px-3.5 py-1.5 text-[12px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" strokeWidth={2.2} />
+                      <span>Cadastrar cartão</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
             {/* Últimos lançamentos */}
             <section>
               <div className="mb-2 flex items-center justify-between">
@@ -649,6 +914,9 @@ export function IncomeScreen({
                   {visibleEntries.map((entry) => {
                     const category = entry.categoryId
                       ? categoryById.get(entry.categoryId)
+                      : undefined;
+                    const card = entry.cardId
+                      ? cardById.get(entry.cardId)
                       : undefined;
                     const palette = category
                       ? CATEGORY_FLAVORS[category.flavor][theme]
@@ -705,7 +973,7 @@ export function IncomeScreen({
                               <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                                 {entry.kind === "income"
                                   ? "Renda"
-                                  : (category?.name ?? "Gasto")}{" "}
+                                  : `${category?.name ?? "Gasto"}${card ? ` · ${card.name}` : ""}`}{" "}
                                 · {formatShortBrDate(entry.occurredOn)}
                               </p>
                             </div>
@@ -854,31 +1122,60 @@ export function IncomeScreen({
 
               {modal.kind === "edit-entry" &&
                 modal.entry.kind === "expense" && (
-                  <div>
-                    <label
-                      htmlFor="income-modal-category"
-                      className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
-                    >
-                      Categoria
-                    </label>
-                    <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
-                      <select
-                        id="income-modal-category"
-                        value={formCategoryId}
-                        onChange={(event) => {
-                          setFormError(null);
-                          setFormCategoryId(event.target.value);
-                        }}
-                        className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
+                  <>
+                    <div>
+                      <label
+                        htmlFor="income-modal-category"
+                        className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
                       >
-                        {(summary?.categories ?? []).map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {cat.name}
-                          </option>
-                        ))}
-                      </select>
+                        Categoria
+                      </label>
+                      <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
+                        <select
+                          id="income-modal-category"
+                          value={formCategoryId}
+                          onChange={(event) => {
+                            setFormError(null);
+                            setFormCategoryId(event.target.value);
+                          }}
+                          className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
+                        >
+                          {(summary?.categories ?? []).map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                  </div>
+
+                    <div>
+                      <label
+                        htmlFor="income-modal-card"
+                        className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                      >
+                        Cartão
+                      </label>
+                      <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
+                        <select
+                          id="income-modal-card"
+                          value={formCardId}
+                          onChange={(event) => {
+                            setFormError(null);
+                            setFormCardId(event.target.value);
+                          }}
+                          className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
+                        >
+                          <option value="">Sem cartão</option>
+                          {activeCards.map((card) => (
+                            <option key={card.id} value={card.id}>
+                              {card.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </>
                 )}
 
               <div>

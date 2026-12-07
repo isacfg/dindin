@@ -2,6 +2,7 @@ import type {
   Card,
   Category,
   Competencia,
+  CreateCardInput,
   CreateCategoryInput,
   CreateEntryInput,
   CreateRecurrenceInput,
@@ -9,6 +10,7 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  UpdateCardPatch,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
   UpdateRecurrencePatch,
@@ -49,6 +51,23 @@ export interface StorageAdapter {
     now?: Date,
   ): Promise<{ deleted: boolean; movedEntriesCount: number }>;
   listCards(userId: string): Promise<Card[]>;
+  countEntriesByCard(userId: string): Promise<Record<string, number>>;
+  createCard(
+    userId: string,
+    input: CreateCardInput,
+    now?: Date,
+  ): Promise<Card>;
+  updateCard(
+    userId: string,
+    cardId: string,
+    patch: UpdateCardPatch,
+    now?: Date,
+  ): Promise<Card | null>;
+  unlinkAndDeleteCard(
+    userId: string,
+    cardId: string,
+    now?: Date,
+  ): Promise<{ deleted: boolean; unlinkedEntriesCount: number }>;
   listEntriesByCompetencia(
     userId: string,
     competencia: Competencia,

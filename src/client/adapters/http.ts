@@ -1,8 +1,11 @@
 import {
+  cardResponseSchema,
+  cardsListResponseSchema,
   categoriesListResponseSchema,
   categoryResponseSchema,
   copyPreviousIncomeResponseSchema,
   createEntryResponseSchema,
+  deleteCardResponseSchema,
   deleteCategoryResponseSchema,
   deleteEntryResponseSchema,
   healthResponseSchema,
@@ -10,12 +13,16 @@ import {
   monthSummaryResponseSchema,
   profileResponseSchema,
   updateEntryResponseSchema,
+  type CardResponse,
+  type CardsListResponse,
   type CategoriesListResponse,
   type CategoryResponse,
   type Competencia,
   type CopyPreviousIncomeResponse,
+  type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
+  type DeleteCardResponse,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
   type Entry,
@@ -24,6 +31,7 @@ import {
   type MonthSummaryResponse,
   type Profile,
   type RecurrenceScope,
+  type UpdateCardRequest,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
   type UpdateProfileRequest,
@@ -54,6 +62,14 @@ export interface ApiClient {
     id: string,
     options?: DeleteCategoryRequest,
   ): Promise<DeleteCategoryResponse>;
+  listCards(token: string): Promise<CardsListResponse>;
+  createCard(token: string, input: CreateCardRequest): Promise<CardResponse>;
+  updateCard(
+    token: string,
+    id: string,
+    patch: UpdateCardRequest,
+  ): Promise<CardResponse>;
+  deleteCard(token: string, id: string): Promise<DeleteCardResponse>;
   createEntry(token: string, payload: CreateEntryRequest): Promise<Entry>;
   updateEntry(
     token: string,
@@ -295,6 +311,57 @@ function createApiClientFromTransport(
         token,
       );
       return deleteCategoryResponseSchema.parse(payload);
+    },
+
+    async listCards(token: string): Promise<CardsListResponse> {
+      const payload = await requestJson(
+        "/api/cards",
+        { method: "GET" },
+        token,
+      );
+      return cardsListResponseSchema.parse(payload);
+    },
+
+    async createCard(
+      token: string,
+      input: CreateCardRequest,
+    ): Promise<CardResponse> {
+      const payload = await requestJson(
+        "/api/cards",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return cardResponseSchema.parse(payload);
+    },
+
+    async updateCard(
+      token: string,
+      id: string,
+      patch: UpdateCardRequest,
+    ): Promise<CardResponse> {
+      const payload = await requestJson(
+        `/api/cards/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return cardResponseSchema.parse(payload);
+    },
+
+    async deleteCard(token: string, id: string): Promise<DeleteCardResponse> {
+      const payload = await requestJson(
+        `/api/cards/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+        token,
+      );
+      return deleteCardResponseSchema.parse(payload);
     },
 
     async createEntry(
