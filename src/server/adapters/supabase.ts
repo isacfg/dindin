@@ -12,7 +12,15 @@ import type {
   CreateRecurrenceInput,
   Entry,
   EntryKind,
+  Household,
+  HouseholdMember,
+  HouseholdRole,
   MascotFlavorId,
+  PluggyAccount,
+  PluggyAccountType,
+  PluggyCategoryRule,
+  PluggyConnectionRecord,
+  PluggyConnectionStatus,
   Profile,
   Recurrence,
   RecurrenceException,
@@ -27,12 +35,33 @@ import type {
 import type {
   AuthAdapter,
   AuthenticatedUser,
+  CreatePluggyConnectionStorageInput,
+  JoinHouseholdResult,
   StorageAdapter,
+  UpdatePluggyAccountStoragePatch,
+  UpdatePluggyConnectionStoragePatch,
+  UpsertPluggyAccountStorageInput,
 } from "./types.ts";
 
 export interface SupabaseConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
+  serviceRoleKey?: string;
+}
+
+interface HouseholdRow {
+  id: string;
+  name: string;
+  invite_code: string;
+  created_by: string;
+  created_at: string;
+}
+
+interface HouseholdMemberRow {
+  household_id: string;
+  user_id: string;
+  role: HouseholdRole;
+  joined_at: string;
 }
 
 interface ProfileRow {
@@ -77,8 +106,56 @@ interface EntryRow {
   card_id: string | null;
   recurrence_id: string | null;
   recurrence_month: Competencia | null;
+  external_source?: string | null;
+  external_id?: string | null;
+  is_ignored?: boolean;
+  ignore_reason?: string | null;
+  manual_override?: boolean;
+  pluggy_account_id?: string | null;
+  pluggy_bill_id?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface PluggyConnectionRow {
+  id: string;
+  user_id: string;
+  pluggy_item_id: string;
+  label: string;
+  institution_name: string;
+  pluggy_client_id: string;
+  encrypted_client_secret: string;
+  secret_iv: string;
+  status: PluggyConnectionStatus;
+  last_synced_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PluggyAccountRow {
+  id: string;
+  user_id: string;
+  connection_id: string;
+  pluggy_account_id: string;
+  type: PluggyAccountType;
+  subtype: string;
+  name: string;
+  number_mask: string;
+  balance_cents: number;
+  currency_code: string;
+  card_id: string | null;
+  sync_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PluggyCategoryRuleRow {
+  id: string;
+  user_id: string;
+  match_pattern: string;
+  category_id: string;
+  created_at: string;
 }
 
 interface RecurrenceRow {
@@ -155,8 +232,76 @@ function mapEntryRow(row: EntryRow): Entry {
     cardId: row.card_id,
     recurrenceId: row.recurrence_id,
     recurrenceMonth: row.recurrence_month,
+    ...(row.external_source !== undefined
+      ? { externalSource: row.external_source }
+      : {}),
+    ...(row.external_id !== undefined ? { externalId: row.external_id } : {}),
+    ...(row.is_ignored !== undefined ? { isIgnored: row.is_ignored } : {}),
+    ...(row.ignore_reason !== undefined
+      ? { ignoreReason: row.ignore_reason }
+      : {}),
+    ...(row.manual_override !== undefined
+      ? { manualOverride: row.manual_override }
+      : {}),
+    ...(row.pluggy_account_id !== undefined
+      ? { pluggyAccountId: row.pluggy_account_id }
+      : {}),
+    ...(row.pluggy_bill_id !== undefined
+      ? { pluggyBillId: row.pluggy_bill_id }
+      : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function mapPluggyConnectionRow(
+  row: PluggyConnectionRow,
+): PluggyConnectionRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    pluggyItemId: row.pluggy_item_id,
+    label: row.label,
+    institutionName: row.institution_name,
+    pluggyClientId: row.pluggy_client_id,
+    encryptedClientSecret: row.encrypted_client_secret,
+    secretIv: row.secret_iv,
+    status: row.status,
+    lastSyncedAt: row.last_synced_at,
+    lastError: row.last_error,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapPluggyAccountRow(row: PluggyAccountRow): PluggyAccount {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    connectionId: row.connection_id,
+    pluggyAccountId: row.pluggy_account_id,
+    type: row.type,
+    subtype: row.subtype,
+    name: row.name,
+    numberMask: row.number_mask,
+    balanceCents: row.balance_cents,
+    currencyCode: row.currency_code,
+    cardId: row.card_id,
+    syncEnabled: row.sync_enabled,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapPluggyCategoryRuleRow(
+  row: PluggyCategoryRuleRow,
+): PluggyCategoryRule {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    matchPattern: row.match_pattern,
+    categoryId: row.category_id,
+    createdAt: row.created_at,
   };
 }
 
@@ -228,7 +373,11 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   private readonly client: SupabaseClient;
 
   constructor(config: SupabaseConfig, accessToken?: string) {
-    this.client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
+    const apiKey =
+      !accessToken && config.serviceRoleKey
+        ? config.serviceRoleKey
+        : config.supabaseAnonKey;
+    this.client = createClient(config.supabaseUrl, apiKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -279,11 +428,188 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return mapProfileRow(data);
   }
 
+  async getHouseholdForUser(userId: string): Promise<Household | null> {
+    const { data: selfMember, error: selfError } = await this.client
+      .from("household_members")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle<HouseholdMemberRow>();
+
+    if (selfError) {
+      throw new Error(`Falha ao consultar espaço do casal: ${selfError.message}`);
+    }
+    if (!selfMember) {
+      return null;
+    }
+
+    const { data: householdRow, error: householdError } = await this.client
+      .from("households")
+      .select("*")
+      .eq("id", selfMember.household_id)
+      .maybeSingle<HouseholdRow>();
+
+    if (householdError) {
+      throw new Error(
+        `Falha ao consultar dados do espaço do casal: ${householdError.message}`,
+      );
+    }
+    if (!householdRow) {
+      return null;
+    }
+
+    const { data: memberRows, error: membersError } = await this.client
+      .from("household_members")
+      .select("*")
+      .eq("household_id", householdRow.id)
+      .order("joined_at", { ascending: true })
+      .returns<HouseholdMemberRow[]>();
+
+    if (membersError) {
+      throw new Error(
+        `Falha ao listar membros do espaço: ${membersError.message}`,
+      );
+    }
+
+    const membersList = memberRows ?? [];
+    const memberUserIds = membersList.map((m) => m.user_id);
+
+    const profilesByUserId = new Map<string, ProfileRow>();
+    if (memberUserIds.length > 0) {
+      const { data: profileRows, error: profilesError } = await this.client
+        .from("profiles")
+        .select("*")
+        .in("user_id", memberUserIds)
+        .returns<ProfileRow[]>();
+
+      if (profilesError) {
+        throw new Error(
+          `Falha ao consultar perfis do casal: ${profilesError.message}`,
+        );
+      }
+
+      for (const row of profileRows ?? []) {
+        profilesByUserId.set(row.user_id, row);
+      }
+    }
+
+    const members: HouseholdMember[] = [...membersList]
+      .sort(
+        (a, b) =>
+          (a.role === "owner" ? 0 : 1) - (b.role === "owner" ? 0 : 1) ||
+          a.joined_at.localeCompare(b.joined_at),
+      )
+      .map((member) => {
+        const profile = profilesByUserId.get(member.user_id);
+        return {
+          userId: member.user_id,
+          displayName: profile?.display_name ?? "",
+          role: member.role,
+          mascotFlavor: profile?.mascot_flavor ?? "limao",
+          joinedAt: member.joined_at,
+        };
+      });
+
+    return {
+      id: householdRow.id,
+      name: householdRow.name,
+      inviteCode: householdRow.invite_code,
+      members,
+      createdAt: householdRow.created_at,
+    };
+  }
+
+  async createHousehold(
+    userId: string,
+    name: string,
+    inviteCode: string,
+  ): Promise<Household> {
+    const { data, error } = await this.client.rpc(
+      "create_household_with_owner",
+      {
+        p_name: name.trim() || "Nosso dindin",
+        p_invite_code: inviteCode.trim().toUpperCase(),
+      },
+    );
+
+    if (error) {
+      if (error.message.includes("ALREADY_IN_HOUSEHOLD")) {
+        throw new Error("ALREADY_IN_HOUSEHOLD");
+      }
+      if (error.code === "23505") {
+        throw new Error("INVITE_CODE_CONFLICT");
+      }
+      throw new Error(`Falha ao criar espaço do casal: ${error.message}`);
+    }
+
+    if (!data) {
+      throw new Error("Espaço do casal não retornou identificador.");
+    }
+
+    const household = await this.getHouseholdForUser(userId);
+    if (!household) {
+      throw new Error(
+        "Espaço do casal criado, mas não foi possível carregá-lo.",
+      );
+    }
+    return household;
+  }
+
+  async joinHouseholdByCode(
+    userId: string,
+    inviteCode: string,
+  ): Promise<JoinHouseholdResult> {
+    const { data, error } = await this.client.rpc("join_household_by_code", {
+      p_invite_code: inviteCode.trim().toUpperCase(),
+    });
+
+    if (error) {
+      if (error.message.includes("ALREADY_IN_HOUSEHOLD")) {
+        return { status: "already_member" };
+      }
+      if (error.message.includes("HOUSEHOLD_FULL")) {
+        return { status: "full" };
+      }
+      throw new Error(`Falha ao entrar no espaço do casal: ${error.message}`);
+    }
+
+    if (!data) {
+      return { status: "not_found" };
+    }
+
+    const household = await this.getHouseholdForUser(userId);
+    if (!household) {
+      return { status: "not_found" };
+    }
+    return { status: "joined", household };
+  }
+
+  async leaveHousehold(userId: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("household_members")
+      .delete()
+      .eq("user_id", userId)
+      .select("household_id")
+      .maybeSingle<{ household_id: string }>();
+
+    if (error) {
+      throw new Error(`Falha ao sair do espaço do casal: ${error.message}`);
+    }
+
+    return data !== null;
+  }
+
   async listCategories(userId: string): Promise<Category[]> {
+    return this.listCategoriesForUsers([userId]);
+  }
+
+  async listCategoriesForUsers(userIds: readonly string[]): Promise<Category[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
     const { data, error } = await this.client
       .from("categories")
       .select("*")
-      .eq("user_id", userId)
+      .in("user_id", [...userIds])
       .order("sort_order", { ascending: true })
       .returns<CategoryRow[]>();
 
@@ -436,10 +762,17 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   }
 
   async listCards(userId: string): Promise<Card[]> {
+    return this.listCardsForUsers([userId]);
+  }
+
+  async listCardsForUsers(userIds: readonly string[]): Promise<Card[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
     const { data, error } = await this.client
       .from("cards")
       .select("*")
-      .eq("user_id", userId)
+      .in("user_id", [...userIds])
       .order("name", { ascending: true })
       .returns<CardRow[]>();
 
@@ -595,6 +928,57 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return (data ?? []).map(mapEntryRow);
   }
 
+  async listEntriesByDateRange(
+    userIds: readonly string[],
+    fromIso: string,
+    toIso: string,
+  ): Promise<Entry[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const fromDate = fromIso.slice(0, 10);
+    const toDate = toIso.slice(0, 10);
+    const { data, error } = await this.client
+      .from("entries")
+      .select("*")
+      .in("user_id", [...userIds])
+      .gte("occurred_on", fromDate)
+      .lte("occurred_on", toDate)
+      .order("occurred_on", { ascending: false })
+      .order("created_at", { ascending: false })
+      .returns<EntryRow[]>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao listar lançamentos por intervalo: ${error.message}`,
+      );
+    }
+
+    return (data ?? []).map(mapEntryRow);
+  }
+
+  async findEntryByExternalId(
+    userId: string,
+    externalSource: string,
+    externalId: string,
+  ): Promise<Entry | null> {
+    const { data, error } = await this.client
+      .from("entries")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("external_source", externalSource)
+      .eq("external_id", externalId)
+      .maybeSingle<EntryRow>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao consultar lançamento externo: ${error.message}`,
+      );
+    }
+
+    return data ? mapEntryRow(data) : null;
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -612,6 +996,27 @@ export class SupabaseStorageAdapter implements StorageAdapter {
         card_id: input.cardId,
         recurrence_id: input.recurrenceId ?? null,
         recurrence_month: input.recurrenceMonth ?? null,
+        ...(input.externalSource !== undefined
+          ? { external_source: input.externalSource }
+          : {}),
+        ...(input.externalId !== undefined
+          ? { external_id: input.externalId }
+          : {}),
+        ...(input.isIgnored !== undefined
+          ? { is_ignored: input.isIgnored }
+          : {}),
+        ...(input.ignoreReason !== undefined
+          ? { ignore_reason: input.ignoreReason }
+          : {}),
+        ...(input.manualOverride !== undefined
+          ? { manual_override: input.manualOverride }
+          : {}),
+        ...(input.pluggyAccountId !== undefined
+          ? { pluggy_account_id: input.pluggyAccountId }
+          : {}),
+        ...(input.pluggyBillId !== undefined
+          ? { pluggy_bill_id: input.pluggyBillId }
+          : {}),
       })
       .select("*")
       .single<EntryRow>();
@@ -638,6 +1043,20 @@ export class SupabaseStorageAdapter implements StorageAdapter {
           return mapEntryRow(existingRow);
         }
       }
+      if (
+        error.code === "23505" &&
+        input.externalSource != null &&
+        input.externalId != null
+      ) {
+        const existingExternal = await this.findEntryByExternalId(
+          userId,
+          input.externalSource,
+          input.externalId,
+        );
+        if (existingExternal) {
+          return existingExternal;
+        }
+      }
       throw new Error(`Falha ao criar lançamento: ${error.message}`);
     }
 
@@ -645,11 +1064,21 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   }
 
   async getEntryById(userId: string, entryId: string): Promise<Entry | null> {
+    return this.getEntryByIdForUsers([userId], entryId);
+  }
+
+  async getEntryByIdForUsers(
+    userIds: readonly string[],
+    entryId: string,
+  ): Promise<Entry | null> {
+    if (userIds.length === 0) {
+      return null;
+    }
     const { data, error } = await this.client
       .from("entries")
       .select("*")
       .eq("id", entryId)
-      .eq("user_id", userId)
+      .in("user_id", [...userIds])
       .maybeSingle<EntryRow>();
 
     if (error) {
@@ -688,6 +1117,21 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
     if (patch.recurrenceMonth !== undefined) {
       updatePayload["recurrence_month"] = patch.recurrenceMonth;
+    }
+    if (patch.isIgnored !== undefined) {
+      updatePayload["is_ignored"] = patch.isIgnored;
+    }
+    if (patch.ignoreReason !== undefined) {
+      updatePayload["ignore_reason"] = patch.ignoreReason;
+    }
+    if (patch.manualOverride !== undefined) {
+      updatePayload["manual_override"] = patch.manualOverride;
+    }
+    if (patch.pluggyAccountId !== undefined) {
+      updatePayload["pluggy_account_id"] = patch.pluggyAccountId;
+    }
+    if (patch.pluggyBillId !== undefined) {
+      updatePayload["pluggy_bill_id"] = patch.pluggyBillId;
     }
 
     const { data, error } = await this.client
@@ -937,5 +1381,421 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return data?.length ?? 0;
+  }
+
+  async listPluggyConnections(userId: string): Promise<PluggyConnectionRecord[]> {
+    const { data, error } = await this.client
+      .from("pluggy_connections")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .returns<PluggyConnectionRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar conexões Pluggy: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapPluggyConnectionRow);
+  }
+
+  async getPluggyConnectionById(
+    userId: string,
+    connectionId: string,
+  ): Promise<PluggyConnectionRecord | null> {
+    const { data, error } = await this.client
+      .from("pluggy_connections")
+      .select("*")
+      .eq("id", connectionId)
+      .eq("user_id", userId)
+      .maybeSingle<PluggyConnectionRow>();
+
+    if (error) {
+      throw new Error(`Falha ao consultar conexão Pluggy: ${error.message}`);
+    }
+
+    return data ? mapPluggyConnectionRow(data) : null;
+  }
+
+  async findPluggyConnectionsByItemId(
+    pluggyItemId: string,
+  ): Promise<PluggyConnectionRecord[]> {
+    const { data, error } = await this.client
+      .from("pluggy_connections")
+      .select("*")
+      .eq("pluggy_item_id", pluggyItemId)
+      .returns<PluggyConnectionRow[]>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao localizar conexões Pluggy por itemId: ${error.message}`,
+      );
+    }
+
+    return (data ?? []).map(mapPluggyConnectionRow);
+  }
+
+  async listAllActivePluggyConnections(): Promise<PluggyConnectionRecord[]> {
+    const { data, error } = await this.client
+      .from("pluggy_connections")
+      .select("*")
+      .returns<PluggyConnectionRow[]>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao listar conexões Pluggy: ${error.message}`,
+      );
+    }
+
+    return (data ?? []).map(mapPluggyConnectionRow);
+  }
+
+  async createPluggyConnection(
+    userId: string,
+    input: CreatePluggyConnectionStorageInput,
+  ): Promise<PluggyConnectionRecord> {
+    const { data, error } = await this.client
+      .from("pluggy_connections")
+      .insert({
+        user_id: userId,
+        pluggy_item_id: input.pluggyItemId.trim(),
+        label: input.label.trim(),
+        institution_name: input.institutionName.trim(),
+        pluggy_client_id: input.pluggyClientId.trim(),
+        encrypted_client_secret: input.encryptedClientSecret,
+        secret_iv: input.secretIv,
+        status: input.status ?? "active",
+        last_synced_at: input.lastSyncedAt ?? null,
+        last_error: input.lastError ?? null,
+      })
+      .select("*")
+      .single<PluggyConnectionRow>();
+
+    if (error) {
+      if (error.code === "23505") {
+        throw new Error("CONNECTION_DUPLICATE");
+      }
+      throw new Error(`Falha ao criar conexão Pluggy: ${error.message}`);
+    }
+
+    return mapPluggyConnectionRow(data);
+  }
+
+  async updatePluggyConnection(
+    userId: string,
+    connectionId: string,
+    patch: UpdatePluggyConnectionStoragePatch,
+  ): Promise<PluggyConnectionRecord | null> {
+    const updatePayload: Record<string, unknown> = {};
+    if (patch.label !== undefined) {
+      updatePayload["label"] = patch.label.trim();
+    }
+    if (patch.institutionName !== undefined) {
+      updatePayload["institution_name"] = patch.institutionName.trim();
+    }
+    if (patch.pluggyClientId !== undefined) {
+      updatePayload["pluggy_client_id"] = patch.pluggyClientId.trim();
+    }
+    if (patch.encryptedClientSecret !== undefined) {
+      updatePayload["encrypted_client_secret"] = patch.encryptedClientSecret;
+    }
+    if (patch.secretIv !== undefined) {
+      updatePayload["secret_iv"] = patch.secretIv;
+    }
+    if (patch.status !== undefined) {
+      updatePayload["status"] = patch.status;
+    }
+    if (patch.lastSyncedAt !== undefined) {
+      updatePayload["last_synced_at"] = patch.lastSyncedAt;
+    }
+    if (patch.lastError !== undefined) {
+      updatePayload["last_error"] = patch.lastError;
+    }
+
+    const { data, error } = await this.client
+      .from("pluggy_connections")
+      .update(updatePayload)
+      .eq("id", connectionId)
+      .eq("user_id", userId)
+      .select("*")
+      .maybeSingle<PluggyConnectionRow>();
+
+    if (error) {
+      throw new Error(`Falha ao atualizar conexão Pluggy: ${error.message}`);
+    }
+
+    return data ? mapPluggyConnectionRow(data) : null;
+  }
+
+  async deletePluggyConnection(
+    userId: string,
+    connectionId: string,
+  ): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("pluggy_connections")
+      .delete()
+      .eq("id", connectionId)
+      .eq("user_id", userId)
+      .select("id")
+      .maybeSingle<{ id: string }>();
+
+    if (error) {
+      throw new Error(`Falha ao excluir conexão Pluggy: ${error.message}`);
+    }
+
+    return data !== null;
+  }
+
+  async listPluggyAccountsByConnection(
+    userId: string,
+    connectionId: string,
+  ): Promise<PluggyAccount[]> {
+    const { data, error } = await this.client
+      .from("pluggy_accounts")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("connection_id", connectionId)
+      .order("name", { ascending: true })
+      .returns<PluggyAccountRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar contas conectadas: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapPluggyAccountRow);
+  }
+
+  async listPluggyAccountsForUsers(
+    userIds: readonly string[],
+  ): Promise<PluggyAccount[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const { data, error } = await this.client
+      .from("pluggy_accounts")
+      .select("*")
+      .in("user_id", [...userIds])
+      .order("name", { ascending: true })
+      .returns<PluggyAccountRow[]>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao listar contas conectadas do casal: ${error.message}`,
+      );
+    }
+
+    return (data ?? []).map(mapPluggyAccountRow);
+  }
+
+  async upsertPluggyAccount(
+    userId: string,
+    input: UpsertPluggyAccountStorageInput,
+  ): Promise<PluggyAccount> {
+    const { data: existing, error: lookupError } = await this.client
+      .from("pluggy_accounts")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("pluggy_account_id", input.pluggyAccountId)
+      .maybeSingle<PluggyAccountRow>();
+
+    if (lookupError) {
+      throw new Error(
+        `Falha ao consultar conta conectada: ${lookupError.message}`,
+      );
+    }
+
+    if (existing) {
+      const updatePayload: Record<string, unknown> = {
+        connection_id: input.connectionId,
+        type: input.type,
+        subtype: input.subtype,
+        name: input.name,
+        number_mask: input.numberMask,
+        balance_cents: input.balanceCents,
+        currency_code: input.currencyCode,
+      };
+      if (input.cardId !== undefined) {
+        updatePayload["card_id"] = input.cardId;
+      }
+      if (input.syncEnabled !== undefined) {
+        updatePayload["sync_enabled"] = input.syncEnabled;
+      }
+
+      const { data: updated, error: updateError } = await this.client
+        .from("pluggy_accounts")
+        .update(updatePayload)
+        .eq("id", existing.id)
+        .eq("user_id", userId)
+        .select("*")
+        .single<PluggyAccountRow>();
+
+      if (updateError) {
+        throw new Error(
+          `Falha ao atualizar conta conectada: ${updateError.message}`,
+        );
+      }
+
+      return mapPluggyAccountRow(updated);
+    }
+
+    const { data: inserted, error: insertError } = await this.client
+      .from("pluggy_accounts")
+      .insert({
+        user_id: userId,
+        connection_id: input.connectionId,
+        pluggy_account_id: input.pluggyAccountId,
+        type: input.type,
+        subtype: input.subtype,
+        name: input.name,
+        number_mask: input.numberMask,
+        balance_cents: input.balanceCents,
+        currency_code: input.currencyCode,
+        card_id: input.cardId ?? null,
+        sync_enabled: input.syncEnabled ?? true,
+      })
+      .select("*")
+      .single<PluggyAccountRow>();
+
+    if (insertError) {
+      throw new Error(
+        `Falha ao salvar conta conectada: ${insertError.message}`,
+      );
+    }
+
+    return mapPluggyAccountRow(inserted);
+  }
+
+  async updatePluggyAccount(
+    userId: string,
+    accountId: string,
+    patch: UpdatePluggyAccountStoragePatch,
+  ): Promise<PluggyAccount | null> {
+    const updatePayload: Record<string, unknown> = {};
+    if (patch.syncEnabled !== undefined) {
+      updatePayload["sync_enabled"] = patch.syncEnabled;
+    }
+    if (patch.cardId !== undefined) {
+      updatePayload["card_id"] = patch.cardId;
+    }
+
+    const { data, error } = await this.client
+      .from("pluggy_accounts")
+      .update(updatePayload)
+      .eq("id", accountId)
+      .eq("user_id", userId)
+      .select("*")
+      .maybeSingle<PluggyAccountRow>();
+
+    if (error) {
+      throw new Error(`Falha ao atualizar conta conectada: ${error.message}`);
+    }
+
+    return data ? mapPluggyAccountRow(data) : null;
+  }
+
+  async listPluggyCategoryRulesForUsers(
+    userIds: readonly string[],
+  ): Promise<PluggyCategoryRule[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const { data, error } = await this.client
+      .from("pluggy_category_rules")
+      .select("*")
+      .in("user_id", [...userIds])
+      .order("created_at", { ascending: true })
+      .returns<PluggyCategoryRuleRow[]>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao listar regras de categorização: ${error.message}`,
+      );
+    }
+
+    return (data ?? []).map(mapPluggyCategoryRuleRow);
+  }
+
+  async upsertPluggyCategoryRule(
+    userId: string,
+    matchPattern: string,
+    categoryId: string,
+  ): Promise<PluggyCategoryRule> {
+    const trimmed = matchPattern.trim();
+    const normalized = trimmed.toLowerCase();
+
+    const { data: existingList, error: lookupError } = await this.client
+      .from("pluggy_category_rules")
+      .select("*")
+      .eq("user_id", userId)
+      .returns<PluggyCategoryRuleRow[]>();
+
+    if (lookupError) {
+      throw new Error(
+        `Falha ao consultar regras de categorização: ${lookupError.message}`,
+      );
+    }
+
+    const existing = (existingList ?? []).find(
+      (rule) => rule.match_pattern.trim().toLowerCase() === normalized,
+    );
+
+    if (existing) {
+      const { data: updated, error: updateError } = await this.client
+        .from("pluggy_category_rules")
+        .update({
+          match_pattern: trimmed,
+          category_id: categoryId,
+        })
+        .eq("id", existing.id)
+        .eq("user_id", userId)
+        .select("*")
+        .single<PluggyCategoryRuleRow>();
+
+      if (updateError) {
+        throw new Error(
+          `Falha ao atualizar regra de categorização: ${updateError.message}`,
+        );
+      }
+
+      return mapPluggyCategoryRuleRow(updated);
+    }
+
+    const { data: inserted, error: insertError } = await this.client
+      .from("pluggy_category_rules")
+      .insert({
+        user_id: userId,
+        match_pattern: trimmed,
+        category_id: categoryId,
+      })
+      .select("*")
+      .single<PluggyCategoryRuleRow>();
+
+    if (insertError) {
+      throw new Error(
+        `Falha ao criar regra de categorização: ${insertError.message}`,
+      );
+    }
+
+    return mapPluggyCategoryRuleRow(inserted);
+  }
+
+  async deletePluggyCategoryRule(
+    userId: string,
+    ruleId: string,
+  ): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("pluggy_category_rules")
+      .delete()
+      .eq("id", ruleId)
+      .eq("user_id", userId)
+      .select("id")
+      .maybeSingle<{ id: string }>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao excluir regra de categorização: ${error.message}`,
+      );
+    }
+
+    return data !== null;
   }
 }

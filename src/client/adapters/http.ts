@@ -9,10 +9,19 @@ import {
   deleteCategoryResponseSchema,
   deleteEntryResponseSchema,
   healthResponseSchema,
+  householdResponseSchema,
+  leaveHouseholdResponseSchema,
   meResponseSchema,
   monthSummaryResponseSchema,
+  pluggyAccountResponseSchema,
+  pluggyConnectionResponseSchema,
+  pluggyConnectionsListResponseSchema,
+  pluggyRulesListResponseSchema,
+  pluggySyncResponseSchema,
   profileResponseSchema,
   updateEntryResponseSchema,
+  deletePluggyConnectionResponseSchema,
+  deletePluggyRuleResponseSchema,
   type CardResponse,
   type CardsListResponse,
   type CategoriesListResponse,
@@ -22,18 +31,34 @@ import {
   type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
+  type CreateHouseholdRequest,
+  type CreatePluggyConnectionRequest,
   type DeleteCardResponse,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
+  type DeletePluggyConnectionResponse,
+  type DeletePluggyRuleResponse,
   type Entry,
   type HealthResponse,
+  type HouseholdResponse,
+  type JoinHouseholdRequest,
+  type LeaveHouseholdResponse,
   type MeResponse,
+  type MonthOwnerScope,
   type MonthSummaryResponse,
+  type PluggyAccountResponse,
+  type PluggyConnectionResponse,
+  type PluggyConnectionsListResponse,
+  type PluggyRulesListResponse,
+  type PluggySyncRequest,
+  type PluggySyncResponse,
   type Profile,
   type RecurrenceScope,
   type UpdateCardRequest,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
+  type UpdatePluggyAccountRequest,
+  type UpdatePluggyConnectionRequest,
   type UpdateProfileRequest,
 } from "../../shared/index.ts";
 
@@ -46,7 +71,18 @@ export interface ApiClient {
   getMonthSummary(
     token: string,
     competencia: Competencia,
+    ownerScope?: MonthOwnerScope,
   ): Promise<MonthSummaryResponse>;
+  getHousehold(token: string): Promise<HouseholdResponse>;
+  createHousehold(
+    token: string,
+    input?: CreateHouseholdRequest,
+  ): Promise<HouseholdResponse>;
+  joinHousehold(
+    token: string,
+    input: JoinHouseholdRequest,
+  ): Promise<HouseholdResponse>;
+  leaveHousehold(token: string): Promise<LeaveHouseholdResponse>;
   listCategories(token: string): Promise<CategoriesListResponse>;
   createCategory(
     token: string,
@@ -85,6 +121,34 @@ export interface ApiClient {
     token: string,
     competencia: Competencia,
   ): Promise<CopyPreviousIncomeResponse>;
+  listPluggyConnections(token: string): Promise<PluggyConnectionsListResponse>;
+  createPluggyConnection(
+    token: string,
+    input: CreatePluggyConnectionRequest,
+  ): Promise<PluggyConnectionResponse>;
+  updatePluggyConnection(
+    token: string,
+    connectionId: string,
+    patch: UpdatePluggyConnectionRequest,
+  ): Promise<PluggyConnectionResponse>;
+  deletePluggyConnection(
+    token: string,
+    connectionId: string,
+  ): Promise<DeletePluggyConnectionResponse>;
+  updatePluggyAccount(
+    token: string,
+    accountId: string,
+    patch: UpdatePluggyAccountRequest,
+  ): Promise<PluggyAccountResponse>;
+  syncPluggy(
+    token: string,
+    input?: PluggySyncRequest,
+  ): Promise<PluggySyncResponse>;
+  listPluggyRules(token: string): Promise<PluggyRulesListResponse>;
+  deletePluggyRule(
+    token: string,
+    ruleId: string,
+  ): Promise<DeletePluggyRuleResponse>;
 }
 
 export class ApiClientError extends Error {
@@ -245,13 +309,67 @@ function createApiClientFromTransport(
     async getMonthSummary(
       token: string,
       competencia: Competencia,
+      ownerScope?: MonthOwnerScope,
     ): Promise<MonthSummaryResponse> {
+      const suffix = ownerScope
+        ? `?owner=${encodeURIComponent(ownerScope)}`
+        : "";
       const payload = await requestJson(
-        `/api/months/${encodeURIComponent(competencia)}`,
+        `/api/months/${encodeURIComponent(competencia)}${suffix}`,
         { method: "GET" },
         token,
       );
       return monthSummaryResponseSchema.parse(payload);
+    },
+
+    async getHousehold(token: string): Promise<HouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household",
+        { method: "GET" },
+        token,
+      );
+      return householdResponseSchema.parse(payload);
+    },
+
+    async createHousehold(
+      token: string,
+      input: CreateHouseholdRequest = {},
+    ): Promise<HouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return householdResponseSchema.parse(payload);
+    },
+
+    async joinHousehold(
+      token: string,
+      input: JoinHouseholdRequest,
+    ): Promise<HouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household/join",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return householdResponseSchema.parse(payload);
+    },
+
+    async leaveHousehold(token: string): Promise<LeaveHouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household/leave",
+        { method: "DELETE" },
+        token,
+      );
+      return leaveHouseholdResponseSchema.parse(payload);
     },
 
     async listCategories(token: string): Promise<CategoriesListResponse> {
@@ -425,6 +543,116 @@ function createApiClientFromTransport(
         token,
       );
       return copyPreviousIncomeResponseSchema.parse(payload);
+    },
+
+    async listPluggyConnections(
+      token: string,
+    ): Promise<PluggyConnectionsListResponse> {
+      const payload = await requestJson(
+        "/api/pluggy/connections",
+        { method: "GET" },
+        token,
+      );
+      return pluggyConnectionsListResponseSchema.parse(payload);
+    },
+
+    async createPluggyConnection(
+      token: string,
+      input: CreatePluggyConnectionRequest,
+    ): Promise<PluggyConnectionResponse> {
+      const payload = await requestJson(
+        "/api/pluggy/connections",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return pluggyConnectionResponseSchema.parse(payload);
+    },
+
+    async updatePluggyConnection(
+      token: string,
+      connectionId: string,
+      patch: UpdatePluggyConnectionRequest,
+    ): Promise<PluggyConnectionResponse> {
+      const payload = await requestJson(
+        `/api/pluggy/connections/${encodeURIComponent(connectionId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return pluggyConnectionResponseSchema.parse(payload);
+    },
+
+    async deletePluggyConnection(
+      token: string,
+      connectionId: string,
+    ): Promise<DeletePluggyConnectionResponse> {
+      const payload = await requestJson(
+        `/api/pluggy/connections/${encodeURIComponent(connectionId)}`,
+        { method: "DELETE" },
+        token,
+      );
+      return deletePluggyConnectionResponseSchema.parse(payload);
+    },
+
+    async updatePluggyAccount(
+      token: string,
+      accountId: string,
+      patch: UpdatePluggyAccountRequest,
+    ): Promise<PluggyAccountResponse> {
+      const payload = await requestJson(
+        `/api/pluggy/accounts/${encodeURIComponent(accountId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return pluggyAccountResponseSchema.parse(payload);
+    },
+
+    async syncPluggy(
+      token: string,
+      input?: PluggySyncRequest,
+    ): Promise<PluggySyncResponse> {
+      const payload = await requestJson(
+        "/api/pluggy/sync",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input ?? {}),
+        },
+        token,
+      );
+      return pluggySyncResponseSchema.parse(payload);
+    },
+
+    async listPluggyRules(token: string): Promise<PluggyRulesListResponse> {
+      const payload = await requestJson(
+        "/api/pluggy/rules",
+        { method: "GET" },
+        token,
+      );
+      return pluggyRulesListResponseSchema.parse(payload);
+    },
+
+    async deletePluggyRule(
+      token: string,
+      ruleId: string,
+    ): Promise<DeletePluggyRuleResponse> {
+      const payload = await requestJson(
+        `/api/pluggy/rules/${encodeURIComponent(ruleId)}`,
+        { method: "DELETE" },
+        token,
+      );
+      return deletePluggyRuleResponseSchema.parse(payload);
     },
   };
 }

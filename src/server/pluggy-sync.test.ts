@@ -1,0 +1,976 @@
+import { describe, expect, it } from "vitest";
+import type {
+  DeletePluggyRuleResponse,
+  Entry,
+  MonthSummaryResponse,
+  PluggyRulesListResponse,
+  PluggySyncResponse,
+} from "../shared/index.ts";
+import {
+  InMemoryAuthAdapter,
+  InMemoryStorageAdapter,
+} from "./adapters/in-memory.ts";
+import { InMemoryPluggyAdapter } from "./adapters/pluggy.ts";
+import { createApp } from "./app.ts";
+import { signPluggyWebhookPayload } from "./services/crypto.ts";
+import { syncAllActivePluggyConnections } from "./services/pluggy-sync.ts";
+
+const FIXED_NOW = new Date("2026-12-15T14:00:00.000Z");
+
+function makeBase64Key(fillByte = 0x5a): string {
+  const bytes = new Uint8Array(32).fill(fillByte);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+const TEST_ENCRYPTION_KEY = makeBase64Key();
+const TEST_WEBHOOK_SECRET = "whsec_pluggy_test_secret";
+
+function setupSyncTestHarness(options?: {
+  webhookSecret?: string | undefined;
+  encryptionKey?: string | undefined;
+}) {
+  const authAdapter = new InMemoryAuthAdapter();
+  const storageAdapter = new InMemoryStorageAdapter();
+  const pluggyAdapter = new InMemoryPluggyAdapter();
+
+  authAdapter.registerToken("token-ryan", {
+    id: "user-ryan",
+    email: "ryan@dindin.app",
+    displayName: "Ryan Paulista",
+  });
+  authAdapter.registerToken("token-julia", {
+    id: "user-julia",
+    email: "julia@dindin.app",
+    displayName: "Julia Mendes",
+  });
+
+  pluggyAdapter.registerCredentials("client-ryan", "secret-ryan");
+  pluggyAdapter.seedItem({
+    id: "item-ryan-nubank",
+    connector: { id: 201, name: "Nubank" },
+    status: "UPDATED",
+  });
+  pluggyAdapter.seedAccounts("item-ryan-nubank", [
+    {
+      id: "acc-ryan-bank",
+      itemId: "item-ryan-nubank",
+      type: "BANK",
+      subtype: "CHECKING_ACCOUNT",
+      name: "NuConta",
+      number: "1234-5",
+      balance: 3000.0,
+      currencyCode: "BRL",
+    },
+    {
+      id: "acc-ryan-credit",
+      itemId: "item-ryan-nubank",
+      type: "CREDIT",
+      subtype: "CREDIT_CARD",
+      name: "Nubank Ultravioleta",
+      number: "**** 9876",
+      balance: -450.0,
+      currencyCode: "BRL",
+    },
+  ]);
+
+  const app = createApp({
+    authAdapter,
+    storageAdapter,
+    adminStorageAdapter: storageAdapter,
+    pluggyAdapter,
+    pluggyEncryptionKey:
+      options && "encryptionKey" in options
+        ? options.encryptionKey
+        : TEST_ENCRYPTION_KEY,
+    pluggyWebhookSecret:
+      options && "webhookSecret" in options
+        ? options.webhookSecret
+        : TEST_WEBHOOK_SECRET,
+    now: () => FIXED_NOW,
+  });
+
+  return { app, storageAdapter, pluggyAdapter };
+}
+
+async function createRyanConnection(app: ReturnType<typeof createApp>) {
+  const res = await app.request("/api/pluggy/connections", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer token-ryan",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      label: "Nubank Ryan",
+      pluggyClientId: "client-ryan",
+      pluggyClientSecret: "secret-ryan",
+      pluggyItemId: "item-ryan-nubank",
+    }),
+  });
+  expect(res.status).toBe(201);
+  return (await res.json()) as {
+    connection: { id: string; accounts: Array<{ id: string; pluggyAccountId: string; cardId: string | null }> };
+  };
+}
+
+describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18)", () => {
+  it("sincroniza de forma idempotente, usa dueDate da fatura em CREDIT, ignora pagamento de fatura sem inflar totais e lista em ignoredEntries", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+    const { connection } = await createRyanConnection(app);
+
+    pluggyAdapter.seedBills("acc-ryan-credit", [
+      {
+        id: "bill-jan-2027",
+        dueDate: "2027-01-08T00:00:00.000Z",
+        totalAmount: 450.0,
+      },
+    ]);
+
+    pluggyAdapter.seedTransactions("acc-ryan-credit", [
+      {
+        id: "tx-cc-1",
+        accountId: "acc-ryan-credit",
+        date: "2026-12-10T12:00:00.000Z",
+        description: "Supermercado Extra",
+        amount: 250.0,
+        type: "DEBIT",
+        category: "Supermarket",
+        creditCardMetadata: { billId: "bill-jan-2027" },
+      },
+      {
+        id: "tx-cc-2",
+        accountId: "acc-ryan-credit",
+        date: "2026-12-12T12:00:00.000Z",
+        description: "Uber *Viagem",
+        amount: 45.0,
+        type: "DEBIT",
+        category: "Transportation",
+        creditCardMetadata: { billId: "bill-jan-2027" },
+      },
+      {
+        id: "tx-cc-pay-received",
+        accountId: "acc-ryan-credit",
+        date: "2026-12-05T10:00:00.000Z",
+        description: "Pagamento fatura Nubank",
+        amount: 1000.0,
+        type: "CREDIT",
+      },
+      {
+        id: "tx-cc-zero",
+        accountId: "acc-ryan-credit",
+        date: "2026-12-06T10:00:00.000Z",
+        description: "Ajuste zero",
+        amount: 0,
+        type: "DEBIT",
+      },
+    ]);
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-bank-salary",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-05T09:00:00.000Z",
+        description: "Salário Empresa",
+        amount: 5000.0,
+        type: "CREDIT",
+      },
+      {
+        id: "tx-bank-cc-pay",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-05T10:00:00.000Z",
+        description: "Pagamento Fatura Cartão Nubank",
+        amount: 1000.0,
+        type: "DEBIT",
+      },
+    ]);
+
+    // 1ª sincronização
+    const syncRes1 = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ connectionId: connection.id }),
+    });
+    expect(syncRes1.status).toBe(200);
+    const syncBody1 = (await syncRes1.json()) as PluggySyncResponse;
+    expect(syncBody1.syncedConnections).toBe(1);
+    expect(syncBody1.createdCount).toBe(5);
+    expect(syncBody1.updatedCount).toBe(0);
+    expect(syncBody1.ignoredCount).toBe(2);
+    expect(syncBody1.results[0]?.skippedCount).toBe(1);
+
+    // 2ª sincronização imediata -> idempotente (zero duplicidade, zero updates)
+    const syncRes2 = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(syncRes2.status).toBe(200);
+    const syncBody2 = (await syncRes2.json()) as PluggySyncResponse;
+    expect(syncBody2.createdCount).toBe(0);
+    expect(syncBody2.updatedCount).toBe(0);
+
+    // Competência 2026-12: apenas Salário (5000,00) + 2 transações ignoradas em ignoredEntries
+    const decRes = await app.request("/api/months/2026-12", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(decRes.status).toBe(200);
+    const decSummary = (await decRes.json()) as MonthSummaryResponse;
+    expect(decSummary.incomeCents).toBe(500000);
+    expect(decSummary.expenseCents).toBe(0);
+    expect(decSummary.incomeCount).toBe(1);
+    expect(decSummary.expenseCount).toBe(0);
+    expect(decSummary.entries).toHaveLength(1);
+    expect(decSummary.ignoredEntries).toHaveLength(2);
+    expect(
+      decSummary.ignoredEntries.every(
+        (e) => e.isIgnored === true && e.ignoreReason === "credit_card_payment",
+      ),
+    ).toBe(true);
+
+    // Competência 2027-01 (vencimento da fatura): compras do cartão caem aqui!
+    const janRes = await app.request("/api/months/2027-01", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(janRes.status).toBe(200);
+    const janSummary = (await janRes.json()) as MonthSummaryResponse;
+    expect(janSummary.expenseCents).toBe(29500);
+    expect(janSummary.expenseCount).toBe(2);
+    expect(janSummary.invoices).toHaveLength(1);
+    expect(janSummary.invoices[0]?.totalCents).toBe(29500);
+    expect(janSummary.invoices[0]?.items).toHaveLength(2);
+    expect(janSummary.categoryBreakdown.map((c) => c.category.name)).toEqual([
+      "Mercado",
+      "Transporte",
+    ]);
+  });
+
+  it("detecta transferência interna (Pix ±1 dia entre contas BANK do casal), usa fallback Outros (Cupuaçu) e trata conexão inexistente/erro", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+
+    // Forma casal Ryan + Julia
+    const createHh = await app.request("/api/household", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Casa Ryan & Julia" }),
+    });
+    expect(createHh.status).toBe(201);
+    const { household } = (await createHh.json()) as {
+      household: { inviteCode: string };
+    };
+    const joinHh = await app.request("/api/household/join", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ inviteCode: household.inviteCode }),
+    });
+    expect(joinHh.status).toBe(200);
+
+    // Conexão da Julia
+    pluggyAdapter.registerCredentials("client-julia", "secret-julia");
+    pluggyAdapter.seedItem({
+      id: "item-julia-itau",
+      connector: { id: 341, name: "Itaú" },
+      status: "UPDATED",
+    });
+    pluggyAdapter.seedAccounts("item-julia-itau", [
+      {
+        id: "acc-julia-bank",
+        itemId: "item-julia-itau",
+        type: "BANK",
+        subtype: "CHECKING_ACCOUNT",
+        name: "Itaú Corrente",
+        number: "4321-0",
+        balance: 2000.0,
+        currencyCode: "BRL",
+      },
+    ]);
+
+    await createRyanConnection(app);
+    const juliaConnRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Itaú Julia",
+        pluggyClientId: "client-julia",
+        pluggyClientSecret: "secret-julia",
+        pluggyItemId: "item-julia-itau",
+      }),
+    });
+    expect(juliaConnRes.status).toBe(201);
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-ryan-pix-out",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-10T15:00:00.000Z",
+        description: "Pix enviado Julia",
+        amount: 800.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-ryan-unknown",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-11T11:00:00.000Z",
+        description: "Bazar XPTO",
+        amount: 50.0,
+        type: "DEBIT",
+      },
+    ]);
+    pluggyAdapter.seedTransactions("acc-julia-bank", [
+      {
+        id: "tx-julia-pix-in",
+        accountId: "acc-julia-bank",
+        date: "2026-12-11T09:00:00.000Z",
+        description: "Pix recebido Ryan",
+        amount: 800.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    // Sincroniza Ryan e depois Julia -> par Pix detectado como internal_transfer
+    const ryanSync = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(ryanSync.status).toBe(200);
+
+    const juliaSync = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-julia" },
+    });
+    expect(juliaSync.status).toBe(200);
+
+    const coupleMonthRes = await app.request("/api/months/2026-12?owner=all", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(coupleMonthRes.status).toBe(200);
+    const coupleSummary = (await coupleMonthRes.json()) as MonthSummaryResponse;
+
+    expect(coupleSummary.incomeCents).toBe(0);
+    expect(coupleSummary.expenseCents).toBe(5000);
+    expect(coupleSummary.entries).toHaveLength(1);
+    expect(coupleSummary.entries[0]?.description).toBe("Bazar XPTO");
+    expect(
+      coupleSummary.categoryBreakdown.find((c) => c.category.name === "Outros")
+        ?.category.flavor,
+    ).toBe("cupuacu");
+    expect(coupleSummary.ignoredEntries).toHaveLength(2);
+    expect(
+      coupleSummary.ignoredEntries.every(
+        (e) => e.ignoreReason === "internal_transfer" && e.isIgnored === true,
+      ),
+    ).toBe(true);
+
+    // Conexão inexistente -> 404
+    const missingSync = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ connectionId: "conn-nao-existe" }),
+    });
+    expect(missingSync.status).toBe(404);
+
+    // Credencial revogada na Pluggy -> marca status error sem apagar lançamentos
+    pluggyAdapter.registerCredentials("client-ryan", "outra-senha");
+    const errSync = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(errSync.status).toBe(200);
+    const errBody = (await errSync.json()) as PluggySyncResponse;
+    expect(errBody.syncedConnections).toBe(0);
+    expect(errBody.results[0]?.status).toBe("error");
+    expect(errBody.results[0]?.errorMessage).toBeTruthy();
+
+    const connsRes = await app.request("/api/pluggy/connections", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    const connsBody = (await connsRes.json()) as {
+      connections: Array<{ status: string; lastError: string | null }>;
+    };
+    expect(connsBody.connections[0]?.status).toBe("error");
+    expect(connsBody.connections[0]?.lastError).toBeTruthy();
+  });
+
+  it("preserva manualOverride em PATCH /api/entries/:id, cria regra com applyCategoryRule, lista/remove em /api/pluggy/rules e aplica regra do casal na próxima sync", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+
+    // Cria household Ryan + Julia
+    const hhRes = await app.request("/api/household", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Casal" }),
+    });
+    const { household } = (await hhRes.json()) as {
+      household: { inviteCode: string };
+    };
+    await app.request("/api/household/join", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ inviteCode: household.inviteCode }),
+    });
+
+    await createRyanConnection(app);
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-drogasil-1",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-08T10:00:00.000Z",
+        description: "Drogasil Matriz",
+        amount: 85.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-fatura-false-pos",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-09T10:00:00.000Z",
+        description: "Pagamento Fatura Loja",
+        amount: 120.0,
+        type: "DEBIT",
+      },
+    ]);
+
+    await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+
+    const month1 = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+
+    const drogasilEntry = month1.entries.find((e) =>
+      e.description.includes("Drogasil"),
+    )!;
+    const faturaEntry = month1.ignoredEntries.find((e) =>
+      e.description.includes("Pagamento Fatura"),
+    )!;
+    expect(drogasilEntry).toBeDefined();
+    expect(faturaEntry).toBeDefined();
+
+    const mercado = month1.categories.find((c) => c.name === "Mercado")!;
+    const lazer = month1.categories.find((c) => c.name === "Lazer")!;
+
+    // Edita categoria de Drogasil com applyCategoryRule + rulePattern explícito
+    const patchCatRes = await app.request(`/api/entries/${drogasilEntry.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        categoryId: mercado.id,
+        description: "Farmácia Drogasil",
+        applyCategoryRule: true,
+        rulePattern: "Drogasil",
+      }),
+    });
+    expect(patchCatRes.status).toBe(200);
+    const patchedCat = ((await patchCatRes.json()) as { entry: Entry }).entry;
+    expect(patchedCat.categoryId).toBe(mercado.id);
+    expect(patchedCat.description).toBe("Farmácia Drogasil");
+    expect(patchedCat.manualOverride).toBe(true);
+
+    // Desmarca isIgnored manualmente no outro lançamento
+    const patchIgnoreRes = await app.request(`/api/entries/${faturaEntry.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ isIgnored: false }),
+    });
+    expect(patchIgnoreRes.status).toBe(200);
+    const patchedUnignored = ((await patchIgnoreRes.json()) as { entry: Entry })
+      .entry;
+    expect(patchedUnignored.isIgnored).toBe(false);
+    expect(patchedUnignored.ignoreReason).toBeNull();
+    expect(patchedUnignored.manualOverride).toBe(true);
+
+    // Verifica GET /api/pluggy/rules visível para o casal (inclusive Julia)
+    const rulesRes = await app.request("/api/pluggy/rules", {
+      headers: { Authorization: "Bearer token-julia" },
+    });
+    expect(rulesRes.status).toBe(200);
+    const rulesBody = (await rulesRes.json()) as PluggyRulesListResponse;
+    expect(rulesBody.rules).toHaveLength(1);
+    expect(rulesBody.rules[0]?.matchPattern).toBe("Drogasil");
+    expect(rulesBody.rules[0]?.categoryId).toBe(mercado.id);
+
+    // Nova transação da mesma rede + nova sync
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-drogasil-1",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-08T10:00:00.000Z",
+        description: "Drogasil Matriz",
+        amount: 85.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-fatura-false-pos",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-09T10:00:00.000Z",
+        description: "Pagamento Fatura Loja",
+        amount: 120.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-drogasil-2",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-13T10:00:00.000Z",
+        description: "DROGASIL FILIAL 42",
+        amount: 40.0,
+        type: "DEBIT",
+      },
+    ]);
+
+    const resyncRes = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(resyncRes.status).toBe(200);
+
+    const month2 = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+
+    const preservedDrogasil = month2.entries.find(
+      (e) => e.id === drogasilEntry.id,
+    )!;
+    const preservedUnignored = month2.entries.find(
+      (e) => e.id === faturaEntry.id,
+    )!;
+    const autoCategorizedDrogasil2 = month2.entries.find((e) =>
+      e.description.includes("DROGASIL FILIAL 42"),
+    )!;
+
+    // manualOverride impediu sobrescrita
+    expect(preservedDrogasil.categoryId).toBe(mercado.id);
+    expect(preservedDrogasil.description).toBe("Farmácia Drogasil");
+    expect(preservedUnignored.isIgnored).toBe(false);
+    // Nova transação caiu automaticamente na regra (Mercado)
+    expect(autoCategorizedDrogasil2.categoryId).toBe(mercado.id);
+    expect(autoCategorizedDrogasil2.categoryId).not.toBe(lazer.id);
+
+    // Remove regra e valida 404 na segunda tentativa
+    const ruleId = rulesBody.rules[0]!.id;
+    const delRuleRes = await app.request(`/api/pluggy/rules/${ruleId}`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer token-julia" },
+    });
+    expect(delRuleRes.status).toBe(200);
+    expect((await delRuleRes.json()) as DeletePluggyRuleResponse).toEqual({
+      deletedRuleId: ruleId,
+    });
+
+    const delRuleAgain = await app.request(`/api/pluggy/rules/${ruleId}`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(delRuleAgain.status).toBe(404);
+  });
+
+  it("valida assinatura HMAC-SHA256 em POST /api/webhooks/pluggy (503, 401 e 200 sincronizando itemId)", async () => {
+    const { app: noSecretApp } = setupSyncTestHarness({
+      webhookSecret: undefined,
+    });
+    const noSecretRes = await noSecretApp.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "item/updated", itemId: "item-ryan-nubank" }),
+    });
+    expect(noSecretRes.status).toBe(503);
+
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+    await createRyanConnection(app);
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-wh-1",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-14T10:00:00.000Z",
+        description: "Padaria Pão Quente",
+        amount: 32.5,
+        type: "DEBIT",
+      },
+    ]);
+
+    const rawBody = JSON.stringify({
+      event: "transactions/created",
+      itemId: "item-ryan-nubank",
+    });
+
+    // Sem assinatura -> 401
+    const missingSigRes = await app.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: rawBody,
+    });
+    expect(missingSigRes.status).toBe(401);
+
+    // Assinatura expirada (> 300s) -> 401
+    const expiredTs = Math.floor(FIXED_NOW.getTime() / 1000) - 301;
+    const expiredSig = await signPluggyWebhookPayload(
+      expiredTs,
+      rawBody,
+      TEST_WEBHOOK_SECRET,
+    );
+    const expiredRes = await app.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pluggy-Signature": expiredSig,
+      },
+      body: rawBody,
+    });
+    expect(expiredRes.status).toBe(401);
+
+    // Assinatura inválida -> 401
+    const validTs = Math.floor(FIXED_NOW.getTime() / 1000);
+    const invalidSig = await signPluggyWebhookPayload(
+      validTs,
+      rawBody,
+      "wrong-secret",
+    );
+    const invalidRes = await app.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pluggy-Signature": invalidSig,
+      },
+      body: rawBody,
+    });
+    expect(invalidRes.status).toBe(401);
+
+    // Assinatura válida -> 200 e sincroniza a conexão
+    const validSig = await signPluggyWebhookPayload(
+      validTs,
+      rawBody,
+      TEST_WEBHOOK_SECRET,
+    );
+    const okRes = await app.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pluggy-Signature": validSig,
+      },
+      body: rawBody,
+    });
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ received: true, synced: true });
+
+    const monthRes = await app.request("/api/months/2026-12", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    const monthSummary = (await monthRes.json()) as MonthSummaryResponse;
+    expect(monthSummary.expenseCents).toBe(3250);
+    expect(monthSummary.entries[0]?.description).toBe("Padaria Pão Quente");
+  });
+
+  it("syncAllActivePluggyConnections (Cron) sincroniza conexões ativas de ambos os usuários do casal", async () => {
+    const { app, storageAdapter, pluggyAdapter } = setupSyncTestHarness();
+
+    pluggyAdapter.registerCredentials("client-julia", "secret-julia");
+    pluggyAdapter.seedItem({
+      id: "item-julia-itau",
+      connector: { id: 341, name: "Itaú" },
+      status: "UPDATED",
+    });
+    pluggyAdapter.seedAccounts("item-julia-itau", [
+      {
+        id: "acc-julia-bank",
+        itemId: "item-julia-itau",
+        type: "BANK",
+        subtype: "CHECKING_ACCOUNT",
+        name: "Itaú Corrente",
+        number: "4321-0",
+        balance: 1500.0,
+        currencyCode: "BRL",
+      },
+    ]);
+
+    await createRyanConnection(app);
+    await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Itaú Julia",
+        pluggyClientId: "client-julia",
+        pluggyClientSecret: "secret-julia",
+        pluggyItemId: "item-julia-itau",
+      }),
+    });
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-cron-ryan",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-14T08:00:00.000Z",
+        description: "Supermercado Zaffari",
+        amount: 110.0,
+        type: "DEBIT",
+      },
+    ]);
+    pluggyAdapter.seedTransactions("acc-julia-bank", [
+      {
+        id: "tx-cron-julia",
+        accountId: "acc-julia-bank",
+        date: "2026-12-14T09:00:00.000Z",
+        description: "Salário Julia",
+        amount: 4200.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    const results = await syncAllActivePluggyConnections({
+      storage: storageAdapter,
+      pluggyAdapter,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      now: FIXED_NOW,
+    });
+
+    expect(results).toHaveLength(2);
+    expect(results.every((r) => r.status === "ok" && r.createdCount === 1)).toBe(
+      true,
+    );
+
+    const ryanMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+    const juliaMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-julia" },
+      })
+    ).json()) as MonthSummaryResponse;
+
+    expect(ryanMonth.expenseCents).toBe(11000);
+    expect(juliaMonth.incomeCents).toBe(420000);
+  });
+
+  it("createEntry é idempotente por (userId, externalSource, externalId), Cron recupera conexão em erro, webhook exige adminStorage (503) e sincroniza todas as conexões de um itemId", async () => {
+    const { app, storageAdapter, pluggyAdapter } = setupSyncTestHarness();
+
+    // 1. Idempotência de createEntry por (userId, externalSource, externalId)
+    const meRes = await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    const ryanMe = (await meRes.json()) as {
+      categories: Array<{ id: string; name: string }>;
+    };
+    const mercadoId = ryanMe.categories.find((c) => c.name === "Mercado")!.id;
+
+    const firstExternal = await storageAdapter.createEntry(
+      "user-ryan",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-10",
+        competencia: "2026-12",
+        description: "Padaria Central",
+        categoryId: mercadoId,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "tx-dup-ext-1",
+      },
+      FIXED_NOW,
+    );
+    const secondExternal = await storageAdapter.createEntry(
+      "user-ryan",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-10",
+        competencia: "2026-12",
+        description: "Padaria Central",
+        categoryId: mercadoId,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "tx-dup-ext-1",
+      },
+      FIXED_NOW,
+    );
+    expect(secondExternal.id).toBe(firstExternal.id);
+
+    // 2. Cron recupera conexão que teve status = "error" transitório
+    const { connection: ryanConn } = await createRyanConnection(app);
+    await storageAdapter.updatePluggyConnection(
+      "user-ryan",
+      ryanConn.id,
+      { status: "error", lastError: "Erro transitório 502" },
+      FIXED_NOW,
+    );
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-recover-1",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-14T10:00:00.000Z",
+        description: "Mercado Recuperado",
+        amount: 75.0,
+        type: "DEBIT",
+      },
+    ]);
+
+    const cronResults = await syncAllActivePluggyConnections({
+      storage: storageAdapter,
+      pluggyAdapter,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      now: FIXED_NOW,
+    });
+    expect(cronResults).toHaveLength(1);
+    expect(cronResults[0]?.status).toBe("ok");
+    expect(cronResults[0]?.createdCount).toBe(1);
+
+    // 3. Webhook sem adminStorageAdapter (quando createStorageForToken está ativo) retorna 503 ADMIN_STORAGE_NOT_CONFIGURED
+    const noAdminApp = createApp({
+      authAdapter: new InMemoryAuthAdapter(),
+      storageAdapter,
+      createStorageForToken: () => storageAdapter,
+      pluggyAdapter,
+      pluggyEncryptionKey: TEST_ENCRYPTION_KEY,
+      pluggyWebhookSecret: TEST_WEBHOOK_SECRET,
+      now: () => FIXED_NOW,
+    });
+    const whPayload = JSON.stringify({
+      event: "transactions/created",
+      itemId: "item-ryan-nubank",
+    });
+    const whSig = await signPluggyWebhookPayload(
+      Math.floor(FIXED_NOW.getTime() / 1000),
+      whPayload,
+      TEST_WEBHOOK_SECRET,
+    );
+    const noAdminRes = await noAdminApp.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pluggy-Signature": whSig,
+      },
+      body: whPayload,
+    });
+    expect(noAdminRes.status).toBe(503);
+    expect(await noAdminRes.json()).toMatchObject({
+      error: { code: "ADMIN_STORAGE_NOT_CONFIGURED" },
+    });
+
+    // 4. Webhook sincroniza TODAS as conexões que compartilham o mesmo itemId (ex: Ryan e Julia)
+    const juliaConnRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Nubank Compartilhado Julia",
+        pluggyClientId: "client-ryan",
+        pluggyClientSecret: "secret-ryan",
+        pluggyItemId: "item-ryan-nubank",
+      }),
+    });
+    expect(juliaConnRes.status).toBe(201);
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-recover-1",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-14T10:00:00.000Z",
+        description: "Mercado Recuperado",
+        amount: 75.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-shared-item-2",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-15T10:00:00.000Z",
+        description: "Compra Item Compartilhado",
+        amount: 55.0,
+        type: "DEBIT",
+      },
+    ]);
+
+    const whOkRes = await app.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pluggy-Signature": whSig,
+      },
+      body: whPayload,
+    });
+    expect(whOkRes.status).toBe(200);
+    expect(await whOkRes.json()).toEqual({ received: true, synced: true });
+
+    const juliaMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-julia" },
+      })
+    ).json()) as MonthSummaryResponse;
+    expect(
+      juliaMonth.entries.some((e) => e.description === "Compra Item Compartilhado"),
+    ).toBe(true);
+
+    // 5. GET /api/pluggy/rules inclui categoryName mesmo quando a regra é do parceiro
+    const hhRes = await app.request("/api/household", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Casal" }),
+    });
+    const { household } = (await hhRes.json()) as {
+      household: { inviteCode: string };
+    };
+    await app.request("/api/household/join", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ inviteCode: household.inviteCode }),
+    });
+
+    await storageAdapter.upsertPluggyCategoryRule(
+      "user-ryan",
+      "Farmacia",
+      mercadoId,
+      FIXED_NOW,
+    );
+    const juliaRulesRes = await app.request("/api/pluggy/rules", {
+      headers: { Authorization: "Bearer token-julia" },
+    });
+    expect(juliaRulesRes.status).toBe(200);
+    const juliaRules = (await juliaRulesRes.json()) as PluggyRulesListResponse;
+    expect(juliaRules.rules[0]?.categoryName).toBe("Mercado");
+  });
+});

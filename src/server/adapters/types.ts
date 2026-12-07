@@ -7,6 +7,12 @@ import type {
   CreateEntryInput,
   CreateRecurrenceInput,
   Entry,
+  Household,
+  PluggyAccount,
+  PluggyAccountType,
+  PluggyCategoryRule,
+  PluggyConnectionRecord,
+  PluggyConnectionStatus,
   Profile,
   Recurrence,
   RecurrenceException,
@@ -27,10 +33,69 @@ export interface AuthAdapter {
   verifyToken(token: string): Promise<AuthenticatedUser | null>;
 }
 
+export type JoinHouseholdResult =
+  | { status: "joined"; household: Household }
+  | { status: "not_found" | "full" | "already_member" };
+
+export interface CreatePluggyConnectionStorageInput {
+  pluggyItemId: string;
+  label: string;
+  institutionName: string;
+  pluggyClientId: string;
+  encryptedClientSecret: string;
+  secretIv: string;
+  status?: PluggyConnectionStatus;
+  lastSyncedAt?: string | null;
+  lastError?: string | null;
+}
+
+export interface UpdatePluggyConnectionStoragePatch {
+  label?: string;
+  institutionName?: string;
+  pluggyClientId?: string;
+  encryptedClientSecret?: string;
+  secretIv?: string;
+  status?: PluggyConnectionStatus;
+  lastSyncedAt?: string | null;
+  lastError?: string | null;
+}
+
+export interface UpsertPluggyAccountStorageInput {
+  connectionId: string;
+  pluggyAccountId: string;
+  type: PluggyAccountType;
+  subtype: string;
+  name: string;
+  numberMask: string;
+  balanceCents: number;
+  currencyCode: string;
+  cardId?: string | null;
+  syncEnabled?: boolean;
+}
+
+export interface UpdatePluggyAccountStoragePatch {
+  syncEnabled?: boolean;
+  cardId?: string | null;
+}
+
 export interface StorageAdapter {
   getProfile(userId: string): Promise<Profile | null>;
   upsertProfile(profile: Profile): Promise<Profile>;
+  getHouseholdForUser(userId: string): Promise<Household | null>;
+  createHousehold(
+    userId: string,
+    name: string,
+    inviteCode: string,
+    now?: Date,
+  ): Promise<Household>;
+  joinHouseholdByCode(
+    userId: string,
+    inviteCode: string,
+    now?: Date,
+  ): Promise<JoinHouseholdResult>;
+  leaveHousehold(userId: string): Promise<boolean>;
   listCategories(userId: string): Promise<Category[]>;
+  listCategoriesForUsers(userIds: readonly string[]): Promise<Category[]>;
   createCategories(
     userId: string,
     categories: readonly CreateCategoryInput[],
@@ -51,6 +116,7 @@ export interface StorageAdapter {
     now?: Date,
   ): Promise<{ deleted: boolean; movedEntriesCount: number }>;
   listCards(userId: string): Promise<Card[]>;
+  listCardsForUsers(userIds: readonly string[]): Promise<Card[]>;
   countEntriesByCard(userId: string): Promise<Record<string, number>>;
   createCard(
     userId: string,
@@ -72,12 +138,26 @@ export interface StorageAdapter {
     userId: string,
     competencia: Competencia,
   ): Promise<Entry[]>;
+  listEntriesByDateRange(
+    userIds: readonly string[],
+    fromIso: string,
+    toIso: string,
+  ): Promise<Entry[]>;
+  findEntryByExternalId(
+    userId: string,
+    externalSource: string,
+    externalId: string,
+  ): Promise<Entry | null>;
   createEntry(
     userId: string,
     input: CreateEntryInput,
     now?: Date,
   ): Promise<Entry>;
   getEntryById(userId: string, entryId: string): Promise<Entry | null>;
+  getEntryByIdForUsers(
+    userIds: readonly string[],
+    entryId: string,
+  ): Promise<Entry | null>;
   updateEntry(
     userId: string,
     entryId: string,
@@ -122,4 +202,56 @@ export interface StorageAdapter {
     recurrenceId: string,
     fromCompetencia: Competencia,
   ): Promise<number>;
+  listPluggyConnections(userId: string): Promise<PluggyConnectionRecord[]>;
+  getPluggyConnectionById(
+    userId: string,
+    connectionId: string,
+  ): Promise<PluggyConnectionRecord | null>;
+  findPluggyConnectionsByItemId(
+    pluggyItemId: string,
+  ): Promise<PluggyConnectionRecord[]>;
+  listAllActivePluggyConnections(): Promise<PluggyConnectionRecord[]>;
+  createPluggyConnection(
+    userId: string,
+    input: CreatePluggyConnectionStorageInput,
+    now?: Date,
+  ): Promise<PluggyConnectionRecord>;
+  updatePluggyConnection(
+    userId: string,
+    connectionId: string,
+    patch: UpdatePluggyConnectionStoragePatch,
+    now?: Date,
+  ): Promise<PluggyConnectionRecord | null>;
+  deletePluggyConnection(
+    userId: string,
+    connectionId: string,
+  ): Promise<boolean>;
+  listPluggyAccountsByConnection(
+    userId: string,
+    connectionId: string,
+  ): Promise<PluggyAccount[]>;
+  listPluggyAccountsForUsers(
+    userIds: readonly string[],
+  ): Promise<PluggyAccount[]>;
+  upsertPluggyAccount(
+    userId: string,
+    input: UpsertPluggyAccountStorageInput,
+    now?: Date,
+  ): Promise<PluggyAccount>;
+  updatePluggyAccount(
+    userId: string,
+    accountId: string,
+    patch: UpdatePluggyAccountStoragePatch,
+    now?: Date,
+  ): Promise<PluggyAccount | null>;
+  listPluggyCategoryRulesForUsers(
+    userIds: readonly string[],
+  ): Promise<PluggyCategoryRule[]>;
+  upsertPluggyCategoryRule(
+    userId: string,
+    matchPattern: string,
+    categoryId: string,
+    now?: Date,
+  ): Promise<PluggyCategoryRule>;
+  deletePluggyCategoryRule(userId: string, ruleId: string): Promise<boolean>;
 }

@@ -8,10 +8,16 @@ import {
   type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
+  type CreatePluggyConnectionRequest,
   type DeleteCategoryRequest,
+  type Household,
   type MascotFlavorId,
   type MeResponse,
+  type MonthOwnerScope,
   type MonthSummaryResponse,
+  type PluggyCategoryRule,
+  type PluggySyncResponse,
+  type PublicPluggyConnection,
   type RecurrenceScope,
   type ThemeMode,
   type UpdateCardRequest,
@@ -24,7 +30,11 @@ import {
   type AuthAdapterClient,
   type AuthSession,
 } from "./adapters/auth.ts";
-import { createHttpApiClient, type ApiClient } from "./adapters/http.ts";
+import {
+  ApiClientError,
+  createHttpApiClient,
+  type ApiClient,
+} from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
 import { CardsManager } from "./components/CardsManager.tsx";
 import {
@@ -32,6 +42,7 @@ import {
   CategoryFormModal,
 } from "./components/CategoriesManager.tsx";
 import type { DockTab } from "./components/FloatingDock.tsx";
+import { OpenFinanceManager } from "./components/OpenFinanceManager.tsx";
 import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
 import {
   addDemoEntry,
@@ -68,6 +79,7 @@ export interface AppProps {
   authClient?: AuthAdapterClient;
   storage?: Storage;
   now?: () => Date;
+  allowSignUp?: boolean;
 }
 
 type AppScreen =
@@ -147,7 +159,13 @@ function applyThemeToDocument(theme: ThemeMode): void {
   }
 }
 
-export function App({ apiClient, authClient, storage, now }: AppProps) {
+export function App({
+  apiClient,
+  authClient,
+  storage,
+  now,
+  allowSignUp = false,
+}: AppProps) {
   const resolvedStorage = useMemo(() => getSafeStorage(storage), [storage]);
   const resolvedClient = useMemo(
     () => apiClient ?? createHttpApiClient(),
@@ -173,6 +191,10 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
 
   const [account, setAccount] = useState<MeResponse | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [household, setHousehold] = useState<Household | null>(null);
+  const [householdBusy, setHouseholdBusy] = useState(false);
+  const [householdError, setHouseholdError] = useState<string | null>(null);
+  const [ownerScope, setOwnerScope] = useState<MonthOwnerScope>("all");
   const [activeCompetencia, setActiveCompetencia] = useState<Competencia>(() =>
     getCurrentCompetencia(getNow()),
   );
@@ -204,9 +226,21 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   >({});
   const [cardsLoading, setCardsLoading] = useState(false);
   const [cardsError, setCardsError] = useState<string | null>(null);
+  const [openFinanceOpen, setOpenFinanceOpen] = useState(false);
+  const [pluggyConnections, setPluggyConnections] = useState<
+    PublicPluggyConnection[]
+  >([]);
+  const [pluggyRules, setPluggyRules] = useState<PluggyCategoryRule[]>([]);
+  const [pluggyLoading, setPluggyLoading] = useState(false);
+  const [pluggySyncing, setPluggySyncing] = useState(false);
+  const [pluggyError, setPluggyError] = useState<string | null>(null);
+  const [pluggyLastSyncResult, setPluggyLastSyncResult] =
+    useState<PluggySyncResponse | null>(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
-  const hydratingTokenRef = useRef<string | null>(null);
+  const hydratingRef = useRef<{ token: string; promise: Promise<void> } | null>(
+    null,
+  );
   const profilePatchSeqRef = useRef(0);
   const themeRef = useRef(theme);
   const activeFlavorRef = useRef(activeFlavor);
@@ -232,67 +266,144 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     }
   }, [activeFlavor, resolvedStorage]);
 
-  const hydrateAuthenticatedSession = useCallback(
-    async (
-      session: AuthSession,
-      options?: { isSignUp?: boolean; displayName?: string },
-    ) => {
-      if (
-        !options?.isSignUp &&
-        (hydratedTokenRef.current === session.accessToken ||
-          hydratingTokenRef.current === session.accessToken)
-      ) {
-        return;
-      }
-
-      hydratingTokenRef.current = session.accessToken;
-      const wasUnauthenticated = hydratedTokenRef.current === null;
-      try {
-        const me = options?.isSignUp
-          ? await resolvedClient.onboarding(
-              session.accessToken,
-              options.displayName ?? session.user.displayName,
-            )
-          : await resolvedClient.getMe(session.accessToken);
-
-        let resolvedAccount = me;
-        if (options?.isSignUp) {
-          const patch: UpdateProfileRequest = {};
-          const localTheme = themeRef.current;
-          const localFlavor = activeFlavorRef.current;
-          if (localTheme !== me.profile.theme) {
-            patch.theme = localTheme;
-          }
-          if (localFlavor !== me.profile.mascotFlavor) {
-            patch.mascotFlavor = localFlavor;
-          }
-          if (patch.theme !== undefined || patch.mascotFlavor !== undefined) {
-            const updatedProfile = await resolvedClient.updateProfile(
-              session.accessToken,
-              patch,
-            );
-            resolvedAccount = { ...me, profile: updatedProfile };
-          }
-        } else {
-          setTheme(me.profile.theme);
-          setActiveFlavor(me.profile.mascotFlavor);
-        }
-
-        hydratedTokenRef.current = session.accessToken;
-        setAccessToken(session.accessToken);
-        setAccount(resolvedAccount);
-        if (wasUnauthenticated || options !== undefined) {
-          setActiveCompetencia(getCurrentCompetencia(getNow()));
-          setPreferencesOpen(false);
-          setScreen({ kind: "panel" });
-        }
-      } finally {
-        if (hydratingTokenRef.current === session.accessToken) {
-          hydratingTokenRef.current = null;
-        }
+  const clearAuthenticatedState = useCallback(
+    (options?: { resetFlavor?: boolean }) => {
+      hydratedTokenRef.current = null;
+      hydratingRef.current = null;
+      setAccessToken(null);
+      setAccount(null);
+      setHousehold(null);
+      setHouseholdBusy(false);
+      setHouseholdError(null);
+      setOwnerScope("all");
+      setMonthSummary(null);
+      setSummaryLoading(false);
+      setSummaryError(null);
+      setPreferencesOpen(false);
+      setPreferencesError(null);
+      setCategoriesOpen(false);
+      setCategoryEntryCounts({});
+      setCategoriesError(null);
+      setCardsOpen(false);
+      setAccountCards([]);
+      setCardEntryCounts({});
+      setCardsError(null);
+      setOpenFinanceOpen(false);
+      setPluggyConnections([]);
+      setPluggyRules([]);
+      setPluggyLoading(false);
+      setPluggySyncing(false);
+      setPluggyError(null);
+      setPluggyLastSyncResult(null);
+      setQuickAddSelectedCategoryId(null);
+      setQuickAddSelectedCardId(null);
+      setQuickAddCategoryOpen(false);
+      if (options?.resetFlavor) {
+        setActiveFlavor("limao");
       }
     },
-    [resolvedClient, getNow],
+    [],
+  );
+
+  const hydrateAuthenticatedSession = useCallback(
+    (
+      session: AuthSession,
+      options?: { isSignUp?: boolean; displayName?: string },
+    ): Promise<void> => {
+      if (!options?.isSignUp) {
+        if (hydratedTokenRef.current === session.accessToken) {
+          return Promise.resolve();
+        }
+        if (hydratingRef.current?.token === session.accessToken) {
+          return hydratingRef.current.promise;
+        }
+      }
+
+      const wasUnauthenticated = hydratedTokenRef.current === null;
+      const promise = (async () => {
+        try {
+          const me = options?.isSignUp
+            ? await resolvedClient.onboarding(
+                session.accessToken,
+                options.displayName ?? session.user.displayName,
+              )
+            : await resolvedClient.getMe(session.accessToken);
+          const [householdRes, pluggyConnRes, pluggyRulesRes] = await Promise.all(
+            [
+              resolvedClient
+                .getHousehold(session.accessToken)
+                .catch(() => ({ household: null })),
+              resolvedClient
+                .listPluggyConnections(session.accessToken)
+                .catch(() => ({ connections: [] })),
+              resolvedClient
+                .listPluggyRules(session.accessToken)
+                .catch(() => ({ rules: [] })),
+            ],
+          );
+
+          let resolvedAccount = me;
+          if (options?.isSignUp) {
+            const patch: UpdateProfileRequest = {};
+            const localTheme = themeRef.current;
+            const localFlavor = activeFlavorRef.current;
+            if (localTheme !== me.profile.theme) {
+              patch.theme = localTheme;
+            }
+            if (localFlavor !== me.profile.mascotFlavor) {
+              patch.mascotFlavor = localFlavor;
+            }
+            if (
+              patch.theme !== undefined ||
+              patch.mascotFlavor !== undefined
+            ) {
+              const updatedProfile = await resolvedClient.updateProfile(
+                session.accessToken,
+                patch,
+              );
+              resolvedAccount = { ...me, profile: updatedProfile };
+            }
+          } else {
+            setTheme(me.profile.theme);
+            setActiveFlavor(me.profile.mascotFlavor);
+          }
+
+          hydratedTokenRef.current = session.accessToken;
+          setAccessToken(session.accessToken);
+          setAccount(resolvedAccount);
+          setHousehold(householdRes.household);
+          setHouseholdError(null);
+          setPluggyConnections(pluggyConnRes.connections);
+          setPluggyRules(pluggyRulesRes.rules);
+          setPluggyError(null);
+          setPluggyLastSyncResult(null);
+          setOwnerScope("all");
+          if (wasUnauthenticated || options !== undefined) {
+            setActiveCompetencia(getCurrentCompetencia(getNow()));
+            setPreferencesOpen(false);
+            setScreen({ kind: "panel" });
+          }
+        } catch (error) {
+          if (
+            error instanceof ApiClientError &&
+            error.status === 403 &&
+            error.code === "ACCESS_RESTRICTED"
+          ) {
+            clearAuthenticatedState();
+            await resolvedAuthClient.signOut();
+          }
+          throw error;
+        } finally {
+          if (hydratingRef.current?.token === session.accessToken) {
+            hydratingRef.current = null;
+          }
+        }
+      })();
+
+      hydratingRef.current = { token: session.accessToken, promise };
+      return promise;
+    },
+    [resolvedClient, resolvedAuthClient, getNow, clearAuthenticatedState],
   );
 
   useEffect(() => {
@@ -326,22 +437,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       }
       if (!session) {
         inPasswordRecovery = false;
-        hydratedTokenRef.current = null;
-        hydratingTokenRef.current = null;
-        setAccessToken(null);
-        setAccount(null);
-        setMonthSummary(null);
-        setSummaryLoading(false);
-        setSummaryError(null);
-        setPreferencesOpen(false);
-        setCategoriesOpen(false);
-        setCategoryEntryCounts({});
-        setCategoriesError(null);
-        setCardsOpen(false);
-        setAccountCards([]);
-        setCardEntryCounts({});
-        setCardsError(null);
-        setQuickAddSelectedCardId(null);
+        clearAuthenticatedState();
         setScreen((prev) =>
           prev.kind === "panel" ||
           ((prev.kind === "income" || prev.kind === "quick-add") &&
@@ -368,19 +464,30 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       unsubscribe();
       unsubscribeRecovery?.();
     };
-  }, [resolvedAuthClient, hydrateAuthenticatedSession]);
+  }, [resolvedAuthClient, hydrateAuthenticatedSession, clearAuthenticatedState]);
+
+  const accountUserId = account?.user.id ?? null;
 
   const refreshMonthSummary = useCallback(
-    async (token: string, competencia: Competencia) => {
+    async (
+      token: string,
+      competencia: Competencia,
+      scope: MonthOwnerScope = ownerScope,
+    ) => {
       setSummaryLoading(true);
       setSummaryError(null);
       try {
         const summary = await resolvedClient.getMonthSummary(
           token,
           competencia,
+          scope,
         );
         setMonthSummary(summary);
-        setAccountCards(summary.cards);
+        if (scope !== "partner" && accountUserId) {
+          setAccountCards(
+            summary.cards.filter((card) => card.userId === accountUserId),
+          );
+        }
       } catch (error) {
         setSummaryError(
           error instanceof Error
@@ -391,10 +498,8 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         setSummaryLoading(false);
       }
     },
-    [resolvedClient],
+    [resolvedClient, ownerScope, accountUserId],
   );
-
-  const accountUserId = account?.user.id ?? null;
 
   useEffect(() => {
     if (!accountUserId || !accessToken) {
@@ -406,11 +511,15 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     setSummaryError(null);
 
     resolvedClient
-      .getMonthSummary(accessToken, activeCompetencia)
+      .getMonthSummary(accessToken, activeCompetencia, ownerScope)
       .then((summary) => {
         if (!cancelled) {
           setMonthSummary(summary);
-          setAccountCards(summary.cards);
+          if (ownerScope !== "partner") {
+            setAccountCards(
+              summary.cards.filter((card) => card.userId === accountUserId),
+            );
+          }
         }
       })
       .catch((error) => {
@@ -431,7 +540,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [accountUserId, accessToken, activeCompetencia, resolvedClient]);
+  }, [accountUserId, accessToken, activeCompetencia, ownerScope, resolvedClient]);
 
   const persistAuthenticatedProfilePatch = useCallback(
     async (patch: UpdateProfileRequest) => {
@@ -541,23 +650,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     setSigningOut(true);
     try {
       await resolvedAuthClient.signOut();
-      hydratedTokenRef.current = null;
-      hydratingTokenRef.current = null;
-      setAccessToken(null);
-      setAccount(null);
-      setMonthSummary(null);
-      setSummaryError(null);
-      setPreferencesError(null);
-      setPreferencesOpen(false);
-      setCategoriesOpen(false);
-      setCategoryEntryCounts({});
-      setCategoriesError(null);
-      setCardsOpen(false);
-      setAccountCards([]);
-      setCardEntryCounts({});
-      setCardsError(null);
-      setQuickAddSelectedCardId(null);
-      setActiveFlavor("limao");
+      clearAuthenticatedState({ resetFlavor: true });
       setScreen({ kind: "home" });
     } finally {
       setSigningOut(false);
@@ -603,9 +696,14 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         targetCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
-      setAccountCards(summary.cards);
+      if (ownerScope !== "partner") {
+        setAccountCards(
+          summary.cards.filter((card) => card.userId === account.user.id),
+        );
+      }
       setActiveCompetencia(targetCompetencia);
       setScreen(
         screen.returnTo === "income"
@@ -648,6 +746,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         targetCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       setActiveCompetencia(targetCompetencia);
@@ -675,8 +774,22 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         activeCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
+      if (ownerScope !== "partner") {
+        setAccountCards(
+          summary.cards.filter((card) => card.userId === account.user.id),
+        );
+      }
+      if (patch.applyCategoryRule) {
+        const rulesRes = await resolvedClient
+          .listPluggyRules(accessToken)
+          .catch(() => null);
+        if (rulesRes) {
+          setPluggyRules(rulesRes.rules);
+        }
+      }
       return;
     }
 
@@ -702,6 +815,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         activeCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       return;
@@ -726,6 +840,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         activeCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       return;
@@ -1012,6 +1127,207 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     }
   };
 
+  const handleCreateHousehold = async (name?: string) => {
+    if (!accessToken || householdBusy) {
+      return;
+    }
+    setHouseholdBusy(true);
+    setHouseholdError(null);
+    try {
+      const res = await resolvedClient.createHousehold(
+        accessToken,
+        name ? { name } : {},
+      );
+      setHousehold(res.household);
+      setOwnerScope("all");
+      void refreshMonthSummary(accessToken, activeCompetencia, "all");
+    } catch (error) {
+      setHouseholdError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível criar o espaço do casal.",
+      );
+    } finally {
+      setHouseholdBusy(false);
+    }
+  };
+
+  const handleJoinHousehold = async (inviteCode: string) => {
+    if (!accessToken || householdBusy) {
+      return;
+    }
+    setHouseholdBusy(true);
+    setHouseholdError(null);
+    try {
+      const res = await resolvedClient.joinHousehold(accessToken, {
+        inviteCode,
+      });
+      setHousehold(res.household);
+      setOwnerScope("all");
+      void refreshMonthSummary(accessToken, activeCompetencia, "all");
+    } catch (error) {
+      setHouseholdError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível entrar no espaço do casal.",
+      );
+    } finally {
+      setHouseholdBusy(false);
+    }
+  };
+
+  const handleLeaveHousehold = async () => {
+    if (!accessToken || householdBusy) {
+      return;
+    }
+    setHouseholdBusy(true);
+    setHouseholdError(null);
+    try {
+      await resolvedClient.leaveHousehold(accessToken);
+      setHousehold(null);
+      setOwnerScope("all");
+      void refreshMonthSummary(accessToken, activeCompetencia, "all");
+    } catch (error) {
+      setHouseholdError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível sair do espaço do casal.",
+      );
+    } finally {
+      setHouseholdBusy(false);
+    }
+  };
+
+  const handleOpenOpenFinance = () => {
+    setPreferencesOpen(false);
+    setOpenFinanceOpen(true);
+    setPluggyError(null);
+
+    if (account && accessToken) {
+      setPluggyLoading(true);
+      void Promise.all([
+        resolvedClient.listPluggyConnections(accessToken),
+        resolvedClient.listPluggyRules(accessToken),
+      ])
+        .then(([connRes, rulesRes]) => {
+          setPluggyConnections(connRes.connections);
+          setPluggyRules(rulesRes.rules);
+        })
+        .catch((error) => {
+          setPluggyError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar as conexões Open Finance.",
+          );
+        })
+        .finally(() => {
+          setPluggyLoading(false);
+        });
+    }
+  };
+
+  const handleCreatePluggyConnection = async (
+    input: CreatePluggyConnectionRequest,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.createPluggyConnection(accessToken, input);
+    setPluggyConnections((prev) => [...prev, res.connection]);
+    setPluggyError(null);
+    await refreshMonthSummary(accessToken, activeCompetencia);
+    return res.connection;
+  };
+
+  const handleDeletePluggyConnection = async (connectionId: string) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    await resolvedClient.deletePluggyConnection(accessToken, connectionId);
+    setPluggyConnections((prev) =>
+      prev.filter((conn) => conn.id !== connectionId),
+    );
+    await refreshMonthSummary(accessToken, activeCompetencia);
+  };
+
+  const handleTogglePluggyAccount = async (
+    accountId: string,
+    syncEnabled: boolean,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.updatePluggyAccount(
+      accessToken,
+      accountId,
+      { syncEnabled },
+    );
+    setPluggyConnections((prev) =>
+      prev.map((conn) => ({
+        ...conn,
+        accounts: conn.accounts.map((acc) =>
+          acc.id === accountId ? res.account : acc,
+        ),
+      })),
+    );
+  };
+
+  const handleSyncPluggy = async (connectionId?: string) => {
+    if (!accessToken || pluggySyncing) {
+      return;
+    }
+    setPluggySyncing(true);
+    setPluggyError(null);
+    try {
+      const syncResult = await resolvedClient.syncPluggy(
+        accessToken,
+        connectionId ? { connectionId } : undefined,
+      );
+      setPluggyLastSyncResult(syncResult);
+      const [connRes, rulesRes] = await Promise.all([
+        resolvedClient.listPluggyConnections(accessToken),
+        resolvedClient.listPluggyRules(accessToken),
+      ]);
+      setPluggyConnections(connRes.connections);
+      setPluggyRules(rulesRes.rules);
+      await refreshMonthSummary(accessToken, activeCompetencia);
+      return syncResult;
+    } catch (error) {
+      setPluggyError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível sincronizar suas contas agora.",
+      );
+    } finally {
+      setPluggySyncing(false);
+    }
+  };
+
+  const handleDeletePluggyRule = async (ruleId: string) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    await resolvedClient.deletePluggyRule(accessToken, ruleId);
+    setPluggyRules((prev) => prev.filter((rule) => rule.id !== ruleId));
+  };
+
+  const partnerLabel = useMemo(() => {
+    if (!household || !account) {
+      return null;
+    }
+    const partner = household.members.find(
+      (member) => member.userId !== account.user.id,
+    );
+    if (!partner) {
+      return null;
+    }
+    const trimmed = partner.displayName.trim();
+    if (!trimmed) {
+      return "Parceiro(a)";
+    }
+    return trimmed.split(/\s+/)[0] ?? trimmed;
+  }, [household, account]);
+
   const preferencesDisplayName =
     account?.profile.displayName ||
     account?.user.displayName ||
@@ -1028,20 +1344,32 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       isAuthenticated={Boolean(account)}
       isSigningOut={signingOut}
       errorMessage={preferencesError}
+      household={household}
+      isHouseholdBusy={householdBusy}
+      householdError={householdError}
+      pluggyConnectionsCount={pluggyConnections.length}
+      onOpenOpenFinance={account ? handleOpenOpenFinance : undefined}
+      onCreateHousehold={handleCreateHousehold}
+      onJoinHousehold={handleJoinHousehold}
+      onLeaveHousehold={handleLeaveHousehold}
       onSelectTheme={handleSelectTheme}
       onSelectFlavor={handleSelectFlavor}
       onSignOut={() => void handleSignOut()}
       onClose={() => {
         setPreferencesOpen(false);
         setPreferencesError(null);
+        setHouseholdError(null);
       }}
     />
   );
 
   if (account && accessToken && screen.kind === "quick-add") {
     const activeCategories = account.categories;
+    const ownSummaryCards = (monthSummary?.cards ?? []).filter(
+      (card) => card.userId === account.user.id,
+    );
     const activeCards =
-      accountCards.length > 0 ? accountCards : (monthSummary?.cards ?? []);
+      accountCards.length > 0 ? accountCards : ownSummaryCards;
     return (
       <AppShell>
         <QuickAddScreen
@@ -1076,8 +1404,11 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   }
 
   if (account && accessToken && screen.kind !== "home") {
+    const ownSummaryCards = (monthSummary?.cards ?? []).filter(
+      (card) => card.userId === account.user.id,
+    );
     const activeAuthCards =
-      accountCards.length > 0 ? accountCards : (monthSummary?.cards ?? []);
+      accountCards.length > 0 ? accountCards : ownSummaryCards;
     if (screen.kind === "income") {
       return (
         <AppShell>
@@ -1090,6 +1421,9 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             referenceDate={getNow()}
             isLoading={summaryLoading}
             errorMessage={summaryError}
+            ownerScope={ownerScope}
+            partnerLabel={partnerLabel}
+            onChangeOwnerScope={setOwnerScope}
             onRetry={() =>
               void refreshMonthSummary(accessToken, activeCompetencia)
             }
@@ -1106,6 +1440,8 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onOpenCards={handleOpenCards}
+            onOpenOpenFinance={handleOpenOpenFinance}
+            pluggyConnectionsCount={pluggyConnections.length}
             onAddToInvoice={handleAddToInvoice}
             onSelectTab={handleDockSelectTab}
             onCreateIncome={handleCreateIncome}
@@ -1137,6 +1473,22 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             onUpdateCard={handleAuthUpdateCard}
             onDeleteCard={handleAuthDeleteCard}
           />
+          <OpenFinanceManager
+            open={openFinanceOpen}
+            connections={pluggyConnections}
+            rules={pluggyRules}
+            categories={monthSummary?.categoryCatalog ?? account.categories}
+            isLoading={pluggyLoading}
+            isSyncing={pluggySyncing}
+            errorMessage={pluggyError}
+            lastSyncResult={pluggyLastSyncResult}
+            onClose={() => setOpenFinanceOpen(false)}
+            onCreateConnection={handleCreatePluggyConnection}
+            onDeleteConnection={handleDeletePluggyConnection}
+            onToggleAccountSync={handleTogglePluggyAccount}
+            onSync={handleSyncPluggy}
+            onDeleteRule={handleDeletePluggyRule}
+          />
           {preferencesSheet}
         </AppShell>
       );
@@ -1152,6 +1504,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           referenceDate={getNow()}
           isLoading={summaryLoading}
           errorMessage={summaryError}
+          ownerScope={ownerScope}
+          partnerLabel={partnerLabel}
+          hasPluggyConnections={pluggyConnections.length > 0}
+          isSyncingPluggy={pluggySyncing}
+          onSyncPluggy={() => void handleSyncPluggy()}
+          onChangeOwnerScope={setOwnerScope}
           onRetry={() => void refreshMonthSummary(accessToken, activeCompetencia)}
           onPreviousCompetencia={() =>
             setActiveCompetencia((prev) => shiftCompetencia(prev, -1))
@@ -1181,6 +1539,22 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           onUpdateCategory={handleAuthUpdateCategory}
           onDeleteCategory={handleAuthDeleteCategory}
         />
+        <OpenFinanceManager
+          open={openFinanceOpen}
+          connections={pluggyConnections}
+          rules={pluggyRules}
+          categories={monthSummary?.categoryCatalog ?? account.categories}
+          isLoading={pluggyLoading}
+          isSyncing={pluggySyncing}
+          errorMessage={pluggyError}
+          lastSyncResult={pluggyLastSyncResult}
+          onClose={() => setOpenFinanceOpen(false)}
+          onCreateConnection={handleCreatePluggyConnection}
+          onDeleteConnection={handleDeletePluggyConnection}
+          onToggleAccountSync={handleTogglePluggyAccount}
+          onSync={handleSyncPluggy}
+          onDeleteRule={handleDeletePluggyRule}
+        />
         {preferencesSheet}
       </AppShell>
     );
@@ -1192,11 +1566,15 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         <HomeScreen
           theme={theme}
           mascotFlavor={activeFlavor}
+          privateMode={!allowSignUp}
           onToggleTheme={toggleTheme}
           onStartMonth={() =>
             account
               ? setScreen({ kind: "panel" })
-              : setScreen({ kind: "auth", mode: "signup" })
+              : setScreen({
+                  kind: "auth",
+                  mode: allowSignUp ? "signup" : "login",
+                })
           }
           onOpenPanel={() =>
             account
@@ -1258,8 +1636,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
               }
             }}
             onCreateAccount={() =>
-              setScreen({ kind: "auth", mode: "signup" })
+              setScreen({
+                kind: "auth",
+                mode: allowSignUp ? "signup" : "login",
+              })
             }
+            demoAuthLabel={allowSignUp ? "Criar conta" : "Entrar"}
             onResetDemo={handleResetDemo}
             onBackHome={() => setScreen({ kind: "home" })}
           />
@@ -1320,6 +1702,8 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onOpenCards={handleOpenCards}
+            onOpenOpenFinance={handleOpenOpenFinance}
+            pluggyConnectionsCount={pluggyConnections.length}
             onAddToInvoice={handleAddToInvoice}
             onSelectTab={(tab) => {
               if (tab === "home") {
@@ -1329,8 +1713,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
               }
             }}
             onCreateAccount={() =>
-              setScreen({ kind: "auth", mode: "signup" })
+              setScreen({
+                kind: "auth",
+                mode: allowSignUp ? "signup" : "login",
+              })
             }
+            demoAuthLabel={allowSignUp ? "Criar conta" : "Entrar"}
             onResetDemo={handleResetDemo}
             onBackHome={() => setScreen({ kind: "home" })}
             onCreateIncome={handleCreateIncome}
@@ -1407,9 +1795,13 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           mode={screen.mode}
           theme={theme}
           mascotFlavor={activeFlavor}
+          allowSignUp={allowSignUp}
           authClient={resolvedAuthClient}
           onModeChange={(nextMode) =>
-            setScreen({ kind: "auth", mode: nextMode })
+            setScreen({
+              kind: "auth",
+              mode: !allowSignUp && nextMode === "signup" ? "login" : nextMode,
+            })
           }
           onBack={() => setScreen({ kind: "home" })}
           onAuthenticated={hydrateAuthenticatedSession}

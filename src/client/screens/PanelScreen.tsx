@@ -7,6 +7,7 @@ import {
   CreditCard,
   Eye,
   Pencil,
+  RefreshCw,
   Repeat,
   RotateCcw,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import {
   formatCurrencyBRL,
   type Competencia,
   type MascotFlavorId,
+  type MonthOwnerScope,
   type MonthSummaryResponse,
   type ThemeMode,
 } from "../../shared/index.ts";
@@ -25,6 +27,7 @@ import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
 import { TuboDeSobra } from "../components/TuboDeSobra.tsx";
 
 export interface PanelScreenProps {
@@ -36,6 +39,12 @@ export interface PanelScreenProps {
   isDemo?: boolean;
   isLoading?: boolean;
   errorMessage?: string | null;
+  ownerScope?: MonthOwnerScope;
+  partnerLabel?: string | null;
+  hasPluggyConnections?: boolean;
+  isSyncingPluggy?: boolean;
+  onSyncPluggy?: () => void;
+  onChangeOwnerScope?: (scope: MonthOwnerScope) => void;
   onRetry?: () => void;
   onPreviousCompetencia: () => void;
   onNextCompetencia: () => void;
@@ -46,6 +55,7 @@ export interface PanelScreenProps {
   onOpenCategories?: () => void;
   onSelectTab?: (tab: DockTab) => void;
   onCreateAccount?: () => void;
+  demoAuthLabel?: string;
   onResetDemo?: () => void;
   onBackHome?: () => void;
 }
@@ -84,6 +94,12 @@ export function PanelScreen({
   isDemo = false,
   isLoading = false,
   errorMessage = null,
+  ownerScope = "all",
+  partnerLabel = null,
+  hasPluggyConnections = false,
+  isSyncingPluggy = false,
+  onSyncPluggy,
+  onChangeOwnerScope,
   onRetry,
   onPreviousCompetencia,
   onNextCompetencia,
@@ -94,6 +110,7 @@ export function PanelScreen({
   onOpenCategories,
   onSelectTab,
   onCreateAccount,
+  demoAuthLabel = "Criar conta",
   onResetDemo,
   onBackHome,
 }: PanelScreenProps) {
@@ -148,6 +165,9 @@ export function PanelScreen({
   };
 
   const statusBadge = summary ? getStatusBadge(summary) : null;
+  const memberLabels = summary?.memberLabels ?? {};
+  const showOwnerBadge =
+    ownerScope === "all" && Object.keys(memberLabels).length > 1;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -165,7 +185,7 @@ export function PanelScreen({
                 onClick={onCreateAccount}
                 className="font-semibold text-accent-limao-text hover:underline"
               >
-                Criar conta
+                {demoAuthLabel}
               </button>
             )}
             {onResetDemo && (
@@ -205,36 +225,61 @@ export function PanelScreen({
           </span>
         </button>
 
-        <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
-          <button
-            type="button"
-            onClick={onPreviousCompetencia}
-            aria-label="Mês anterior"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
-          >
-            <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
-          </button>
+        <div className="flex items-center gap-1.5">
+          {hasPluggyConnections && onSyncPluggy && (
+            <button
+              type="button"
+              disabled={isSyncingPluggy}
+              onClick={onSyncPluggy}
+              aria-label="Sincronizar bancos"
+              className="dindin-card-frost inline-flex h-9 w-9 items-center justify-center rounded-full text-ink transition-opacity hover:opacity-85 active:scale-95 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isSyncingPluggy ? "animate-spin" : ""}`}
+                strokeWidth={2.1}
+              />
+            </button>
+          )}
 
-          <span
-            data-testid="competencia-label"
-            className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
-          >
-            {competenciaLabel}
-          </span>
+          <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
+            <button
+              type="button"
+              onClick={onPreviousCompetencia}
+              aria-label="Mês anterior"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+            >
+              <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
+            </button>
 
-          <button
-            type="button"
-            onClick={onNextCompetencia}
-            aria-label="Próximo mês"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
-          >
-            <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
-          </button>
+            <span
+              data-testid="competencia-label"
+              className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
+            >
+              {competenciaLabel}
+            </span>
+
+            <button
+              type="button"
+              onClick={onNextCompetencia}
+              aria-label="Próximo mês"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+            >
+              <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Conteúdo principal do Painel */}
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-[22px] pt-2 pb-4">
+        {partnerLabel && onChangeOwnerScope && (
+          <OwnerScopeSelector
+            ownerScope={ownerScope}
+            partnerLabel={partnerLabel}
+            onChange={onChangeOwnerScope}
+          />
+        )}
+
         {errorMessage && (
           <div
             role="alert"
@@ -602,12 +647,15 @@ export function PanelScreen({
                         {isExpanded && (
                           <div className="border-t border-border bg-ground/60 px-[14px] py-2">
                             <ul className="flex flex-col divide-y divide-border">
-                              {invoice.items.map(
+                                {invoice.items.map(
                                 ({ entry, category, isFixed }) => {
                                   const dotColor = category
                                     ? CATEGORY_FLAVORS[category.flavor][theme]
                                         .color
                                     : "var(--dindin-ink-soft)";
+                                  const ownerLabel = showOwnerBadge
+                                    ? memberLabels[entry.userId]
+                                    : undefined;
                                   return (
                                     <li
                                       key={entry.id}
@@ -622,6 +670,11 @@ export function PanelScreen({
                                         <span className="truncate font-medium text-ink">
                                           {entry.description}
                                         </span>
+                                        {ownerLabel && (
+                                          <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                            {ownerLabel}
+                                          </span>
+                                        )}
                                         {isFixed && (
                                           <span className="shrink-0 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
                                             Fixo

@@ -6,6 +6,7 @@ import type {
   Entry,
   InvoiceItem,
   InvoiceSummary,
+  MonthOwnerScope,
   MonthSummaryResponse,
   MonthSummaryStatus,
   SummaryTubeSegment,
@@ -114,6 +115,9 @@ export interface SummarizeCompetenciaInput {
   previousMonthEntries?: readonly Entry[];
   categories: readonly Category[];
   cards: readonly Card[];
+  ownerScope?: MonthOwnerScope;
+  memberLabels?: Record<string, string>;
+  preferredOwnerUserId?: string;
   now?: Date;
 }
 
@@ -146,20 +150,50 @@ export function summarizeCompetencia({
   previousMonthEntries,
   categories,
   cards,
+  ownerScope = "all",
+  memberLabels = {},
+  preferredOwnerUserId,
   now = new Date(),
 }: SummarizeCompetenciaInput): MonthSummaryResponse {
-  const sortedCategories = [...categories].sort(
-    (a, b) => a.sortOrder - b.sortOrder,
-  );
+  const sortedCategories = [...categories].sort((a, b) => {
+    const aPref = preferredOwnerUserId && a.userId === preferredOwnerUserId ? 0 : 1;
+    const bPref = preferredOwnerUserId && b.userId === preferredOwnerUserId ? 0 : 1;
+    return a.sortOrder - b.sortOrder || aPref - bPref;
+  });
   const categoryById = new Map(sortedCategories.map((cat) => [cat.id, cat]));
 
-  const monthEntries = entries
+  const representativeByName = new Map<string, Category>();
+  for (const cat of sortedCategories) {
+    const key = cat.name.trim().toLowerCase();
+    const existing = representativeByName.get(key);
+    if (!existing) {
+      representativeByName.set(key, cat);
+    } else if (
+      preferredOwnerUserId &&
+      existing.userId !== preferredOwnerUserId &&
+      cat.userId === preferredOwnerUserId
+    ) {
+      representativeByName.set(key, cat);
+    }
+  }
+  const deduplicatedCategories = Array.from(representativeByName.values()).sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  );
+
+  const allMonthEntries = entries
     .filter((entry) => entry.competencia === competencia)
     .sort(
       (a, b) =>
         b.occurredOn.localeCompare(a.occurredOn) ||
         b.createdAt.localeCompare(a.createdAt),
     );
+
+  const monthEntries = allMonthEntries.filter(
+    (entry) => entry.isIgnored !== true,
+  );
+  const ignoredEntries = allMonthEntries.filter(
+    (entry) => entry.isIgnored === true,
+  );
 
   const incomeEntries = monthEntries.filter((entry) => entry.kind === "income");
   const expenseEntries = monthEntries.filter(
@@ -170,7 +204,9 @@ export function summarizeCompetencia({
   const previousMonthIncomeCents = (previousMonthEntries ?? entries)
     .filter(
       (entry) =>
-        entry.competencia === previousCompetencia && entry.kind === "income",
+        entry.competencia === previousCompetencia &&
+        entry.kind === "income" &&
+        entry.isIgnored !== true,
     )
     .reduce((sum, entry) => sum + entry.amountCents, 0);
 
@@ -200,18 +236,19 @@ export function summarizeCompetencia({
       ? Math.round(((expenseCents - incomeCents) / incomeCents) * 100)
       : 0;
 
-  const categoryTotalsMap = new Map<string, number>();
+  const groupTotalsMap = new Map<string, number>();
   for (const entry of expenseEntries) {
     if (!entry.categoryId) continue;
-    categoryTotalsMap.set(
-      entry.categoryId,
-      (categoryTotalsMap.get(entry.categoryId) ?? 0) + entry.amountCents,
-    );
+    const cat = categoryById.get(entry.categoryId);
+    if (!cat) continue;
+    const key = cat.name.trim().toLowerCase();
+    groupTotalsMap.set(key, (groupTotalsMap.get(key) ?? 0) + entry.amountCents);
   }
 
-  const categoryBreakdown: CategoryBreakdownItem[] = sortedCategories
+  const categoryBreakdown: CategoryBreakdownItem[] = deduplicatedCategories
     .map((category) => {
-      const amountCents = categoryTotalsMap.get(category.id) ?? 0;
+      const key = category.name.trim().toLowerCase();
+      const amountCents = groupTotalsMap.get(key) ?? 0;
       const percentOfExpenses =
         expenseCents > 0 ? Math.round((amountCents / expenseCents) * 100) : 0;
       return { category, amountCents, percentOfExpenses };
@@ -285,6 +322,8 @@ export function summarizeCompetencia({
 
   return {
     competencia,
+    ownerScope,
+    memberLabels: { ...memberLabels },
     incomeCents,
     previousMonthIncomeCents,
     expenseCents,
@@ -304,7 +343,11 @@ export function summarizeCompetencia({
     },
     invoices,
     entries: monthEntries,
-    categories: sortedCategories,
+    ignoredEntries,
+    categories: deduplicatedCategories,
+    ...(sortedCategories.length > deduplicatedCategories.length
+      ? { categoryCatalog: sortedCategories }
+      : {}),
     cards: [...cards],
   };
 }

@@ -5,6 +5,7 @@ import {
   recurrenceScopeSchema,
   shiftCompetencia,
   updateEntryRequestSchema,
+  type Category,
   type Competencia,
   type CreateEntryResponse,
   type DeleteEntryResponse,
@@ -13,10 +14,71 @@ import {
   type UpdateEntryResponse,
   type UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
+import type { StorageAdapter } from "../adapters/types.ts";
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
 import { errorResponse, parseJsonBody } from "./http-helpers.ts";
+
+function normalizeCategoryName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+async function resolveOwnerCategory(params: {
+  storage: StorageAdapter;
+  ownerUserId: string;
+  selectedCategory: Category;
+  allowedCategories: readonly Category[];
+  now: Date;
+}): Promise<Category> {
+  const { storage, ownerUserId, selectedCategory, allowedCategories, now } =
+    params;
+
+  if (selectedCategory.userId === ownerUserId) {
+    return selectedCategory;
+  }
+
+  const ownerCategories = allowedCategories.filter(
+    (cat) => cat.userId === ownerUserId,
+  );
+  const targetName = normalizeCategoryName(selectedCategory.name);
+  const homonym = ownerCategories.find(
+    (cat) => normalizeCategoryName(cat.name) === targetName,
+  );
+  if (homonym) {
+    return homonym;
+  }
+
+  const existingOutros = ownerCategories.find(
+    (cat) => normalizeCategoryName(cat.name) === "outros",
+  );
+  if (existingOutros) {
+    return existingOutros;
+  }
+
+  const maxSortOrder = ownerCategories.reduce(
+    (max, cat) => Math.max(max, cat.sortOrder),
+    -1,
+  );
+  const [created] = await storage.createCategories(
+    ownerUserId,
+    [
+      {
+        name: "Outros",
+        icon: "tag",
+        flavor: "cupuacu",
+        isDefault: false,
+        sortOrder: maxSortOrder + 1,
+      },
+    ],
+    now,
+  );
+  return created!;
+}
 
 export function createEntriesRoutes(): Hono<AppBindings> {
   const router = new Hono<AppBindings>();
@@ -127,8 +189,12 @@ export function createEntriesRoutes(): Hono<AppBindings> {
     const storage = c.get("getStorage")(c.get("accessToken"));
     const now = c.get("now")();
 
-    const onboarding = await ensureUserOnboarding(storage, user, { now });
-    const existing = await storage.getEntryById(user.id, entryId);
+    await ensureUserOnboarding(storage, user, { now });
+    const household = await storage.getHouseholdForUser(user.id);
+    const allowedUserIds = household
+      ? household.members.map((member) => member.userId)
+      : [user.id];
+    const existing = await storage.getEntryByIdForUsers(allowedUserIds, entryId);
     if (!existing) {
       return c.json(
         errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
@@ -136,6 +202,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       );
     }
 
+    const ownerUserId = existing.userId;
     const patch: UpdateEntryStoragePatch = {};
 
     if (input.amountCents !== undefined) {
@@ -150,6 +217,8 @@ export function createEntriesRoutes(): Hono<AppBindings> {
     let resolvedCategoryName: string | undefined;
 
     if (existing.kind === "expense") {
+      const allowedCategories =
+        await storage.listCategoriesForUsers(allowedUserIds);
       if (input.categoryId !== undefined) {
         if (input.categoryId === null) {
           return c.json(
@@ -160,7 +229,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
             400,
           );
         }
-        const category = onboarding.categories.find(
+        const category = allowedCategories.find(
           (cat) => cat.id === input.categoryId,
         );
         if (!category) {
@@ -169,10 +238,17 @@ export function createEntriesRoutes(): Hono<AppBindings> {
             400,
           );
         }
-        patch.categoryId = category.id;
-        resolvedCategoryName = category.name;
+        const ownerCategory = await resolveOwnerCategory({
+          storage,
+          ownerUserId: existing.userId,
+          selectedCategory: category,
+          allowedCategories,
+          now,
+        });
+        patch.categoryId = ownerCategory.id;
+        resolvedCategoryName = ownerCategory.name;
       } else if (existing.categoryId) {
-        resolvedCategoryName = onboarding.categories.find(
+        resolvedCategoryName = allowedCategories.find(
           (cat) => cat.id === existing.categoryId,
         )?.name;
       }
@@ -181,7 +257,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
         if (input.cardId === null) {
           patch.cardId = null;
         } else {
-          const cards = await storage.listCards(user.id);
+          const cards = await storage.listCardsForUsers(allowedUserIds);
           const card = cards.find((item) => item.id === input.cardId);
           if (!card) {
             return c.json(
@@ -216,6 +292,17 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       patch.description = trimmed || defaultDescription;
     }
 
+    if (input.isIgnored !== undefined) {
+      patch.isIgnored = input.isIgnored;
+      patch.ignoreReason = input.isIgnored
+        ? (existing.ignoreReason ?? "manual")
+        : null;
+    }
+
+    if (existing.externalSource != null) {
+      patch.manualOverride = true;
+    }
+
     let updated: Entry | null;
 
     if (
@@ -226,10 +313,10 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       const targetMonth = existing.recurrenceMonth;
 
       if (scope === "single_month") {
-        updated = await storage.updateEntry(user.id, entryId, patch, now);
+        updated = await storage.updateEntry(ownerUserId, entryId, patch, now);
         if (updated) {
           await storage.upsertRecurrenceException(
-            user.id,
+            ownerUserId,
             {
               recurrenceId: existing.recurrenceId,
               competencia: targetMonth,
@@ -241,11 +328,11 @@ export function createEntriesRoutes(): Hono<AppBindings> {
         }
       } else {
         const oldRecurrence = await storage.getRecurrenceById(
-          user.id,
+          ownerUserId,
           existing.recurrenceId,
         );
         if (!oldRecurrence) {
-          updated = await storage.updateEntry(user.id, entryId, patch, now);
+          updated = await storage.updateEntry(ownerUserId, entryId, patch, now);
         } else {
           const nextAmountCents = patch.amountCents ?? existing.amountCents;
           const nextDescription = patch.description ?? existing.description;
@@ -273,7 +360,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
                 ? null
                 : oldRecurrence.endMonth;
             await storage.updateRecurrence(
-              user.id,
+              ownerUserId,
               oldRecurrence.id,
               {
                 amountCents: nextAmountCents,
@@ -295,20 +382,20 @@ export function createEntriesRoutes(): Hono<AppBindings> {
                 ? effectiveStartMonth
                 : shiftCompetencia(targetMonth, 1);
             await storage.deleteRecurrenceEntriesFromMonth(
-              user.id,
+              ownerUserId,
               oldRecurrence.id,
               clearEntriesFrom,
               existing.id,
             );
             await storage.deleteRecurrenceExceptionsFromMonth(
-              user.id,
+              ownerUserId,
               oldRecurrence.id,
               effectiveStartMonth < targetMonth
                 ? effectiveStartMonth
                 : targetMonth,
             );
             updated = await storage.updateEntry(
-              user.id,
+              ownerUserId,
               entryId,
               effectiveStartMonth !== targetMonth
                 ? { ...patch, recurrenceMonth: effectiveStartMonth }
@@ -317,7 +404,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
             );
           } else {
             await storage.updateRecurrence(
-              user.id,
+              ownerUserId,
               oldRecurrence.id,
               {
                 endMonth: shiftCompetencia(targetMonth, -1),
@@ -329,13 +416,13 @@ export function createEntriesRoutes(): Hono<AppBindings> {
                 ? effectiveStartMonth
                 : targetMonth;
             await storage.deleteRecurrenceEntriesFromMonth(
-              user.id,
+              ownerUserId,
               oldRecurrence.id,
               clearFrom,
               existing.id,
             );
             await storage.deleteRecurrenceExceptionsFromMonth(
-              user.id,
+              ownerUserId,
               oldRecurrence.id,
               clearFrom,
             );
@@ -345,7 +432,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
                 ? null
                 : oldRecurrence.endMonth;
             const newRecurrence = await storage.createRecurrence(
-              user.id,
+              ownerUserId,
               {
                 kind: existing.kind,
                 amountCents: nextAmountCents,
@@ -359,7 +446,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
               now,
             );
             updated = await storage.updateEntry(
-              user.id,
+              ownerUserId,
               entryId,
               {
                 ...patch,
@@ -372,7 +459,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
         }
       }
     } else {
-      updated = await storage.updateEntry(user.id, entryId, patch, now);
+      updated = await storage.updateEntry(ownerUserId, entryId, patch, now);
     }
 
     if (!updated) {
@@ -380,6 +467,29 @@ export function createEntriesRoutes(): Hono<AppBindings> {
         errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
         404,
       );
+    }
+
+    const resolvedCategoryIdForRule =
+      patch.categoryId !== undefined ? patch.categoryId : updated.categoryId;
+    if (
+      input.applyCategoryRule === true &&
+      updated.kind === "expense" &&
+      resolvedCategoryIdForRule
+    ) {
+      const candidatePattern =
+        input.rulePattern ??
+        (existing.description.trim().length >= 2
+          ? existing.description
+          : updated.description);
+      const pattern = candidatePattern.trim().slice(0, 80);
+      if (pattern.length >= 2) {
+        await storage.upsertPluggyCategoryRule(
+          existing.userId,
+          pattern,
+          resolvedCategoryIdForRule,
+          now,
+        );
+      }
     }
 
     const responseBody: UpdateEntryResponse = { entry: updated };
@@ -431,13 +541,19 @@ export function createEntriesRoutes(): Hono<AppBindings> {
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
-    const existing = await storage.getEntryById(user.id, entryId);
+    const household = await storage.getHouseholdForUser(user.id);
+    const allowedUserIds = household
+      ? household.members.map((member) => member.userId)
+      : [user.id];
+    const existing = await storage.getEntryByIdForUsers(allowedUserIds, entryId);
     if (!existing) {
       return c.json(
         errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
         404,
       );
     }
+
+    const ownerUserId = existing.userId;
 
     if (
       existing.recurrenceId !== null &&
@@ -446,7 +562,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       const targetMonth = existing.recurrenceMonth;
       if (scope === "single_month") {
         await storage.upsertRecurrenceException(
-          user.id,
+          ownerUserId,
           {
             recurrenceId: existing.recurrenceId,
             competencia: targetMonth,
@@ -455,25 +571,25 @@ export function createEntriesRoutes(): Hono<AppBindings> {
           },
           now,
         );
-        await storage.deleteEntry(user.id, entryId);
+        await storage.deleteEntry(ownerUserId, entryId);
       } else {
         const oldRecurrence = await storage.getRecurrenceById(
-          user.id,
+          ownerUserId,
           existing.recurrenceId,
         );
         if (!oldRecurrence || targetMonth <= oldRecurrence.startMonth) {
           await storage.deleteRecurrenceEntriesFromMonth(
-            user.id,
+            ownerUserId,
             existing.recurrenceId,
             targetMonth,
           );
-          await storage.deleteEntry(user.id, entryId);
+          await storage.deleteEntry(ownerUserId, entryId);
           if (oldRecurrence) {
-            await storage.deleteRecurrence(user.id, oldRecurrence.id);
+            await storage.deleteRecurrence(ownerUserId, oldRecurrence.id);
           }
         } else {
           await storage.updateRecurrence(
-            user.id,
+            ownerUserId,
             oldRecurrence.id,
             {
               endMonth: shiftCompetencia(targetMonth, -1),
@@ -481,20 +597,20 @@ export function createEntriesRoutes(): Hono<AppBindings> {
             now,
           );
           await storage.deleteRecurrenceEntriesFromMonth(
-            user.id,
+            ownerUserId,
             oldRecurrence.id,
             targetMonth,
           );
           await storage.deleteRecurrenceExceptionsFromMonth(
-            user.id,
+            ownerUserId,
             oldRecurrence.id,
             targetMonth,
           );
-          await storage.deleteEntry(user.id, entryId);
+          await storage.deleteEntry(ownerUserId, entryId);
         }
       }
     } else {
-      const deleted = await storage.deleteEntry(user.id, entryId);
+      const deleted = await storage.deleteEntry(ownerUserId, entryId);
       if (!deleted) {
         return c.json(
           errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),

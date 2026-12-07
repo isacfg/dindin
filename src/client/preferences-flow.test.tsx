@@ -388,6 +388,54 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
         apiCalls += 1;
         throw new Error("Não esperado");
       },
+      async getHousehold() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async createHousehold() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async joinHousehold() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async leaveHousehold() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async listPluggyConnections() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async createPluggyConnection() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async updatePluggyConnection() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async deletePluggyConnection() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async updatePluggyAccount() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async syncPluggy() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async listPluggyRules() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
+      async deletePluggyRule() {
+        apiCalls += 1;
+        throw new Error("Não esperado");
+      },
     };
 
     const { unmount } = render(
@@ -501,7 +549,7 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
       screen.queryByTestId("panel-sobra-value"),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Começar meu mês/i }),
+      screen.getByRole("button", { name: /Entrar no dindin/i }),
     ).toBeInTheDocument();
 
     // Tocar em Painel após logout leva à tela de Login (sem estado autenticado residual)
@@ -570,6 +618,7 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
         authClient={authClient}
         storage={storage}
         now={() => FIXED_NOW}
+        allowSignUp
       />,
     );
 

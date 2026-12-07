@@ -157,6 +157,10 @@ function createSpyBlockedApiClient(): {
     getProfile: fail,
     updateProfile: fail,
     getMonthSummary: fail,
+    getHousehold: fail,
+    createHousehold: fail,
+    joinHousehold: fail,
+    leaveHousehold: fail,
     listCategories: fail,
     createCategory: fail,
     updateCategory: fail,
@@ -169,6 +173,14 @@ function createSpyBlockedApiClient(): {
     updateEntry: fail,
     deleteEntry: fail,
     copyPreviousIncome: fail,
+    listPluggyConnections: fail,
+    createPluggyConnection: fail,
+    updatePluggyConnection: fail,
+    deletePluggyConnection: fail,
+    updatePluggyAccount: fail,
+    syncPluggy: fail,
+    listPluggyRules: fail,
+    deletePluggyRule: fail,
   };
   return { apiClient, getApiCalls: () => apiCalls };
 }

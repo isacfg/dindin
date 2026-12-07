@@ -65,6 +65,22 @@ function createSpyApiClient() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
     },
+    async getHousehold() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async createHousehold() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async joinHousehold() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async leaveHousehold() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
     async listCategories() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
@@ -113,6 +129,38 @@ function createSpyApiClient() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
     },
+    async listPluggyConnections() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async createPluggyConnection() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async updatePluggyConnection() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async deletePluggyConnection() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async updatePluggyAccount() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async syncPluggy() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async listPluggyRules() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async deletePluggyRule() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
   };
   return {
     apiClient,
@@ -145,13 +193,13 @@ describe("Seam 2 · Página Inicial (01) e Modo Exemplo Interativo", () => {
       screen.queryByLabelText(/Sabores do Dindin Bot/i),
     ).not.toBeInTheDocument();
 
-    // Hero copy
+    // Hero copy (modo privado padrão)
     expect(
       screen.getByRole("heading", { name: "Seu dinheiro, leve como um dindin." }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Ganho mensal, gastos por categoria e sobra do mês em um olhar.",
+        "Nossos ganhos, gastos por categoria e sobra do mês em um olhar.",
       ),
     ).toBeInTheDocument();
 
@@ -177,10 +225,13 @@ describe("Seam 2 · Página Inicial (01) e Modo Exemplo Interativo", () => {
     expect(screen.getByText("Moradia · Mercado · Lazer")).toBeInTheDocument();
     expect(screen.getByText("Entra R$ 5.200")).toBeInTheDocument();
 
-    // CTAs da Página Inicial
+    // CTAs da Página Inicial (modo privado padrão)
     expect(
-      screen.getByRole("button", { name: /Começar meu mês/i }),
+      screen.getByRole("button", { name: /Entrar no dindin/i }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Começar meu mês/i }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Ver painel com exemplo/i }),
     ).toBeInTheDocument();
@@ -218,11 +269,14 @@ describe("Seam 2 · Página Inicial (01) e Modo Exemplo Interativo", () => {
     expect(parsed.cards).toHaveLength(1);
     expect(parsed.cards[0].name).toBe("Nubank");
 
-    // Banner discreto do Modo Exemplo e ações
+    // Banner discreto do Modo Exemplo e ações (modo privado padrão)
     expect(screen.getByText("Modo exemplo")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Criar conta" }),
+      screen.getByRole("button", { name: "Entrar" }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Criar conta" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Reiniciar exemplo" }),
     ).toBeInTheDocument();
@@ -330,32 +384,40 @@ describe("Seam 2 · Página Inicial (01) e Modo Exemplo Interativo", () => {
     expect(getTotalCalls()).toBe(0);
   });
 
-  it("permite transitar do Modo Exemplo e da Página Inicial para criação de conta", async () => {
+  it("permite transitar do Modo Exemplo e da Página Inicial para a tela de acesso privado (sem cadastro público)", async () => {
     const user = userEvent.setup();
     const storage = createMemoryStorage();
     const { apiClient, getTotalCalls } = createSpyApiClient();
 
     render(<App apiClient={apiClient} storage={storage} />);
 
-    // Fluxo pelo Modo Exemplo -> Criar conta
+    // Fluxo pelo Modo Exemplo -> Entrar
     await user.click(
       screen.getByRole("button", { name: /Ver painel com exemplo/i }),
     );
-    await user.click(screen.getByRole("button", { name: "Criar conta" }));
+    await user.click(screen.getByRole("button", { name: "Entrar" }));
     expect(
-      screen.getByRole("heading", { name: "Criar conta" }),
+      screen.getByRole("heading", { name: "Entrar no dindin" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Acesso privado do casal")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Criar conta/i }),
+    ).not.toBeInTheDocument();
 
-    // Volta ao início e entra por Começar meu mês
+    // Volta ao início e entra por Entrar no dindin
     await user.click(
       screen.getByRole("button", { name: /Voltar ao início/i }),
     );
     await user.click(
-      screen.getByRole("button", { name: /Começar meu mês/i }),
+      screen.getByRole("button", { name: /Entrar no dindin/i }),
     );
     expect(
-      screen.getByRole("heading", { name: "Criar conta" }),
+      screen.getByRole("heading", { name: "Entrar no dindin" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Acesso privado do casal")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Criar conta/i }),
+    ).not.toBeInTheDocument();
     expect(getTotalCalls()).toBe(0);
   });
 });

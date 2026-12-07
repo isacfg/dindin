@@ -29,6 +29,7 @@ export interface AuthScreenProps {
   mode: AuthScreenMode;
   theme: ThemeMode;
   mascotFlavor?: MascotFlavorId;
+  allowSignUp?: boolean;
   authClient: AuthAdapterClient;
   onModeChange: (nextMode: AuthScreenMode) => void;
   onBack: () => void;
@@ -120,6 +121,7 @@ export function AuthScreen({
   mode,
   theme,
   mascotFlavor = "limao",
+  allowSignUp = false,
   authClient,
   onModeChange,
   onBack,
@@ -148,11 +150,15 @@ export function AuthScreen({
     "idle" | "email" | "google" | "recovery" | "update-password"
   >("idle");
 
-  const isSignup = mode === "signup";
-  const isPasswordResetMode = mode === "recovery";
+  const effectiveMode: AuthScreenMode =
+    !allowSignUp && mode === "signup" ? "login" : mode;
+  const isSignup = effectiveMode === "signup";
+  const isPasswordResetMode = effectiveMode === "recovery";
   const isBusy = submitting !== "idle";
 
   const switchMode = (nextMode: AuthScreenMode) => {
+    const resolvedNextMode: AuthScreenMode =
+      !allowSignUp && nextMode === "signup" ? "login" : nextMode;
     setFieldErrors({});
     setFormError(null);
     setIsRecoveryOpen(false);
@@ -163,7 +169,7 @@ export function AuthScreen({
     setPasswordUpdated(false);
     setRecoveredSession(null);
     setShowPassword(false);
-    onModeChange(nextMode);
+    onModeChange(resolvedNextMode);
   };
 
   const handleGoogleAuth = async () => {
@@ -201,7 +207,7 @@ export function AuthScreen({
     }
 
     setFormError(null);
-    const errors = validateAuthForm(mode, name, email, password);
+    const errors = validateAuthForm(effectiveMode, name, email, password);
     if (errors.name || errors.email || errors.password) {
       setFieldErrors(errors);
       return;
@@ -366,7 +372,9 @@ export function AuthScreen({
     switchMode("login");
   };
 
-  const topActionLabel = isSignup || isPasswordResetMode ? "Entrar" : "Criar conta";
+  const showTopAction = allowSignUp || isPasswordResetMode;
+  const topActionLabel =
+    isSignup || isPasswordResetMode ? "Entrar" : "Criar conta";
   const topActionTarget: AuthScreenMode =
     isSignup || isPasswordResetMode ? "login" : "signup";
 
@@ -383,13 +391,15 @@ export function AuthScreen({
           <ArrowLeft className="h-[18px] w-[18px]" strokeWidth={2} />
         </button>
 
-        <button
-          type="button"
-          onClick={() => switchMode(topActionTarget)}
-          className="text-[13px] font-semibold text-accent-limao-text transition-opacity hover:opacity-80"
-        >
-          {topActionLabel}
-        </button>
+        {showTopAction && (
+          <button
+            type="button"
+            onClick={() => switchMode(topActionTarget)}
+            className="text-[13px] font-semibold text-accent-limao-text transition-opacity hover:opacity-80"
+          >
+            {topActionLabel}
+          </button>
+        )}
       </header>
 
       {/* Mascote silencioso + título sobre névoa esmeralda sutil */}
@@ -933,17 +943,26 @@ export function AuthScreen({
               </button>
             </form>
 
-            {/* Alternância inferior */}
-            <p className="mt-4 text-center text-[13px] text-ink-muted">
-              {isSignup ? "Já tem uma conta? " : "Ainda não tem conta? "}
-              <button
-                type="button"
-                onClick={() => switchMode(topActionTarget)}
-                className="font-semibold text-accent-limao-text hover:opacity-80"
-              >
-                {topActionLabel}
-              </button>
-            </p>
+            {/* Alternância inferior (somente quando cadastro aberto) ou selo de acesso privado */}
+            {allowSignUp ? (
+              <p className="mt-4 text-center text-[13px] text-ink-muted">
+                {isSignup ? "Já tem uma conta? " : "Ainda não tem conta? "}
+                <button
+                  type="button"
+                  onClick={() => switchMode(topActionTarget)}
+                  className="font-semibold text-accent-limao-text hover:opacity-80"
+                >
+                  {topActionLabel}
+                </button>
+              </p>
+            ) : (
+              <div className="mt-4 flex justify-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-frost px-3 py-1 text-[11px] font-semibold text-ink-muted">
+                  <Lock className="h-3 w-3" strokeWidth={2.2} />
+                  <span>Acesso privado do casal</span>
+                </span>
+              </div>
+            )}
           </>
         )}
       </section>

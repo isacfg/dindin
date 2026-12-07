@@ -16,6 +16,7 @@ const HOME_PREVIEW_INCOME_CENTS = 520000;
 export interface HomeScreenProps {
   theme: ThemeMode;
   mascotFlavor?: MascotFlavorId;
+  privateMode?: boolean;
   onToggleTheme: () => void;
   onStartMonth: () => void;
   onOpenPanel: () => void;
@@ -23,11 +24,12 @@ export interface HomeScreenProps {
 }
 
 /**
- * 01 · Página Inicial (Gelado Fosco / Companion Noturno) — UC-02 / DESIGN.md.
+ * 01 · Página Inicial (Gelado Fosco / Companion Noturno) — UC-02 / UC-12 / DESIGN.md.
  */
 export function HomeScreen({
   theme,
   mascotFlavor = "limao",
+  privateMode = true,
   onToggleTheme,
   onStartMonth,
   onOpenPanel,
@@ -81,7 +83,9 @@ export function HomeScreen({
         </h1>
 
         <p className="mt-2.5 max-w-[300px] text-[14px] leading-[1.45] text-ink-muted">
-          Ganho mensal, gastos por categoria e sobra do mês em um olhar.
+          {privateMode
+            ? "Nossos ganhos, gastos por categoria e sobra do mês em um olhar."
+            : "Ganho mensal, gastos por categoria e sobra do mês em um olhar."}
         </p>
       </section>
 
@@ -114,7 +118,7 @@ export function HomeScreen({
             isDark ? "text-ground" : "text-surface"
           }`}
         >
-          <span>Começar meu mês</span>
+          <span>{privateMode ? "Entrar no dindin" : "Começar meu mês"}</span>
           <span
             className={`flex h-8 w-8 items-center justify-center rounded-full ${
               isDark
