@@ -1,6 +1,6 @@
 # dindin
 
-Vocabulário canônico do domínio de gestão financeira pessoal do **dindin**.
+Vocabulário canônico do domínio de gestão financeira pessoal e do casal do **dindin**.
 
 ## Language
 
@@ -49,5 +49,29 @@ A leitura consolidada do ritmo financeiro de uma **Competência**, reunindo méd
 _Avoid_: Balanço, relatório contábil, DRE
 
 **Modo Exemplo**:
-A experiência demonstrativa com dados fictícios de uma **Competência** ilustrativa que permite explorar o aplicativo antes de criar uma conta real.
+A experiência demonstrativa com dados fictícios de uma **Competência** ilustrativa que permite explorar o aplicativo antes de entrar em uma conta real.
 _Avoid_: Conta teste, sandbox, dados mockados
+
+**Espaço do Casal (Household)**:
+O espaço compartilhado privado (restrito às 2 contas autorizadas do casal) que agrupa lançamentos, categorias, cartões, conexões Open Finance e regras de categorização no Postgres sob isolamento RLS (`same_household`).
+_Avoid_: Organização multi-tenant, família aberta, conta conjunta bancária
+
+**Escopo de Visualização (`Casal | Meu | Parceiro(a)`)**:
+O filtro de leitura no painel e no fechamento que alterna os totais, categorias e **Tubo de Sobra** entre a soma conjunta do **Espaço do Casal**, apenas os **Lançamentos** atribuídos ao usuário logado (`Meu`) ou apenas os do(a) parceiro(a) (`Parceiro(a)`).
+_Avoid_: Perfil separado, conta alternada, carteira individual isolada
+
+**Conexão Open Finance (Meu Pluggy)**:
+O vínculo configurado pelo casal com o **Meu Pluggy** (`meu.pluggy.ai` / `https://api.pluggy.ai`), armazenando `clientId`, `clientSecret` cifrado em repouso com AES-256-GCM e `itemId` para sincronizar automaticamente contas e cartões via webhook e Cron Trigger.
+_Avoid_: Agregador genérico, scraping de tela, gateway de pagamento
+
+**Conta Conectada**:
+Uma conta bancária ou cartão de crédito importado a partir de uma **Conexão Open Finance (Meu Pluggy)**, mapeado a um membro do **Espaço do Casal** para compor o **Escopo de Visualização** e opcionalmente vinculado a um **Cartão** do dindin.
+_Avoid_: Conta cadastrada manualmente, carteira digital
+
+**Transação Ignorada (`is_ignored`)**:
+Um **Lançamento** sincronizado via Open Finance marcado para não compor entradas, gastos, **Categorias**, **Faturas** ou **Tubo de Sobra**, evitando dupla contagem em pagamentos de fatura, transferências internas entre contas do casal e estornos.
+_Avoid_: Lançamento excluído permanentemente, registro oculto sem histórico
+
+**Regra de Categorização**:
+Uma regra determinística do **Espaço do Casal** que associa automaticamente uma **Categoria** (ou marca `is_ignored`) a novos **Lançamentos** importados do **Meu Pluggy** por padrão de descrição ou metadados, respeitando sempre alterações manuais já feitas (`manual_override`).
+_Avoid_: Classificador opaco, etiqueta descartável

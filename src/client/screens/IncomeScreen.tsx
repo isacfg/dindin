@@ -58,6 +58,7 @@ export interface IncomeScreenProps {
   onAddToInvoice?: (cardId: string) => void;
   onSelectTab?: (tab: DockTab) => void;
   onCreateAccount?: () => void;
+  demoAuthLabel?: string;
   onResetDemo?: () => void;
   onBackHome?: () => void;
   onCreateIncome: (payload: CreateEntryRequest) => Promise<void>;
@@ -158,6 +159,7 @@ export function IncomeScreen({
   onAddToInvoice,
   onSelectTab,
   onCreateAccount,
+  demoAuthLabel = "Criar conta",
   onResetDemo,
   onBackHome,
   onCreateIncome,
@@ -391,7 +393,7 @@ export function IncomeScreen({
                 onClick={onCreateAccount}
                 className="font-semibold text-accent-limao-text hover:underline"
               >
-                Criar conta
+                {demoAuthLabel}
               </button>
             )}
             {onResetDemo && (

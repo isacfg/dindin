@@ -24,7 +24,11 @@ import {
   type AuthAdapterClient,
   type AuthSession,
 } from "./adapters/auth.ts";
-import { createHttpApiClient, type ApiClient } from "./adapters/http.ts";
+import {
+  ApiClientError,
+  createHttpApiClient,
+  type ApiClient,
+} from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
 import { CardsManager } from "./components/CardsManager.tsx";
 import {
@@ -68,6 +72,7 @@ export interface AppProps {
   authClient?: AuthAdapterClient;
   storage?: Storage;
   now?: () => Date;
+  allowSignUp?: boolean;
 }
 
 type AppScreen =
@@ -147,7 +152,13 @@ function applyThemeToDocument(theme: ThemeMode): void {
   }
 }
 
-export function App({ apiClient, authClient, storage, now }: AppProps) {
+export function App({
+  apiClient,
+  authClient,
+  storage,
+  now,
+  allowSignUp = false,
+}: AppProps) {
   const resolvedStorage = useMemo(() => getSafeStorage(storage), [storage]);
   const resolvedClient = useMemo(
     () => apiClient ?? createHttpApiClient(),
@@ -206,7 +217,9 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   const [cardsError, setCardsError] = useState<string | null>(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
-  const hydratingTokenRef = useRef<string | null>(null);
+  const hydratingRef = useRef<{ token: string; promise: Promise<void> } | null>(
+    null,
+  );
   const profilePatchSeqRef = useRef(0);
   const themeRef = useRef(theme);
   const activeFlavorRef = useRef(activeFlavor);
@@ -233,66 +246,86 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   }, [activeFlavor, resolvedStorage]);
 
   const hydrateAuthenticatedSession = useCallback(
-    async (
+    (
       session: AuthSession,
       options?: { isSignUp?: boolean; displayName?: string },
-    ) => {
-      if (
-        !options?.isSignUp &&
-        (hydratedTokenRef.current === session.accessToken ||
-          hydratingTokenRef.current === session.accessToken)
-      ) {
-        return;
+    ): Promise<void> => {
+      if (!options?.isSignUp) {
+        if (hydratedTokenRef.current === session.accessToken) {
+          return Promise.resolve();
+        }
+        if (hydratingRef.current?.token === session.accessToken) {
+          return hydratingRef.current.promise;
+        }
       }
 
-      hydratingTokenRef.current = session.accessToken;
       const wasUnauthenticated = hydratedTokenRef.current === null;
-      try {
-        const me = options?.isSignUp
-          ? await resolvedClient.onboarding(
-              session.accessToken,
-              options.displayName ?? session.user.displayName,
-            )
-          : await resolvedClient.getMe(session.accessToken);
+      const promise = (async () => {
+        try {
+          const me = options?.isSignUp
+            ? await resolvedClient.onboarding(
+                session.accessToken,
+                options.displayName ?? session.user.displayName,
+              )
+            : await resolvedClient.getMe(session.accessToken);
 
-        let resolvedAccount = me;
-        if (options?.isSignUp) {
-          const patch: UpdateProfileRequest = {};
-          const localTheme = themeRef.current;
-          const localFlavor = activeFlavorRef.current;
-          if (localTheme !== me.profile.theme) {
-            patch.theme = localTheme;
+          let resolvedAccount = me;
+          if (options?.isSignUp) {
+            const patch: UpdateProfileRequest = {};
+            const localTheme = themeRef.current;
+            const localFlavor = activeFlavorRef.current;
+            if (localTheme !== me.profile.theme) {
+              patch.theme = localTheme;
+            }
+            if (localFlavor !== me.profile.mascotFlavor) {
+              patch.mascotFlavor = localFlavor;
+            }
+            if (
+              patch.theme !== undefined ||
+              patch.mascotFlavor !== undefined
+            ) {
+              const updatedProfile = await resolvedClient.updateProfile(
+                session.accessToken,
+                patch,
+              );
+              resolvedAccount = { ...me, profile: updatedProfile };
+            }
+          } else {
+            setTheme(me.profile.theme);
+            setActiveFlavor(me.profile.mascotFlavor);
           }
-          if (localFlavor !== me.profile.mascotFlavor) {
-            patch.mascotFlavor = localFlavor;
-          }
-          if (patch.theme !== undefined || patch.mascotFlavor !== undefined) {
-            const updatedProfile = await resolvedClient.updateProfile(
-              session.accessToken,
-              patch,
-            );
-            resolvedAccount = { ...me, profile: updatedProfile };
-          }
-        } else {
-          setTheme(me.profile.theme);
-          setActiveFlavor(me.profile.mascotFlavor);
-        }
 
-        hydratedTokenRef.current = session.accessToken;
-        setAccessToken(session.accessToken);
-        setAccount(resolvedAccount);
-        if (wasUnauthenticated || options !== undefined) {
-          setActiveCompetencia(getCurrentCompetencia(getNow()));
-          setPreferencesOpen(false);
-          setScreen({ kind: "panel" });
+          hydratedTokenRef.current = session.accessToken;
+          setAccessToken(session.accessToken);
+          setAccount(resolvedAccount);
+          if (wasUnauthenticated || options !== undefined) {
+            setActiveCompetencia(getCurrentCompetencia(getNow()));
+            setPreferencesOpen(false);
+            setScreen({ kind: "panel" });
+          }
+        } catch (error) {
+          if (
+            error instanceof ApiClientError &&
+            error.status === 403 &&
+            error.code === "ACCESS_RESTRICTED"
+          ) {
+            hydratedTokenRef.current = null;
+            setAccessToken(null);
+            setAccount(null);
+            await resolvedAuthClient.signOut();
+          }
+          throw error;
+        } finally {
+          if (hydratingRef.current?.token === session.accessToken) {
+            hydratingRef.current = null;
+          }
         }
-      } finally {
-        if (hydratingTokenRef.current === session.accessToken) {
-          hydratingTokenRef.current = null;
-        }
-      }
+      })();
+
+      hydratingRef.current = { token: session.accessToken, promise };
+      return promise;
     },
-    [resolvedClient, getNow],
+    [resolvedClient, resolvedAuthClient, getNow],
   );
 
   useEffect(() => {
@@ -327,7 +360,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       if (!session) {
         inPasswordRecovery = false;
         hydratedTokenRef.current = null;
-        hydratingTokenRef.current = null;
+        hydratingRef.current = null;
         setAccessToken(null);
         setAccount(null);
         setMonthSummary(null);
@@ -542,7 +575,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     try {
       await resolvedAuthClient.signOut();
       hydratedTokenRef.current = null;
-      hydratingTokenRef.current = null;
+      hydratingRef.current = null;
       setAccessToken(null);
       setAccount(null);
       setMonthSummary(null);
@@ -1192,11 +1225,15 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         <HomeScreen
           theme={theme}
           mascotFlavor={activeFlavor}
+          privateMode={!allowSignUp}
           onToggleTheme={toggleTheme}
           onStartMonth={() =>
             account
               ? setScreen({ kind: "panel" })
-              : setScreen({ kind: "auth", mode: "signup" })
+              : setScreen({
+                  kind: "auth",
+                  mode: allowSignUp ? "signup" : "login",
+                })
           }
           onOpenPanel={() =>
             account
@@ -1258,8 +1295,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
               }
             }}
             onCreateAccount={() =>
-              setScreen({ kind: "auth", mode: "signup" })
+              setScreen({
+                kind: "auth",
+                mode: allowSignUp ? "signup" : "login",
+              })
             }
+            demoAuthLabel={allowSignUp ? "Criar conta" : "Entrar"}
             onResetDemo={handleResetDemo}
             onBackHome={() => setScreen({ kind: "home" })}
           />
@@ -1329,8 +1370,12 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
               }
             }}
             onCreateAccount={() =>
-              setScreen({ kind: "auth", mode: "signup" })
+              setScreen({
+                kind: "auth",
+                mode: allowSignUp ? "signup" : "login",
+              })
             }
+            demoAuthLabel={allowSignUp ? "Criar conta" : "Entrar"}
             onResetDemo={handleResetDemo}
             onBackHome={() => setScreen({ kind: "home" })}
             onCreateIncome={handleCreateIncome}
@@ -1407,9 +1452,13 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           mode={screen.mode}
           theme={theme}
           mascotFlavor={activeFlavor}
+          allowSignUp={allowSignUp}
           authClient={resolvedAuthClient}
           onModeChange={(nextMode) =>
-            setScreen({ kind: "auth", mode: nextMode })
+            setScreen({
+              kind: "auth",
+              mode: !allowSignUp && nextMode === "signup" ? "login" : nextMode,
+            })
           }
           onBack={() => setScreen({ kind: "home" })}
           onAuthenticated={hydrateAuthenticatedSession}
