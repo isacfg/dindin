@@ -8,12 +8,16 @@ import {
   type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
+  type CreatePluggyConnectionRequest,
   type DeleteCategoryRequest,
   type Household,
   type MascotFlavorId,
   type MeResponse,
   type MonthOwnerScope,
   type MonthSummaryResponse,
+  type PluggyCategoryRule,
+  type PluggySyncResponse,
+  type PublicPluggyConnection,
   type RecurrenceScope,
   type ThemeMode,
   type UpdateCardRequest,
@@ -38,6 +42,7 @@ import {
   CategoryFormModal,
 } from "./components/CategoriesManager.tsx";
 import type { DockTab } from "./components/FloatingDock.tsx";
+import { OpenFinanceManager } from "./components/OpenFinanceManager.tsx";
 import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
 import {
   addDemoEntry,
@@ -221,6 +226,16 @@ export function App({
   >({});
   const [cardsLoading, setCardsLoading] = useState(false);
   const [cardsError, setCardsError] = useState<string | null>(null);
+  const [openFinanceOpen, setOpenFinanceOpen] = useState(false);
+  const [pluggyConnections, setPluggyConnections] = useState<
+    PublicPluggyConnection[]
+  >([]);
+  const [pluggyRules, setPluggyRules] = useState<PluggyCategoryRule[]>([]);
+  const [pluggyLoading, setPluggyLoading] = useState(false);
+  const [pluggySyncing, setPluggySyncing] = useState(false);
+  const [pluggyError, setPluggyError] = useState<string | null>(null);
+  const [pluggyLastSyncResult, setPluggyLastSyncResult] =
+    useState<PluggySyncResponse | null>(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
   const hydratingRef = useRef<{ token: string; promise: Promise<void> } | null>(
@@ -274,9 +289,19 @@ export function App({
                 options.displayName ?? session.user.displayName,
               )
             : await resolvedClient.getMe(session.accessToken);
-          const householdRes = await resolvedClient
-            .getHousehold(session.accessToken)
-            .catch(() => ({ household: null }));
+          const [householdRes, pluggyConnRes, pluggyRulesRes] = await Promise.all(
+            [
+              resolvedClient
+                .getHousehold(session.accessToken)
+                .catch(() => ({ household: null })),
+              resolvedClient
+                .listPluggyConnections(session.accessToken)
+                .catch(() => ({ connections: [] })),
+              resolvedClient
+                .listPluggyRules(session.accessToken)
+                .catch(() => ({ rules: [] })),
+            ],
+          );
 
           let resolvedAccount = me;
           if (options?.isSignUp) {
@@ -309,6 +334,10 @@ export function App({
           setAccount(resolvedAccount);
           setHousehold(householdRes.household);
           setHouseholdError(null);
+          setPluggyConnections(pluggyConnRes.connections);
+          setPluggyRules(pluggyRulesRes.rules);
+          setPluggyError(null);
+          setPluggyLastSyncResult(null);
           setOwnerScope("all");
           if (wasUnauthenticated || options !== undefined) {
             setActiveCompetencia(getCurrentCompetencia(getNow()));
@@ -326,6 +355,11 @@ export function App({
             setAccount(null);
             setHousehold(null);
             setHouseholdError(null);
+            setPluggyConnections([]);
+            setPluggyRules([]);
+            setOpenFinanceOpen(false);
+            setPluggyError(null);
+            setPluggyLastSyncResult(null);
             setOwnerScope("all");
             await resolvedAuthClient.signOut();
           }
@@ -393,6 +427,13 @@ export function App({
         setAccountCards([]);
         setCardEntryCounts({});
         setCardsError(null);
+        setOpenFinanceOpen(false);
+        setPluggyConnections([]);
+        setPluggyRules([]);
+        setPluggyLoading(false);
+        setPluggySyncing(false);
+        setPluggyError(null);
+        setPluggyLastSyncResult(null);
         setQuickAddSelectedCardId(null);
         setScreen((prev) =>
           prev.kind === "panel" ||
@@ -617,6 +658,13 @@ export function App({
       setAccountCards([]);
       setCardEntryCounts({});
       setCardsError(null);
+      setOpenFinanceOpen(false);
+      setPluggyConnections([]);
+      setPluggyRules([]);
+      setPluggyLoading(false);
+      setPluggySyncing(false);
+      setPluggyError(null);
+      setPluggyLastSyncResult(null);
       setQuickAddSelectedCardId(null);
       setActiveFlavor("limao");
       setScreen({ kind: "home" });
@@ -741,6 +789,15 @@ export function App({
         ownerScope,
       );
       setMonthSummary(summary);
+      setAccountCards(summary.cards);
+      if (patch.applyCategoryRule) {
+        const rulesRes = await resolvedClient
+          .listPluggyRules(accessToken)
+          .catch(() => null);
+        if (rulesRes) {
+          setPluggyRules(rulesRes.rules);
+        }
+      }
       return;
     }
 
@@ -1149,6 +1206,119 @@ export function App({
     }
   };
 
+  const handleOpenOpenFinance = () => {
+    setPreferencesOpen(false);
+    setOpenFinanceOpen(true);
+    setPluggyError(null);
+
+    if (account && accessToken) {
+      setPluggyLoading(true);
+      void Promise.all([
+        resolvedClient.listPluggyConnections(accessToken),
+        resolvedClient.listPluggyRules(accessToken),
+      ])
+        .then(([connRes, rulesRes]) => {
+          setPluggyConnections(connRes.connections);
+          setPluggyRules(rulesRes.rules);
+        })
+        .catch((error) => {
+          setPluggyError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar as conexões Open Finance.",
+          );
+        })
+        .finally(() => {
+          setPluggyLoading(false);
+        });
+    }
+  };
+
+  const handleCreatePluggyConnection = async (
+    input: CreatePluggyConnectionRequest,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.createPluggyConnection(accessToken, input);
+    setPluggyConnections((prev) => [...prev, res.connection]);
+    setPluggyError(null);
+    await refreshMonthSummary(accessToken, activeCompetencia);
+    return res.connection;
+  };
+
+  const handleDeletePluggyConnection = async (connectionId: string) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    await resolvedClient.deletePluggyConnection(accessToken, connectionId);
+    setPluggyConnections((prev) =>
+      prev.filter((conn) => conn.id !== connectionId),
+    );
+    await refreshMonthSummary(accessToken, activeCompetencia);
+  };
+
+  const handleTogglePluggyAccount = async (
+    accountId: string,
+    syncEnabled: boolean,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.updatePluggyAccount(
+      accessToken,
+      accountId,
+      { syncEnabled },
+    );
+    setPluggyConnections((prev) =>
+      prev.map((conn) => ({
+        ...conn,
+        accounts: conn.accounts.map((acc) =>
+          acc.id === accountId ? res.account : acc,
+        ),
+      })),
+    );
+  };
+
+  const handleSyncPluggy = async (connectionId?: string) => {
+    if (!accessToken || pluggySyncing) {
+      return;
+    }
+    setPluggySyncing(true);
+    setPluggyError(null);
+    try {
+      const syncResult = await resolvedClient.syncPluggy(
+        accessToken,
+        connectionId ? { connectionId } : undefined,
+      );
+      setPluggyLastSyncResult(syncResult);
+      const [connRes, rulesRes] = await Promise.all([
+        resolvedClient.listPluggyConnections(accessToken),
+        resolvedClient.listPluggyRules(accessToken),
+      ]);
+      setPluggyConnections(connRes.connections);
+      setPluggyRules(rulesRes.rules);
+      await refreshMonthSummary(accessToken, activeCompetencia);
+      return syncResult;
+    } catch (error) {
+      setPluggyError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível sincronizar suas contas agora.",
+      );
+    } finally {
+      setPluggySyncing(false);
+    }
+  };
+
+  const handleDeletePluggyRule = async (ruleId: string) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    await resolvedClient.deletePluggyRule(accessToken, ruleId);
+    setPluggyRules((prev) => prev.filter((rule) => rule.id !== ruleId));
+  };
+
   const partnerLabel = useMemo(() => {
     if (!household || !account) {
       return null;
@@ -1185,6 +1355,8 @@ export function App({
       household={household}
       isHouseholdBusy={householdBusy}
       householdError={householdError}
+      pluggyConnectionsCount={pluggyConnections.length}
+      onOpenOpenFinance={account ? handleOpenOpenFinance : undefined}
       onCreateHousehold={handleCreateHousehold}
       onJoinHousehold={handleJoinHousehold}
       onLeaveHousehold={handleLeaveHousehold}
@@ -1270,6 +1442,8 @@ export function App({
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onOpenCards={handleOpenCards}
+            onOpenOpenFinance={handleOpenOpenFinance}
+            pluggyConnectionsCount={pluggyConnections.length}
             onAddToInvoice={handleAddToInvoice}
             onSelectTab={handleDockSelectTab}
             onCreateIncome={handleCreateIncome}
@@ -1301,6 +1475,22 @@ export function App({
             onUpdateCard={handleAuthUpdateCard}
             onDeleteCard={handleAuthDeleteCard}
           />
+          <OpenFinanceManager
+            open={openFinanceOpen}
+            connections={pluggyConnections}
+            rules={pluggyRules}
+            categories={monthSummary?.categoryCatalog ?? account.categories}
+            isLoading={pluggyLoading}
+            isSyncing={pluggySyncing}
+            errorMessage={pluggyError}
+            lastSyncResult={pluggyLastSyncResult}
+            onClose={() => setOpenFinanceOpen(false)}
+            onCreateConnection={handleCreatePluggyConnection}
+            onDeleteConnection={handleDeletePluggyConnection}
+            onToggleAccountSync={handleTogglePluggyAccount}
+            onSync={handleSyncPluggy}
+            onDeleteRule={handleDeletePluggyRule}
+          />
           {preferencesSheet}
         </AppShell>
       );
@@ -1318,6 +1508,9 @@ export function App({
           errorMessage={summaryError}
           ownerScope={ownerScope}
           partnerLabel={partnerLabel}
+          hasPluggyConnections={pluggyConnections.length > 0}
+          isSyncingPluggy={pluggySyncing}
+          onSyncPluggy={() => void handleSyncPluggy()}
           onChangeOwnerScope={setOwnerScope}
           onRetry={() => void refreshMonthSummary(accessToken, activeCompetencia)}
           onPreviousCompetencia={() =>
@@ -1347,6 +1540,22 @@ export function App({
           onCreateCategory={handleAuthCreateCategory}
           onUpdateCategory={handleAuthUpdateCategory}
           onDeleteCategory={handleAuthDeleteCategory}
+        />
+        <OpenFinanceManager
+          open={openFinanceOpen}
+          connections={pluggyConnections}
+          rules={pluggyRules}
+          categories={monthSummary?.categoryCatalog ?? account.categories}
+          isLoading={pluggyLoading}
+          isSyncing={pluggySyncing}
+          errorMessage={pluggyError}
+          lastSyncResult={pluggyLastSyncResult}
+          onClose={() => setOpenFinanceOpen(false)}
+          onCreateConnection={handleCreatePluggyConnection}
+          onDeleteConnection={handleDeletePluggyConnection}
+          onToggleAccountSync={handleTogglePluggyAccount}
+          onSync={handleSyncPluggy}
+          onDeleteRule={handleDeletePluggyRule}
         />
         {preferencesSheet}
       </AppShell>
@@ -1495,6 +1704,8 @@ export function App({
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onOpenCards={handleOpenCards}
+            onOpenOpenFinance={handleOpenOpenFinance}
+            pluggyConnectionsCount={pluggyConnections.length}
             onAddToInvoice={handleAddToInvoice}
             onSelectTab={(tab) => {
               if (tab === "home") {
