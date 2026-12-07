@@ -253,6 +253,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         hydratingTokenRef.current = null;
         setAccessToken(null);
         setAccount(null);
+        setMonthSummary(null);
         setSummaryLoading(false);
         setSummaryError(null);
         setPreferencesOpen(false);

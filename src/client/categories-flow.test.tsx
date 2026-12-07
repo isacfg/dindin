@@ -408,4 +408,80 @@ describe("Seam 2 · Gestão de Categorias (UC-07)", () => {
     expect(within(demoBreakdown).getByText("Mercado")).toBeInTheDocument();
     expect(within(demoBreakdown).getByText("100%")).toBeInTheDocument();
   });
+
+  it("permite criar categoria pelo atalho + Nova dentro de Lançar Gasto, volta com ela selecionada e salva gasto nela", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 2.870,00",
+      );
+    });
+
+    // Abre Lançar Gasto pelo botão +
+    await user.click(screen.getByRole("button", { name: "Novo lançamento" }));
+    expect(
+      screen.getByRole("button", { name: "Voltar ao painel" }),
+    ).toBeInTheDocument();
+
+    // Digita R$ 70,00 no teclado numérico
+    const keypad = screen.getByRole("group", { name: "Teclado numérico" });
+    await user.click(within(keypad).getByRole("button", { name: "7" }));
+    await user.click(within(keypad).getByRole("button", { name: "0" }));
+    await user.click(within(keypad).getByRole("button", { name: "00" }));
+    expect(screen.getByTestId("quick-add-amount")).toHaveTextContent(
+      /R\$\s*70,00/,
+    );
+
+    // Clica no atalho + Nova (aria-label="Nova categoria") e cria "Pet"
+    await user.click(screen.getByRole("button", { name: "Nova categoria" }));
+    const createDialog = screen.getByRole("dialog", {
+      name: /Nova categoria/i,
+    });
+    await user.type(
+      within(createDialog).getByLabelText(/Nome da categoria/i),
+      "Pet",
+    );
+    await user.click(
+      within(createDialog).getByRole("radio", { name: "Chocolate" }),
+    );
+    await user.click(within(createDialog).getByRole("button", { name: "Pet" }));
+    await user.click(
+      within(createDialog).getByRole("button", { name: /Criar categoria/i }),
+    );
+
+    // Confirma que Pet volta imediatamente selecionada (aria-pressed="true") na tela de lançamento
+    const petChip = await screen.findByRole("button", { name: /^Pet$/i });
+    await waitFor(() => {
+      expect(petChip).toHaveAttribute("aria-pressed", "true");
+    });
+
+    // Salva gasto na nova categoria Pet e confirma atualização no Painel
+    const saveBtn = screen.getByRole("button", { name: /Salvar gasto/i });
+    expect(saveBtn).toBeEnabled();
+    await user.click(saveBtn);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 2.800,00",
+      );
+    });
+    const breakdown = screen.getByTestId("category-breakdown-list");
+    expect(within(breakdown).getByText("Pet")).toBeInTheDocument();
+  });
 });
