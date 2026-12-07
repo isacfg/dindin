@@ -1,12 +1,12 @@
 # Casos de Uso — dindin
 
-Casos de uso da primeira versão do **dindin**, separados em arquivos individuais para facilitar a leitura e o acompanhamento durante o desenvolvimento.
+Casos de uso do **dindin** (aplicativo privado do casal com Open Finance via Meu Pluggy e lançamento manual rápido), separados em arquivos individuais para facilitar a leitura e o acompanhamento durante o desenvolvimento.
 
-- **Ator principal:** Usuário (pessoa gerenciando suas finanças pessoais no celular).
+- **Ator principal:** Membro autorizado do casal (uso fechado de 2 contas no **Espaço do Casal**).
 
-| Código | Caso de Uso | Tela principal | Histórias relacionadas |
+| Código | Caso de Uso | Tela principal | Referências |
 | :--- | :--- | :--- | :--- |
-| **UC-01** | [Criar conta e fazer login](./uc-01-cadastro-e-login.md) | `01 · Página Inicial` → `Acesso` | HU-01, HU-02 |
+| **UC-01** | [Acessar conta e fazer login](./uc-01-cadastro-e-login.md) | `01 · Página Inicial` → `Acesso` | HU-01, HU-02 |
 | **UC-02** | [Iniciar o app ou explorar com exemplo](./uc-02-iniciar-ou-explorar-exemplo.md) | `01 · Página Inicial` | HU-03 |
 | **UC-03** | [Informar ou editar o ganho mensal](./uc-03-informar-editar-ganho-mensal.md) | `04 · Ganho & Fechamento` | HU-05, HU-06 |
 | **UC-04** | [Cadastrar gasto em uma categoria](./uc-04-cadastrar-gasto-categoria.md) | `03 · Lançar Gasto` | HU-07, HU-09 |
@@ -17,3 +17,5 @@ Casos de uso da primeira versão do **dindin**, separados em arquivos individuai
 | **UC-09** | [Alternar o mês visualizado](./uc-09-alternar-mes.md) | `02 · Painel do Mês` | HU-15 |
 | **UC-10** | [Personalizar tema e sabor do mascote](./uc-10-personalizar-tema-e-sabor.md) | Preferências / Tema | HU-04, HU-16 |
 | **UC-11** | [Gerenciar lançamentos fixos e destrinchar fatura do cartão](./uc-11-lancamentos-fixos-e-fatura-cartao.md) | `03 · Lançar Gasto` / `04 · Ganho & Fechamento` | HU-17, HU-18 |
+| **UC-12** | [Acessar modo privado e alternar Visão de Casal](./uc-12-modo-privado-e-visao-casal.md) | `01 · Página Inicial` / `05 · Login` / `02 · Painel do Mês` | ADR-0003 |
+| **UC-13** | [Conectar bancos e sincronizar transações via Meu Pluggy](./uc-13-conectar-e-sincronizar-meu-pluggy.md) | `04 · Ganho & Fechamento` (Conexões Open Finance) | ADR-0003 |

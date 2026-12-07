@@ -1,0 +1,627 @@
+import { Hono } from "hono";
+import {
+  createEntryRequestSchema,
+  deleteEntryRequestSchema,
+  recurrenceScopeSchema,
+  shiftCompetencia,
+  updateEntryRequestSchema,
+  type Category,
+  type Competencia,
+  type CreateEntryResponse,
+  type DeleteEntryResponse,
+  type Entry,
+  type RecurrenceScope,
+  type UpdateEntryResponse,
+  type UpdateEntryStoragePatch,
+} from "../../shared/index.ts";
+import type { StorageAdapter } from "../adapters/types.ts";
+import type { AppBindings } from "../app.ts";
+import { requireAuth } from "../middleware/auth.ts";
+import { ensureUserOnboarding } from "../services/onboarding.ts";
+import { errorResponse, parseJsonBody } from "./http-helpers.ts";
+
+function normalizeCategoryName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+async function resolveOwnerCategory(params: {
+  storage: StorageAdapter;
+  ownerUserId: string;
+  selectedCategory: Category;
+  allowedCategories: readonly Category[];
+  now: Date;
+}): Promise<Category> {
+  const { storage, ownerUserId, selectedCategory, allowedCategories, now } =
+    params;
+
+  if (selectedCategory.userId === ownerUserId) {
+    return selectedCategory;
+  }
+
+  const ownerCategories = allowedCategories.filter(
+    (cat) => cat.userId === ownerUserId,
+  );
+  const targetName = normalizeCategoryName(selectedCategory.name);
+  const homonym = ownerCategories.find(
+    (cat) => normalizeCategoryName(cat.name) === targetName,
+  );
+  if (homonym) {
+    return homonym;
+  }
+
+  const existingOutros = ownerCategories.find(
+    (cat) => normalizeCategoryName(cat.name) === "outros",
+  );
+  if (existingOutros) {
+    return existingOutros;
+  }
+
+  const maxSortOrder = ownerCategories.reduce(
+    (max, cat) => Math.max(max, cat.sortOrder),
+    -1,
+  );
+  const [created] = await storage.createCategories(
+    ownerUserId,
+    [
+      {
+        name: "Outros",
+        icon: "tag",
+        flavor: "cupuacu",
+        isDefault: false,
+        sortOrder: maxSortOrder + 1,
+      },
+    ],
+    now,
+  );
+  return created!;
+}
+
+export function createEntriesRoutes(): Hono<AppBindings> {
+  const router = new Hono<AppBindings>();
+
+  router.post("/entries", requireAuth, async (c) => {
+    const parsed = await parseJsonBody(c.req.raw, createEntryRequestSchema, {
+      fallbackMessage: "Dados do lançamento inválidos.",
+    });
+    if (!parsed.ok) {
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
+    }
+
+    const input = parsed.data;
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const now = c.get("now")();
+
+    const onboarding = await ensureUserOnboarding(storage, user, { now });
+
+    let resolvedCategoryId: string | null = null;
+    let resolvedCardId: string | null = null;
+    let defaultDescription = "Renda";
+
+    if (input.kind === "expense") {
+      const category = onboarding.categories.find(
+        (cat) => cat.id === input.categoryId,
+      );
+      if (!category) {
+        return c.json(
+          errorResponse("INVALID_CATEGORY", "Categoria não encontrada."),
+          400,
+        );
+      }
+      resolvedCategoryId = category.id;
+      defaultDescription = category.name;
+
+      if (input.cardId) {
+        const cards = await storage.listCards(user.id);
+        const card = cards.find((item) => item.id === input.cardId);
+        if (!card) {
+          return c.json(
+            errorResponse("INVALID_CARD", "Cartão não encontrado."),
+            400,
+          );
+        }
+        resolvedCardId = card.id;
+      }
+    }
+
+    const trimmedDescription = input.description?.trim() ?? "";
+    const description = trimmedDescription || defaultDescription;
+    const competencia = input.occurredOn.slice(0, 7) as Competencia;
+
+    let recurrenceId: string | null = null;
+    let recurrenceMonth: Competencia | null = null;
+
+    if (input.isFixed === true) {
+      const dayOfMonth = Number(input.occurredOn.slice(8, 10));
+      const recurrence = await storage.createRecurrence(
+        user.id,
+        {
+          kind: input.kind,
+          amountCents: input.amountCents,
+          description,
+          categoryId: resolvedCategoryId,
+          cardId: resolvedCardId,
+          dayOfMonth,
+          startMonth: competencia,
+          endMonth: null,
+        },
+        now,
+      );
+      recurrenceId = recurrence.id;
+      recurrenceMonth = competencia;
+    }
+
+    const entry = await storage.createEntry(
+      user.id,
+      {
+        kind: input.kind,
+        amountCents: input.amountCents,
+        occurredOn: input.occurredOn,
+        competencia,
+        description,
+        categoryId: resolvedCategoryId,
+        cardId: resolvedCardId,
+        recurrenceId,
+        recurrenceMonth,
+      },
+      now,
+    );
+
+    const responseBody: CreateEntryResponse = { entry };
+    return c.json(responseBody, 201);
+  });
+
+  router.patch("/entries/:id", requireAuth, async (c) => {
+    const parsed = await parseJsonBody(c.req.raw, updateEntryRequestSchema, {
+      fallbackMessage: "Dados do lançamento inválidos.",
+    });
+    if (!parsed.ok) {
+      return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
+    }
+
+    const input = parsed.data;
+    const entryId = c.req.param("id");
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const now = c.get("now")();
+
+    await ensureUserOnboarding(storage, user, { now });
+    const household = await storage.getHouseholdForUser(user.id);
+    const allowedUserIds = household
+      ? household.members.map((member) => member.userId)
+      : [user.id];
+    const existing = await storage.getEntryByIdForUsers(allowedUserIds, entryId);
+    if (!existing) {
+      return c.json(
+        errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
+        404,
+      );
+    }
+
+    const ownerUserId = existing.userId;
+    const patch: UpdateEntryStoragePatch = {};
+
+    if (input.amountCents !== undefined) {
+      patch.amountCents = input.amountCents;
+    }
+
+    if (input.occurredOn !== undefined) {
+      patch.occurredOn = input.occurredOn;
+      patch.competencia = input.occurredOn.slice(0, 7) as Competencia;
+    }
+
+    let resolvedCategoryName: string | undefined;
+
+    if (existing.kind === "expense") {
+      const allowedCategories =
+        await storage.listCategoriesForUsers(allowedUserIds);
+      if (input.categoryId !== undefined) {
+        if (input.categoryId === null) {
+          return c.json(
+            errorResponse(
+              "INVALID_CATEGORY",
+              "Gasto exige uma categoria válida.",
+            ),
+            400,
+          );
+        }
+        const category = allowedCategories.find(
+          (cat) => cat.id === input.categoryId,
+        );
+        if (!category) {
+          return c.json(
+            errorResponse("INVALID_CATEGORY", "Categoria não encontrada."),
+            400,
+          );
+        }
+        const ownerCategory = await resolveOwnerCategory({
+          storage,
+          ownerUserId: existing.userId,
+          selectedCategory: category,
+          allowedCategories,
+          now,
+        });
+        patch.categoryId = ownerCategory.id;
+        resolvedCategoryName = ownerCategory.name;
+      } else if (existing.categoryId) {
+        resolvedCategoryName = allowedCategories.find(
+          (cat) => cat.id === existing.categoryId,
+        )?.name;
+      }
+
+      if (input.cardId !== undefined) {
+        if (input.cardId === null) {
+          patch.cardId = null;
+        } else {
+          const cards = await storage.listCardsForUsers(allowedUserIds);
+          const card = cards.find((item) => item.id === input.cardId);
+          if (!card) {
+            return c.json(
+              errorResponse("INVALID_CARD", "Cartão não encontrado."),
+              400,
+            );
+          }
+          patch.cardId = card.id;
+        }
+      }
+    } else {
+      if (input.categoryId !== undefined && input.categoryId !== null) {
+        return c.json(
+          errorResponse("VALIDATION_ERROR", "Ganho não deve informar categoria."),
+          400,
+        );
+      }
+      if (input.cardId !== undefined && input.cardId !== null) {
+        return c.json(
+          errorResponse("VALIDATION_ERROR", "Ganho não deve informar cartão."),
+          400,
+        );
+      }
+    }
+
+    if (input.description !== undefined) {
+      const trimmed = input.description.trim();
+      const defaultDescription =
+        existing.kind === "expense"
+          ? (resolvedCategoryName ?? "Gasto")
+          : "Renda";
+      patch.description = trimmed || defaultDescription;
+    }
+
+    if (input.isIgnored !== undefined) {
+      patch.isIgnored = input.isIgnored;
+      patch.ignoreReason = input.isIgnored
+        ? (existing.ignoreReason ?? "manual")
+        : null;
+    }
+
+    if (existing.externalSource != null) {
+      patch.manualOverride = true;
+    }
+
+    let updated: Entry | null;
+
+    if (
+      existing.recurrenceId !== null &&
+      existing.recurrenceMonth !== null
+    ) {
+      const scope = input.scope ?? "single_month";
+      const targetMonth = existing.recurrenceMonth;
+
+      if (scope === "single_month") {
+        updated = await storage.updateEntry(ownerUserId, entryId, patch, now);
+        if (updated) {
+          await storage.upsertRecurrenceException(
+            ownerUserId,
+            {
+              recurrenceId: existing.recurrenceId,
+              competencia: targetMonth,
+              action: "override",
+              overrideEntryId: updated.id,
+            },
+            now,
+          );
+        }
+      } else {
+        const oldRecurrence = await storage.getRecurrenceById(
+          ownerUserId,
+          existing.recurrenceId,
+        );
+        if (!oldRecurrence) {
+          updated = await storage.updateEntry(ownerUserId, entryId, patch, now);
+        } else {
+          const nextAmountCents = patch.amountCents ?? existing.amountCents;
+          const nextDescription = patch.description ?? existing.description;
+          const nextCategoryId =
+            patch.categoryId !== undefined
+              ? patch.categoryId
+              : existing.categoryId;
+          const nextCardId =
+            patch.cardId !== undefined ? patch.cardId : existing.cardId;
+          const nextDayOfMonth =
+            patch.occurredOn !== undefined &&
+            patch.occurredOn !== existing.occurredOn
+              ? Number(patch.occurredOn.slice(8, 10))
+              : oldRecurrence.dayOfMonth;
+
+          const effectiveStartMonth =
+            patch.competencia && patch.competencia !== targetMonth
+              ? patch.competencia
+              : targetMonth;
+
+          if (targetMonth <= oldRecurrence.startMonth) {
+            const nextEndMonth =
+              oldRecurrence.endMonth !== null &&
+              effectiveStartMonth > oldRecurrence.endMonth
+                ? null
+                : oldRecurrence.endMonth;
+            await storage.updateRecurrence(
+              ownerUserId,
+              oldRecurrence.id,
+              {
+                amountCents: nextAmountCents,
+                description: nextDescription,
+                categoryId: nextCategoryId,
+                cardId: nextCardId,
+                dayOfMonth: nextDayOfMonth,
+                ...(effectiveStartMonth !== oldRecurrence.startMonth
+                  ? { startMonth: effectiveStartMonth }
+                  : {}),
+                ...(nextEndMonth !== oldRecurrence.endMonth
+                  ? { endMonth: nextEndMonth }
+                  : {}),
+              },
+              now,
+            );
+            const clearEntriesFrom =
+              effectiveStartMonth < targetMonth
+                ? effectiveStartMonth
+                : shiftCompetencia(targetMonth, 1);
+            await storage.deleteRecurrenceEntriesFromMonth(
+              ownerUserId,
+              oldRecurrence.id,
+              clearEntriesFrom,
+              existing.id,
+            );
+            await storage.deleteRecurrenceExceptionsFromMonth(
+              ownerUserId,
+              oldRecurrence.id,
+              effectiveStartMonth < targetMonth
+                ? effectiveStartMonth
+                : targetMonth,
+            );
+            updated = await storage.updateEntry(
+              ownerUserId,
+              entryId,
+              effectiveStartMonth !== targetMonth
+                ? { ...patch, recurrenceMonth: effectiveStartMonth }
+                : patch,
+              now,
+            );
+          } else {
+            await storage.updateRecurrence(
+              ownerUserId,
+              oldRecurrence.id,
+              {
+                endMonth: shiftCompetencia(targetMonth, -1),
+              },
+              now,
+            );
+            const clearFrom =
+              effectiveStartMonth < targetMonth
+                ? effectiveStartMonth
+                : targetMonth;
+            await storage.deleteRecurrenceEntriesFromMonth(
+              ownerUserId,
+              oldRecurrence.id,
+              clearFrom,
+              existing.id,
+            );
+            await storage.deleteRecurrenceExceptionsFromMonth(
+              ownerUserId,
+              oldRecurrence.id,
+              clearFrom,
+            );
+            const newEndMonth =
+              oldRecurrence.endMonth !== null &&
+              effectiveStartMonth > oldRecurrence.endMonth
+                ? null
+                : oldRecurrence.endMonth;
+            const newRecurrence = await storage.createRecurrence(
+              ownerUserId,
+              {
+                kind: existing.kind,
+                amountCents: nextAmountCents,
+                description: nextDescription,
+                categoryId: nextCategoryId,
+                cardId: nextCardId,
+                dayOfMonth: nextDayOfMonth,
+                startMonth: effectiveStartMonth,
+                endMonth: newEndMonth,
+              },
+              now,
+            );
+            updated = await storage.updateEntry(
+              ownerUserId,
+              entryId,
+              {
+                ...patch,
+                recurrenceId: newRecurrence.id,
+                recurrenceMonth: effectiveStartMonth,
+              },
+              now,
+            );
+          }
+        }
+      }
+    } else {
+      updated = await storage.updateEntry(ownerUserId, entryId, patch, now);
+    }
+
+    if (!updated) {
+      return c.json(
+        errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
+        404,
+      );
+    }
+
+    const resolvedCategoryIdForRule =
+      patch.categoryId !== undefined ? patch.categoryId : updated.categoryId;
+    if (
+      input.applyCategoryRule === true &&
+      updated.kind === "expense" &&
+      resolvedCategoryIdForRule
+    ) {
+      const candidatePattern =
+        input.rulePattern ??
+        (existing.description.trim().length >= 2
+          ? existing.description
+          : updated.description);
+      const pattern = candidatePattern.trim().slice(0, 80);
+      if (pattern.length >= 2) {
+        await storage.upsertPluggyCategoryRule(
+          existing.userId,
+          pattern,
+          resolvedCategoryIdForRule,
+          now,
+        );
+      }
+    }
+
+    const responseBody: UpdateEntryResponse = { entry: updated };
+    return c.json(responseBody, 200);
+  });
+
+  router.delete("/entries/:id", requireAuth, async (c) => {
+    const queryScope = c.req.query("scope");
+    let parsedQueryScope: RecurrenceScope | undefined;
+    if (queryScope !== undefined) {
+      const result = recurrenceScopeSchema.safeParse(queryScope);
+      if (!result.success) {
+        return c.json(
+          errorResponse("VALIDATION_ERROR", "Escopo de recorrência inválido."),
+          400,
+        );
+      }
+      parsedQueryScope = result.data;
+    }
+
+    let parsedBodyScope: RecurrenceScope | undefined;
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(rawBody);
+      } catch {
+        return c.json(
+          errorResponse("VALIDATION_ERROR", "Corpo JSON inválido."),
+          400,
+        );
+      }
+      const parsedBody = deleteEntryRequestSchema.safeParse(rawJson);
+      if (!parsedBody.success) {
+        const message =
+          parsedBody.error.issues[0]?.message ??
+          "Escopo de recorrência inválido.";
+        return c.json(errorResponse("VALIDATION_ERROR", message), 400);
+      }
+      parsedBodyScope = parsedBody.data.scope;
+    }
+
+    const scope: RecurrenceScope =
+      parsedQueryScope ?? parsedBodyScope ?? "single_month";
+
+    const entryId = c.req.param("id");
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const now = c.get("now")();
+
+    await ensureUserOnboarding(storage, user, { now });
+    const household = await storage.getHouseholdForUser(user.id);
+    const allowedUserIds = household
+      ? household.members.map((member) => member.userId)
+      : [user.id];
+    const existing = await storage.getEntryByIdForUsers(allowedUserIds, entryId);
+    if (!existing) {
+      return c.json(
+        errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
+        404,
+      );
+    }
+
+    const ownerUserId = existing.userId;
+
+    if (
+      existing.recurrenceId !== null &&
+      existing.recurrenceMonth !== null
+    ) {
+      const targetMonth = existing.recurrenceMonth;
+      if (scope === "single_month") {
+        await storage.upsertRecurrenceException(
+          ownerUserId,
+          {
+            recurrenceId: existing.recurrenceId,
+            competencia: targetMonth,
+            action: "skip",
+            overrideEntryId: null,
+          },
+          now,
+        );
+        await storage.deleteEntry(ownerUserId, entryId);
+      } else {
+        const oldRecurrence = await storage.getRecurrenceById(
+          ownerUserId,
+          existing.recurrenceId,
+        );
+        if (!oldRecurrence || targetMonth <= oldRecurrence.startMonth) {
+          await storage.deleteRecurrenceEntriesFromMonth(
+            ownerUserId,
+            existing.recurrenceId,
+            targetMonth,
+          );
+          await storage.deleteEntry(ownerUserId, entryId);
+          if (oldRecurrence) {
+            await storage.deleteRecurrence(ownerUserId, oldRecurrence.id);
+          }
+        } else {
+          await storage.updateRecurrence(
+            ownerUserId,
+            oldRecurrence.id,
+            {
+              endMonth: shiftCompetencia(targetMonth, -1),
+            },
+            now,
+          );
+          await storage.deleteRecurrenceEntriesFromMonth(
+            ownerUserId,
+            oldRecurrence.id,
+            targetMonth,
+          );
+          await storage.deleteRecurrenceExceptionsFromMonth(
+            ownerUserId,
+            oldRecurrence.id,
+            targetMonth,
+          );
+          await storage.deleteEntry(ownerUserId, entryId);
+        }
+      }
+    } else {
+      const deleted = await storage.deleteEntry(ownerUserId, entryId);
+      if (!deleted) {
+        return c.json(
+          errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
+          404,
+        );
+      }
+    }
+
+    const responseBody: DeleteEntryResponse = { deletedEntryId: entryId };
+    return c.json(responseBody, 200);
+  });
+
+  return router;
+}

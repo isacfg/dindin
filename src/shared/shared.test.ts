@@ -1,0 +1,355 @@
+import { describe, expect, it } from "vitest";
+import {
+  CATEGORY_FLAVORS,
+  CURATED_CATEGORY_ICONS,
+  DEFAULT_CATEGORIES,
+  MASCOT_FLAVORS,
+  amountCentsSchema,
+  categoryFlavorSchema,
+  clampDayToCompetencia,
+  competenciaSchema,
+  deletePluggyRuleResponseSchema,
+  entrySchema,
+  formatCompactBRL,
+  formatCurrencyBRL,
+  mascotFlavorSchema,
+  pluggyRulesListResponseSchema,
+  pluggySyncRequestSchema,
+  pluggySyncResponseSchema,
+  splitCurrencyParts,
+  summarizeCompetencia,
+  updateEntryRequestSchema,
+  type Card,
+  type Category,
+  type Entry,
+} from "./index.ts";
+
+describe("Domínio compartilhado (src/shared)", () => {
+  it("impõe a Flavor-Has-Meaning Rule proibindo Limão em categorias", () => {
+    expect(Object.keys(CATEGORY_FLAVORS)).toEqual([
+      "goiaba",
+      "maracuja",
+      "ceu",
+      "acai",
+      "cupuacu",
+      "chocolate",
+      "coco_queimado",
+      "pistache",
+    ]);
+    expect(categoryFlavorSchema.safeParse("goiaba").success).toBe(true);
+    expect(categoryFlavorSchema.safeParse("cupuacu").success).toBe(true);
+    expect(categoryFlavorSchema.safeParse("chocolate").success).toBe(true);
+    expect(categoryFlavorSchema.safeParse("coco_queimado").success).toBe(true);
+    expect(categoryFlavorSchema.safeParse("pistache").success).toBe(true);
+    expect(categoryFlavorSchema.safeParse("limao").success).toBe(false);
+    expect(categoryFlavorSchema.safeParse("verde").success).toBe(false);
+  });
+
+  it("expõe os 10 Sabores oficiais do Dindin Bot e valida apenas sabores permitidos", () => {
+    expect(Object.keys(MASCOT_FLAVORS)).toEqual([
+      "ninho",
+      "chocolate",
+      "pedacinho_do_ceu",
+      "biscoito",
+      "coco_queimado",
+      "morango",
+      "limao",
+      "maracuja",
+      "acai",
+      "pistache",
+    ]);
+    expect(mascotFlavorSchema.safeParse("limao").success).toBe(true);
+    expect(mascotFlavorSchema.safeParse("pedacinho_do_ceu").success).toBe(true);
+    expect(mascotFlavorSchema.safeParse("uva").success).toBe(false);
+  });
+
+  it("define as 5 Categorias padrão com ícones presentes no catálogo curado", () => {
+    expect(DEFAULT_CATEGORIES.map((c) => [c.name, c.flavor, c.icon])).toEqual([
+      ["Moradia", "goiaba", "home"],
+      ["Mercado", "maracuja", "shopping-cart"],
+      ["Transporte", "ceu", "car"],
+      ["Lazer", "acai", "sparkles"],
+      ["Assinaturas", "cupuacu", "repeat"],
+    ]);
+
+    for (const category of DEFAULT_CATEGORIES) {
+      expect(CURATED_CATEGORY_ICONS).toContain(category.icon);
+    }
+  });
+
+  it("formata valores inteiros em centavos para pt-BR separando centavos para Centavos Recede", () => {
+    expect(splitCurrencyParts(184000)).toEqual({
+      sign: "",
+      symbol: "R$",
+      integerPart: "1.840",
+      decimalPart: ",00",
+    });
+    expect(splitCurrencyParts(-25050)).toEqual({
+      sign: "-",
+      symbol: "R$",
+      integerPart: "250",
+      decimalPart: ",50",
+    });
+    expect(splitCurrencyParts(99)).toEqual({
+      sign: "",
+      symbol: "R$",
+      integerPart: "0",
+      decimalPart: ",99",
+    });
+
+    expect(formatCurrencyBRL(184000)).toBe("R$ 1.840,00");
+    expect(formatCurrencyBRL(0)).toBe("R$ 0,00");
+    expect(formatCurrencyBRL(-25050)).toBe("-R$ 250,50");
+    expect(formatCompactBRL(155000)).toBe("R$ 1.550");
+    expect(formatCompactBRL(155050)).toBe("R$ 1.550,50");
+  });
+
+  it("valida Competência (YYYY-MM) e quantias em centavos inteiros positivos", () => {
+    expect(competenciaSchema.safeParse("2026-12").success).toBe(true);
+    expect(competenciaSchema.safeParse("2026-01").success).toBe(true);
+    expect(competenciaSchema.safeParse("2026-00").success).toBe(false);
+    expect(competenciaSchema.safeParse("2026-13").success).toBe(false);
+    expect(competenciaSchema.safeParse("12-2026").success).toBe(false);
+
+    expect(amountCentsSchema.safeParse(1).success).toBe(true);
+    expect(amountCentsSchema.safeParse(520000).success).toBe(true);
+    expect(amountCentsSchema.safeParse(0).success).toBe(false);
+    expect(amountCentsSchema.safeParse(-100).success).toBe(false);
+    expect(amountCentsSchema.safeParse(12.5).success).toBe(false);
+
+    expect(
+      entrySchema.safeParse({
+        id: "ent-0",
+        userId: "user-1",
+        kind: "expense",
+        amountCents: 0,
+        occurredOn: "2026-12-01",
+        competencia: "2026-12",
+        description: "Zero",
+        categoryId: "cat-1",
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("ajusta o dia da recorrência ao último dia válido da competência via clampDayToCompetencia", () => {
+    expect(clampDayToCompetencia(31, "2026-02")).toBe("2026-02-28");
+    expect(clampDayToCompetencia(31, "2028-02")).toBe("2028-02-29");
+    expect(clampDayToCompetencia(31, "2027-04")).toBe("2027-04-30");
+    expect(clampDayToCompetencia(5, "2027-01")).toBe("2027-01-05");
+  });
+
+  it("exclui lançamentos com isIgnored=true dos totais, Tubo, Faturas e entries, devolvendo-os em ignoredEntries ordenados", () => {
+    const mercado: Category = {
+      id: "cat-mercado",
+      userId: "user-1",
+      name: "Mercado",
+      icon: "shopping-cart",
+      flavor: "maracuja",
+      isDefault: true,
+      sortOrder: 1,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    };
+    const card: Card = {
+      id: "card-nu",
+      userId: "user-1",
+      name: "Nubank",
+      color: "acai",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    };
+    const entries: Entry[] = [
+      {
+        id: "ent-prev-income",
+        userId: "user-1",
+        kind: "income",
+        amountCents: 500000,
+        occurredOn: "2026-11-05",
+        competencia: "2026-11",
+        description: "Salário Nov",
+        categoryId: null,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: "2026-11-05T10:00:00.000Z",
+        updatedAt: "2026-11-05T10:00:00.000Z",
+      },
+      {
+        id: "ent-prev-ignored",
+        userId: "user-1",
+        kind: "income",
+        amountCents: 200000,
+        occurredOn: "2026-11-10",
+        competencia: "2026-11",
+        description: "Pix interno Nov",
+        categoryId: null,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        isIgnored: true,
+        ignoreReason: "internal_transfer",
+        createdAt: "2026-11-10T10:00:00.000Z",
+        updatedAt: "2026-11-10T10:00:00.000Z",
+      },
+      {
+        id: "ent-income",
+        userId: "user-1",
+        kind: "income",
+        amountCents: 600000,
+        occurredOn: "2026-12-05",
+        competencia: "2026-12",
+        description: "Salário Dez",
+        categoryId: null,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: "2026-12-05T10:00:00.000Z",
+        updatedAt: "2026-12-05T10:00:00.000Z",
+      },
+      {
+        id: "ent-expense",
+        userId: "user-1",
+        kind: "expense",
+        amountCents: 150000,
+        occurredOn: "2026-12-08",
+        competencia: "2026-12",
+        description: "Supermercado",
+        categoryId: mercado.id,
+        cardId: card.id,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: "2026-12-08T10:00:00.000Z",
+        updatedAt: "2026-12-08T10:00:00.000Z",
+      },
+      {
+        id: "ent-ignored-old",
+        userId: "user-1",
+        kind: "expense",
+        amountCents: 150000,
+        occurredOn: "2026-12-10",
+        competencia: "2026-12",
+        description: "Pagamento Fatura Nubank",
+        categoryId: mercado.id,
+        cardId: card.id,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        isIgnored: true,
+        ignoreReason: "credit_card_payment",
+        createdAt: "2026-12-10T10:00:00.000Z",
+        updatedAt: "2026-12-10T10:00:00.000Z",
+      },
+      {
+        id: "ent-ignored-new",
+        userId: "user-1",
+        kind: "income",
+        amountCents: 150000,
+        occurredOn: "2026-12-12",
+        competencia: "2026-12",
+        description: "Pagamento recebido fatura",
+        categoryId: null,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        isIgnored: true,
+        ignoreReason: "credit_card_payment",
+        createdAt: "2026-12-12T10:00:00.000Z",
+        updatedAt: "2026-12-12T10:00:00.000Z",
+      },
+    ];
+
+    const summary = summarizeCompetencia({
+      competencia: "2026-12",
+      entries,
+      categories: [mercado],
+      cards: [card],
+      now: new Date("2026-12-15T12:00:00.000Z"),
+    });
+
+    expect(summary.incomeCents).toBe(600000);
+    expect(summary.previousMonthIncomeCents).toBe(500000);
+    expect(summary.expenseCents).toBe(150000);
+    expect(summary.sobraCents).toBe(450000);
+    expect(summary.incomeCount).toBe(1);
+    expect(summary.expenseCount).toBe(1);
+    expect(summary.entries.map((e) => e.id)).toEqual(["ent-expense", "ent-income"]);
+    expect(summary.ignoredEntries.map((e) => e.id)).toEqual([
+      "ent-ignored-new",
+      "ent-ignored-old",
+    ]);
+    expect(summary.invoices).toHaveLength(1);
+    expect(summary.invoices[0]?.totalCents).toBe(150000);
+    expect(summary.categoryBreakdown).toHaveLength(1);
+    expect(summary.categoryBreakdown[0]?.amountCents).toBe(150000);
+  });
+
+  it("valida updateEntryRequestSchema estendido e schemas Pluggy sync/regras", () => {
+    expect(
+      updateEntryRequestSchema.safeParse({
+        isIgnored: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      updateEntryRequestSchema.safeParse({
+        categoryId: "cat-1",
+        applyCategoryRule: true,
+        rulePattern: "IFOOD",
+      }).success,
+    ).toBe(true);
+    expect(
+      updateEntryRequestSchema.safeParse({
+        applyCategoryRule: true,
+      }).success,
+    ).toBe(false);
+
+    expect(pluggySyncRequestSchema.safeParse({}).success).toBe(true);
+    expect(
+      pluggySyncRequestSchema.safeParse({
+        connectionId: "conn-1",
+        from: "2026-11-01",
+        to: "2026-12-15",
+      }).success,
+    ).toBe(true);
+    expect(
+      pluggySyncResponseSchema.safeParse({
+        syncedConnections: 1,
+        createdCount: 2,
+        updatedCount: 1,
+        ignoredCount: 1,
+        results: [
+          {
+            connectionId: "conn-1",
+            label: "Nubank",
+            status: "ok",
+            createdCount: 2,
+            updatedCount: 1,
+            ignoredCount: 1,
+            skippedCount: 0,
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      pluggyRulesListResponseSchema.safeParse({
+        rules: [
+          {
+            id: "rule-1",
+            userId: "user-1",
+            matchPattern: "IFOOD",
+            categoryId: "cat-1",
+            createdAt: "2026-12-15T00:00:00.000Z",
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      deletePluggyRuleResponseSchema.safeParse({
+        deletedRuleId: "rule-1",
+      }).success,
+    ).toBe(true);
+  });
+});
