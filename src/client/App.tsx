@@ -129,9 +129,21 @@ function applyThemeToDocument(theme: ThemeMode): void {
     return;
   }
   document.documentElement.dataset.theme = theme;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) {
-    meta.setAttribute("content", theme === "dark" ? "#0D1015" : "#F6F8FA");
+  const isDark = theme === "dark";
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute("content", isDark ? "#0D1015" : "#F6F8FA");
+  }
+
+  const appleStatusMeta = document.querySelector(
+    'meta[name="apple-mobile-web-app-status-bar-style"]',
+  );
+  if (appleStatusMeta) {
+    appleStatusMeta.setAttribute(
+      "content",
+      isDark ? "black-translucent" : "default",
+    );
   }
 }
 

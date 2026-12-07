@@ -131,7 +131,7 @@ export function PanelScreen({
   const statusBadge = summary ? getStatusBadge(summary) : null;
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {isDemo && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-frost px-4 py-2 text-[11px]">
           <div className="inline-flex items-center gap-1.5 font-semibold text-ink-muted">
@@ -336,7 +336,7 @@ export function PanelScreen({
                 <p className="mt-1 font-display text-[19px] font-bold tracking-[-0.02em] text-ink tabular-nums">
                   {formatCurrencyBRL(summary.incomeCents)}
                 </p>
-                <p className="mt-0.5 text-[11px] font-medium text-ink-soft">
+                <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                   {summary.incomeCount}{" "}
                   {summary.incomeCount === 1 ? "entrada" : "entradas"}
                 </p>
@@ -349,7 +349,7 @@ export function PanelScreen({
                 <p className="mt-1 font-display text-[19px] font-bold tracking-[-0.02em] text-ink tabular-nums">
                   {formatCurrencyBRL(summary.expenseCents)}
                 </p>
-                <p className="mt-0.5 text-[11px] font-medium text-ink-soft">
+                <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                   {summary.expenseCount}{" "}
                   {summary.expenseCount === 1 ? "item" : "itens"}
                 </p>
@@ -394,7 +394,7 @@ export function PanelScreen({
                           data-category-name={category.name}
                           className="dindin-card-bordered flex items-center justify-between rounded-[15px] px-[14px] py-[11px]"
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex min-w-0 flex-1 items-center gap-3 pr-3">
                             <span
                               className="h-7 w-[5px] shrink-0 rounded-full"
                               style={{ backgroundColor: palette.color }}
@@ -410,12 +410,12 @@ export function PanelScreen({
                                 className="h-4 w-4"
                               />
                             </span>
-                            <span className="text-[14px] font-semibold leading-tight text-ink">
+                            <span className="truncate text-[14px] font-semibold leading-tight text-ink">
                               {category.name}
                             </span>
                           </div>
 
-                          <div className="text-right">
+                          <div className="shrink-0 text-right">
                             <p className="text-[14px] font-semibold leading-tight text-ink tabular-nums">
                               {formatCurrencyBRL(amountCents)}
                             </p>
@@ -442,7 +442,7 @@ export function PanelScreen({
                   </p>
 
                   {summary.categories.length > 0 && (
-                    <p className="mt-2.5 text-[11px] font-medium text-ink-soft">
+                    <p className="mt-2.5 text-[11px] font-medium text-ink-muted">
                       Categorias prontas:{" "}
                       {summary.categories
                         .slice(0, 5)
@@ -504,9 +504,9 @@ export function PanelScreen({
                           aria-expanded={isExpanded}
                           className="flex w-full items-center justify-between px-[14px] py-[12px] text-left"
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex min-w-0 flex-1 items-center gap-3 pr-2">
                             <span
-                              className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-surface-frost"
+                              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-surface-frost"
                               style={{ color: cardColor }}
                             >
                               <CreditCard
@@ -514,8 +514,8 @@ export function PanelScreen({
                                 strokeWidth={2}
                               />
                             </span>
-                            <div>
-                              <p className="text-[14px] font-semibold leading-tight text-ink">
+                            <div className="min-w-0">
+                              <p className="truncate text-[14px] font-semibold leading-tight text-ink">
                                 Fatura {invoice.card.name}
                               </p>
                               <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
@@ -525,7 +525,7 @@ export function PanelScreen({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex shrink-0 items-center gap-2">
                             <span className="text-[14px] font-semibold text-ink tabular-nums">
                               {formatCurrencyBRL(invoice.totalCents)}
                             </span>
@@ -555,24 +555,24 @@ export function PanelScreen({
                                   return (
                                     <li
                                       key={entry.id}
-                                      className="flex items-center justify-between py-2 text-[13px]"
+                                      className="flex items-center justify-between gap-2 py-2 text-[13px]"
                                     >
-                                      <div className="flex items-center gap-2">
+                                      <div className="flex min-w-0 flex-1 items-center gap-2">
                                         <span
-                                          className="h-2 w-2 rounded-full"
+                                          className="h-2 w-2 shrink-0 rounded-full"
                                           style={{ backgroundColor: dotColor }}
                                           aria-hidden="true"
                                         />
-                                        <span className="font-medium text-ink">
+                                        <span className="truncate font-medium text-ink">
                                           {entry.description}
                                         </span>
                                         {isFixed && (
-                                          <span className="rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                          <span className="shrink-0 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
                                             Fixo
                                           </span>
                                         )}
                                       </div>
-                                      <span className="font-semibold text-ink tabular-nums">
+                                      <span className="shrink-0 font-semibold text-ink tabular-nums">
                                         {formatCurrencyBRL(entry.amountCents)}
                                       </span>
                                     </li>

@@ -376,7 +376,7 @@ export function IncomeScreen({
   };
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {isDemo && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-frost px-4 py-2 text-[11px]">
           <div className="inline-flex items-center gap-1.5 font-semibold text-ink-muted">
@@ -557,7 +557,7 @@ export function IncomeScreen({
                               </span>
                             )}
                           </div>
-                          <p className="text-[11px] font-medium text-white/60">
+                          <p className="text-[11px] font-medium text-white/75">
                             {formatShortBrDate(entry.occurredOn)}
                           </p>
                         </div>
@@ -717,9 +717,9 @@ export function IncomeScreen({
                           aria-expanded={isExpanded}
                           className="flex w-full items-center justify-between px-[14px] py-[12px] text-left"
                         >
-                          <div className="flex items-center gap-3">
+                          <div className="flex min-w-0 flex-1 items-center gap-3 pr-2">
                             <span
-                              className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-surface-frost"
+                              className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-surface-frost"
                               style={{ color: cardColor }}
                             >
                               <CreditCard
@@ -727,8 +727,8 @@ export function IncomeScreen({
                                 strokeWidth={2}
                               />
                             </span>
-                            <div>
-                              <p className="text-[14px] font-semibold leading-tight text-ink">
+                            <div className="min-w-0">
+                              <p className="truncate text-[14px] font-semibold leading-tight text-ink">
                                 Fatura {invoice.card.name}
                               </p>
                               <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
@@ -737,7 +737,7 @@ export function IncomeScreen({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex shrink-0 items-center gap-2">
                             <span className="text-[14px] font-semibold text-ink tabular-nums">
                               {formatCurrencyBRL(invoice.totalCents)}
                             </span>
@@ -833,17 +833,17 @@ export function IncomeScreen({
                     return (
                       <div
                         key={card.id}
-                        className="dindin-card-bordered flex items-center justify-between rounded-[15px] px-[14px] py-[11px]"
+                        className="dindin-card-bordered flex items-center justify-between gap-2 rounded-[15px] px-[14px] py-[11px]"
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex min-w-0 flex-1 items-center gap-3">
                           <span
-                            className="flex h-[34px] w-[34px] items-center justify-center rounded-[10px] bg-surface-frost"
+                            className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px] bg-surface-frost"
                             style={{ color: cardColor }}
                           >
                             <CreditCard className="h-4 w-4" strokeWidth={2} />
                           </span>
-                          <div>
-                            <p className="text-[14px] font-semibold leading-tight text-ink">
+                          <div className="min-w-0">
+                            <p className="truncate text-[14px] font-semibold leading-tight text-ink">
                               Fatura {card.name}
                             </p>
                             <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
@@ -856,7 +856,7 @@ export function IncomeScreen({
                           <button
                             type="button"
                             onClick={() => onAddToInvoice(card.id)}
-                            className="inline-flex items-center gap-1 rounded-full bg-accent-limao-soft px-3 py-1.5 text-[11px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-limao-soft px-3 py-1.5 text-[11px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
                           >
                             <Plus className="h-3 w-3" strokeWidth={2.4} />
                             <span>Adicionar na fatura</span>
@@ -1034,17 +1034,17 @@ export function IncomeScreen({
         onQuickAdd={() => onOpenQuickAdd?.()}
       />
 
-      {/* Modal: Adicionar fonte de renda ou Editar lançamento */}
+      {/* Modal: Adicionar fonte de renda ou Editar lançamento (contido no AppShell) */}
       {modal.kind !== "closed" && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+          className="absolute inset-0 z-30 flex flex-col justify-end bg-ink/40"
           onClick={closeModal}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="income-modal-title"
-            className="w-full max-w-[390px] rounded-t-[30px] bg-surface p-6 text-ink sm:rounded-[26px]"
+            className="dindin-safe-bottom-sheet max-h-[90%] w-full overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5 text-ink"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1088,7 +1088,7 @@ export function IncomeScreen({
                       setFormError(null);
                       setFormAmount(event.target.value);
                     }}
-                    className="w-full bg-transparent font-display text-[17px] font-bold text-ink outline-none placeholder:font-sans placeholder:text-[14px] placeholder:font-normal placeholder:text-ink-soft"
+                    className="w-full bg-transparent font-display text-[17px] font-bold text-ink outline-none placeholder:font-sans placeholder:text-[14px] placeholder:font-normal placeholder:text-ink-muted"
                   />
                 </div>
               </div>
@@ -1115,7 +1115,7 @@ export function IncomeScreen({
                       setFormError(null);
                       setFormDescription(event.target.value);
                     }}
-                    className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-soft"
+                    className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-muted"
                   />
                 </div>
               </div>
@@ -1141,7 +1141,11 @@ export function IncomeScreen({
                           className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
                         >
                           {(summary?.categories ?? []).map((cat) => (
-                            <option key={cat.id} value={cat.id}>
+                            <option
+                              key={cat.id}
+                              value={cat.id}
+                              className="bg-surface text-ink"
+                            >
                               {cat.name}
                             </option>
                           ))}
@@ -1166,9 +1170,15 @@ export function IncomeScreen({
                           }}
                           className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
                         >
-                          <option value="">Sem cartão</option>
+                          <option value="" className="bg-surface text-ink">
+                            Sem cartão
+                          </option>
                           {activeCards.map((card) => (
-                            <option key={card.id} value={card.id}>
+                            <option
+                              key={card.id}
+                              value={card.id}
+                              className="bg-surface text-ink"
+                            >
                               {card.name}
                             </option>
                           ))}

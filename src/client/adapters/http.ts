@@ -429,14 +429,26 @@ function createApiClientFromTransport(
   };
 }
 
+function readDefaultApiBaseUrl(): string {
+  const env = (import.meta as ImportMeta & {
+    env?: Record<string, unknown>;
+  }).env;
+  const raw = env?.VITE_API_BASE_URL;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
 export function createHttpApiClient(
   options: HttpApiClientOptions = {},
 ): ApiClient {
-  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  const rawBaseUrl = options.baseUrl ?? readDefaultApiBaseUrl();
+  const baseUrl = rawBaseUrl.replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
 
   return createApiClientFromTransport(
-    (path, init) => fetchImpl(`${baseUrl}${path}`, init),
+    (path, init) => {
+      const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+      return fetchImpl(`${baseUrl}${normalizedPath}`, init);
+    },
     options.getAccessToken,
   );
 }

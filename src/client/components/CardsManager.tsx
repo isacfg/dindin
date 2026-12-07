@@ -125,7 +125,7 @@ export function CardFormModal({
       aria-label={title}
       className="absolute inset-0 z-30 flex flex-col justify-end bg-ink/40"
     >
-      <div className="max-h-[90%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5 pb-7">
+      <div className="dindin-safe-bottom-sheet max-h-[90%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <span
@@ -181,7 +181,7 @@ export function CardFormModal({
                   if (errorMessage) setErrorMessage(null);
                 }}
                 placeholder="Ex.: Nubank, Inter, Itaú"
-                className="w-full bg-transparent text-[14px] font-medium text-ink placeholder:text-ink-soft focus:outline-none"
+                className="w-full bg-transparent text-[14px] font-medium text-ink placeholder:text-ink-muted focus:outline-none"
               />
             </div>
           </div>
@@ -474,7 +474,7 @@ export function CardsManager({
         )}
       </div>
 
-      <div className="border-t border-border bg-ground px-[22px] pt-3 pb-6">
+      <div className="dindin-safe-bottom-sheet border-t border-border bg-ground px-[22px] pt-3">
         <button
           type="button"
           onClick={() => setFormState({ open: true, mode: "create" })}
@@ -511,7 +511,7 @@ export function CardsManager({
           aria-label={`Excluir ${pendingDelete.card.name}`}
           className="absolute inset-0 z-30 flex flex-col justify-end bg-ink/40"
         >
-          <div className="max-h-[85%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5 pb-7">
+          <div className="dindin-safe-bottom-sheet max-h-[85%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink">
                 Excluir {pendingDelete.card.name}

@@ -41,7 +41,7 @@ export function HomeScreen({
   const isDark = theme === "dark";
 
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* Topo minimalista: wordmark minúsculo + alternância de tema + pílula Painel */}
       <header className="flex items-center justify-between px-[22px] pt-7 pb-2">
         <span className="font-display text-[22px] font-extrabold tracking-[-0.03em] text-ink">
@@ -86,7 +86,7 @@ export function HomeScreen({
       </section>
 
       {/* Painel inferior ancorado (Single-Elevation Rule: apenas hairline superior 1px) */}
-      <section className="rounded-t-[30px] border-t border-border bg-surface px-6 pt-[22px] pb-6">
+      <section className="dindin-safe-bottom-sheet rounded-t-[30px] border-t border-border bg-surface px-6 pt-[22px]">
         <div className="mb-2.5 flex items-baseline justify-between">
           <span className="text-[12px] font-semibold text-ink-muted">
             Prévia · Dezembro
