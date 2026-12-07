@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, Delete, Plus } from "lucide-react";
+import { Check, ChevronLeft, Delete, Plus, Repeat } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import {
   CATEGORY_FLAVORS,
@@ -79,6 +79,7 @@ export function QuickAddScreen({
   );
   const [description, setDescription] = useState("");
   const [occurredOn, setOccurredOn] = useState(todayIso);
+  const [isFixed, setIsFixed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -157,6 +158,7 @@ export function QuickAddScreen({
               ...(trimmedDescription
                 ? { description: trimmedDescription }
                 : {}),
+              ...(isFixed ? { isFixed: true } : {}),
             }
           : {
               kind: "income",
@@ -165,6 +167,7 @@ export function QuickAddScreen({
               ...(trimmedDescription
                 ? { description: trimmedDescription }
                 : {}),
+              ...(isFixed ? { isFixed: true } : {}),
             };
 
       await onSubmit(payload);
@@ -377,6 +380,44 @@ export function QuickAddScreen({
             className="w-[106px] bg-transparent text-[12px] font-semibold text-ink outline-none"
           />
         </div>
+      </section>
+
+      {/* Controle Fixo (repete todo mês) disponível em Gasto e Ganho */}
+      <section className="mt-2.5">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isFixed}
+          onClick={() => setIsFixed((prev) => !prev)}
+          className={`flex h-[44px] w-full items-center justify-between rounded-[14px] px-3.5 text-left transition-colors active:scale-[0.99] ${
+            isFixed
+              ? "bg-accent-limao-soft text-accent-limao-text"
+              : "dindin-card-frost text-ink"
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 text-[13px] font-semibold">
+            <Repeat
+              className={`h-4 w-4 shrink-0 ${
+                isFixed ? "text-accent-limao-text" : "text-ink-muted"
+              }`}
+              strokeWidth={2.1}
+            />
+            <span>Fixo (repete todo mês)</span>
+          </span>
+
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+              isFixed ? "bg-accent-limao" : "bg-border-strong"
+            }`}
+          >
+            <span
+              className={`h-4 w-4 rounded-full bg-surface transition-transform ${
+                isFixed ? "translate-x-4" : "translate-x-0"
+              }`}
+            />
+          </span>
+        </button>
       </section>
 
       {errorMessage && (

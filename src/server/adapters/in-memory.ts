@@ -4,12 +4,15 @@ import type {
   Competencia,
   CreateCategoryInput,
   CreateEntryInput,
+  CreateRecurrenceInput,
   Entry,
   Profile,
   Recurrence,
   RecurrenceException,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
+  UpdateRecurrencePatch,
+  UpsertRecurrenceExceptionInput,
 } from "../../shared/index.ts";
 import type {
   AuthAdapter,
@@ -235,6 +238,18 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     input: CreateEntryInput,
     now: Date = new Date(),
   ): Promise<Entry> {
+    if (input.recurrenceId != null && input.recurrenceMonth != null) {
+      for (const existing of this.entries.values()) {
+        if (
+          existing.userId === userId &&
+          existing.recurrenceId === input.recurrenceId &&
+          existing.recurrenceMonth === input.recurrenceMonth
+        ) {
+          return { ...existing };
+        }
+      }
+    }
+
     const timestamp = now.toISOString();
     const entry: Entry = {
       id: crypto.randomUUID(),
@@ -292,6 +307,12 @@ export class InMemoryStorageAdapter implements StorageAdapter {
         ? { categoryId: patch.categoryId }
         : {}),
       ...(patch.cardId !== undefined ? { cardId: patch.cardId } : {}),
+      ...(patch.recurrenceId !== undefined
+        ? { recurrenceId: patch.recurrenceId }
+        : {}),
+      ...(patch.recurrenceMonth !== undefined
+        ? { recurrenceMonth: patch.recurrenceMonth }
+        : {}),
       updatedAt: now.toISOString(),
     };
     this.entries.set(entryId, updated);
@@ -313,6 +334,109 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       .map((recurrence) => ({ ...recurrence }));
   }
 
+  async getRecurrenceById(
+    userId: string,
+    recurrenceId: string,
+  ): Promise<Recurrence | null> {
+    const recurrence = this.recurrences.get(recurrenceId);
+    if (!recurrence || recurrence.userId !== userId) {
+      return null;
+    }
+    return { ...recurrence };
+  }
+
+  async createRecurrence(
+    userId: string,
+    input: CreateRecurrenceInput,
+    now: Date = new Date(),
+  ): Promise<Recurrence> {
+    const timestamp = now.toISOString();
+    const recurrence: Recurrence = {
+      id: crypto.randomUUID(),
+      userId,
+      kind: input.kind,
+      amountCents: input.amountCents,
+      description: input.description.trim(),
+      categoryId: input.categoryId,
+      cardId: input.cardId,
+      dayOfMonth: input.dayOfMonth,
+      startMonth: input.startMonth,
+      endMonth: input.endMonth ?? null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.recurrences.set(recurrence.id, recurrence);
+    return { ...recurrence };
+  }
+
+  async updateRecurrence(
+    userId: string,
+    recurrenceId: string,
+    patch: UpdateRecurrencePatch,
+    now: Date = new Date(),
+  ): Promise<Recurrence | null> {
+    const existing = this.recurrences.get(recurrenceId);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
+    const nextStartMonth = patch.startMonth ?? existing.startMonth;
+    const nextEndMonth =
+      patch.endMonth !== undefined ? patch.endMonth : existing.endMonth;
+    if (nextEndMonth !== null && nextEndMonth < nextStartMonth) {
+      throw new Error(
+        `Violação de integridade: endMonth (${nextEndMonth}) menor que startMonth (${nextStartMonth}).`,
+      );
+    }
+
+    const updated: Recurrence = {
+      ...existing,
+      ...(patch.amountCents !== undefined
+        ? { amountCents: patch.amountCents }
+        : {}),
+      ...(patch.description !== undefined
+        ? { description: patch.description.trim() }
+        : {}),
+      ...(patch.categoryId !== undefined
+        ? { categoryId: patch.categoryId }
+        : {}),
+      ...(patch.cardId !== undefined ? { cardId: patch.cardId } : {}),
+      ...(patch.dayOfMonth !== undefined
+        ? { dayOfMonth: patch.dayOfMonth }
+        : {}),
+      startMonth: nextStartMonth,
+      endMonth: nextEndMonth,
+      updatedAt: now.toISOString(),
+    };
+    this.recurrences.set(recurrenceId, updated);
+    return { ...updated };
+  }
+
+  async deleteRecurrence(
+    userId: string,
+    recurrenceId: string,
+  ): Promise<boolean> {
+    const existing = this.recurrences.get(recurrenceId);
+    if (!existing || existing.userId !== userId) {
+      return false;
+    }
+    this.recurrences.delete(recurrenceId);
+    for (const [id, exception] of this.recurrenceExceptions.entries()) {
+      if (exception.userId === userId && exception.recurrenceId === recurrenceId) {
+        this.recurrenceExceptions.delete(id);
+      }
+    }
+    for (const [id, entry] of this.entries.entries()) {
+      if (entry.userId === userId && entry.recurrenceId === recurrenceId) {
+        this.entries.set(id, {
+          ...entry,
+          recurrenceId: null,
+          recurrenceMonth: null,
+        });
+      }
+    }
+    return true;
+  }
+
   async listRecurrenceExceptions(
     userId: string,
     competencia: Competencia,
@@ -323,6 +447,81 @@ export class InMemoryStorageAdapter implements StorageAdapter {
           exception.userId === userId && exception.competencia === competencia,
       )
       .map((exception) => ({ ...exception }));
+  }
+
+  async upsertRecurrenceException(
+    userId: string,
+    input: UpsertRecurrenceExceptionInput,
+    now: Date = new Date(),
+  ): Promise<RecurrenceException> {
+    for (const [id, existing] of this.recurrenceExceptions.entries()) {
+      if (
+        existing.userId === userId &&
+        existing.recurrenceId === input.recurrenceId &&
+        existing.competencia === input.competencia
+      ) {
+        const updated: RecurrenceException = {
+          ...existing,
+          action: input.action,
+          overrideEntryId: input.overrideEntryId,
+        };
+        this.recurrenceExceptions.set(id, updated);
+        return { ...updated };
+      }
+    }
+
+    const created: RecurrenceException = {
+      id: crypto.randomUUID(),
+      userId,
+      recurrenceId: input.recurrenceId,
+      competencia: input.competencia,
+      action: input.action,
+      overrideEntryId: input.overrideEntryId,
+      createdAt: now.toISOString(),
+    };
+    this.recurrenceExceptions.set(created.id, created);
+    return { ...created };
+  }
+
+  async deleteRecurrenceEntriesFromMonth(
+    userId: string,
+    recurrenceId: string,
+    fromCompetencia: Competencia,
+    excludeEntryId?: string,
+  ): Promise<number> {
+    let deletedCount = 0;
+    for (const [id, entry] of this.entries.entries()) {
+      if (
+        entry.userId === userId &&
+        entry.recurrenceId === recurrenceId &&
+        entry.recurrenceMonth !== null &&
+        entry.recurrenceMonth >= fromCompetencia &&
+        id !== excludeEntryId
+      ) {
+        this.entries.delete(id);
+        deletedCount += 1;
+      }
+    }
+    return deletedCount;
+  }
+
+  async deleteRecurrenceExceptionsFromMonth(
+    userId: string,
+    recurrenceId: string,
+    fromCompetencia: Competencia,
+  ): Promise<number> {
+    let deletedCount = 0;
+    for (const [id, exception] of this.recurrenceExceptions.entries()) {
+      if (
+        exception.userId === userId &&
+        exception.recurrenceId === recurrenceId &&
+        exception.competencia >= fromCompetencia
+      ) {
+        this.recurrenceExceptions.delete(id);
+        deletedCount += 1;
+      }
+    }
+    return deletedCount;
   }
 
   seedCards(cards: readonly Card[]): void {

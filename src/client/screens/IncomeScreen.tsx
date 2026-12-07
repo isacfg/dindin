@@ -24,6 +24,7 @@ import {
   type Entry,
   type MascotFlavorId,
   type MonthSummaryResponse,
+  type RecurrenceScope,
   type ThemeMode,
   type UpdateEntryRequest,
 } from "../../shared/index.ts";
@@ -53,7 +54,7 @@ export interface IncomeScreenProps {
   onBackHome?: () => void;
   onCreateIncome: (payload: CreateEntryRequest) => Promise<void>;
   onUpdateEntry: (entryId: string, patch: UpdateEntryRequest) => Promise<void>;
-  onDeleteEntry: (entryId: string) => Promise<void>;
+  onDeleteEntry: (entryId: string, scope?: RecurrenceScope) => Promise<void>;
   onCopyPreviousIncome: () => Promise<void>;
 }
 
@@ -163,6 +164,8 @@ export function IncomeScreen({
   const [formDescription, setFormDescription] = useState("");
   const [formOccurredOn, setFormOccurredOn] = useState("");
   const [formCategoryId, setFormCategoryId] = useState("");
+  const [formIsFixed, setFormIsFixed] = useState(false);
+  const [formScope, setFormScope] = useState<RecurrenceScope>("single_month");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
 
@@ -192,6 +195,7 @@ export function IncomeScreen({
     setFormDescription("");
     setFormOccurredOn(getDefaultDateForCompetencia(competencia, referenceDate));
     setFormCategoryId("");
+    setFormIsFixed(false);
     setFormError(null);
     setModal({ kind: "create-income" });
   };
@@ -201,6 +205,7 @@ export function IncomeScreen({
     setFormDescription(entry.description);
     setFormOccurredOn(entry.occurredOn);
     setFormCategoryId(entry.categoryId ?? "");
+    setFormScope("single_month");
     setFormError(null);
     setModal({ kind: "edit-entry", entry });
   };
@@ -263,6 +268,7 @@ export function IncomeScreen({
           amountCents,
           occurredOn: formOccurredOn,
           ...(trimmedDescription ? { description: trimmedDescription } : {}),
+          ...(formIsFixed ? { isFixed: true } : {}),
         });
       } else {
         const entry = modal.entry;
@@ -273,6 +279,7 @@ export function IncomeScreen({
           ...(entry.kind === "expense" && formCategoryId
             ? { categoryId: formCategoryId }
             : {}),
+          ...(entry.recurrenceId !== null ? { scope: formScope } : {}),
         };
         await onUpdateEntry(entry.id, patch);
       }
@@ -293,7 +300,10 @@ export function IncomeScreen({
     setIsSubmittingModal(true);
     setFormError(null);
     try {
-      await onDeleteEntry(modal.entry.id);
+      await onDeleteEntry(
+        modal.entry.id,
+        modal.entry.recurrenceId !== null ? formScope : undefined,
+      );
       setModal({ kind: "closed" });
     } catch (error) {
       setFormError(
@@ -484,9 +494,20 @@ export function IncomeScreen({
                         className="flex w-full items-center justify-between rounded-[11px] bg-white/6 px-3 py-2 text-left transition-colors hover:bg-white/10"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-[13px] font-semibold text-white">
-                            {entry.description}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-[13px] font-semibold text-white">
+                              {entry.description}
+                            </p>
+                            {entry.recurrenceId !== null && (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-semibold text-white/90">
+                                <Repeat
+                                  className="h-2.5 w-2.5"
+                                  strokeWidth={2.2}
+                                />
+                                Fixo
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[11px] font-medium text-white/60">
                             {formatShortBrDate(entry.occurredOn)}
                           </p>
@@ -667,9 +688,20 @@ export function IncomeScreen({
                             )}
 
                             <div className="min-w-0">
-                              <p className="truncate text-[14px] font-semibold leading-tight text-ink">
-                                {entry.description}
-                              </p>
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-[14px] font-semibold leading-tight text-ink">
+                                  {entry.description}
+                                </p>
+                                {entry.recurrenceId !== null && (
+                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                    <Repeat
+                                      className="h-2.5 w-2.5"
+                                      strokeWidth={2.2}
+                                    />
+                                    Fixo
+                                  </span>
+                                )}
+                              </div>
                               <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                                 {entry.kind === "income"
                                   ? "Renda"
@@ -869,6 +901,90 @@ export function IncomeScreen({
                   />
                 </div>
               </div>
+
+              {modal.kind === "create-income" && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formIsFixed}
+                  onClick={() => setFormIsFixed((prev) => !prev)}
+                  className={`flex h-[46px] w-full items-center justify-between rounded-[14px] px-3.5 text-left transition-colors ${
+                    formIsFixed
+                      ? "bg-accent-limao-soft text-accent-limao-text"
+                      : "dindin-card-frost text-ink"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 text-[13px] font-semibold">
+                    <Repeat
+                      className={`h-4 w-4 shrink-0 ${
+                        formIsFixed
+                          ? "text-accent-limao-text"
+                          : "text-ink-muted"
+                      }`}
+                      strokeWidth={2.1}
+                    />
+                    <span>Fixo (repete todo mês)</span>
+                  </span>
+
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                      formIsFixed ? "bg-accent-limao" : "bg-border-strong"
+                    }`}
+                  >
+                    <span
+                      className={`h-4 w-4 rounded-full bg-surface transition-transform ${
+                        formIsFixed ? "translate-x-4" : "translate-x-0"
+                      }`}
+                    />
+                  </span>
+                </button>
+              )}
+
+              {modal.kind === "edit-entry" &&
+                modal.entry.recurrenceId !== null && (
+                  <div className="dindin-card-frost rounded-[14px] p-3">
+                    <p className="mb-2 text-[12px] font-semibold text-ink">
+                      Aplicar alteração ou exclusão
+                    </p>
+                    <div
+                      role="radiogroup"
+                      aria-label="Escopo da recorrência"
+                      className="grid grid-cols-2 gap-2"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={formScope === "single_month"}
+                        onClick={() => setFormScope("single_month")}
+                        className={`rounded-[12px] px-3 py-2 text-[12px] font-semibold transition-colors ${
+                          formScope === "single_month"
+                            ? "bg-accent-limao-soft text-accent-limao-text"
+                            : "bg-surface text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        Só neste mês
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={formScope === "this_and_future"}
+                        onClick={() => setFormScope("this_and_future")}
+                        className={`rounded-[12px] px-3 py-2 text-[12px] font-semibold transition-colors ${
+                          formScope === "this_and_future"
+                            ? "bg-accent-limao-soft text-accent-limao-text"
+                            : "bg-surface text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        Deste mês em diante
+                      </button>
+                    </div>
+                    <p className="mt-2 text-[11px] leading-[1.35] text-ink-muted">
+                      Meses passados nunca são alterados — a mudança vale apenas
+                      para este mês ou a partir dele.
+                    </p>
+                  </div>
+                )}
 
               {formError && (
                 <div

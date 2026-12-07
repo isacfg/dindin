@@ -4,12 +4,15 @@ import type {
   Competencia,
   CreateCategoryInput,
   CreateEntryInput,
+  CreateRecurrenceInput,
   Entry,
   Profile,
   Recurrence,
   RecurrenceException,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
+  UpdateRecurrencePatch,
+  UpsertRecurrenceExceptionInput,
 } from "../../shared/index.ts";
 
 export interface AuthenticatedUser {
@@ -64,8 +67,40 @@ export interface StorageAdapter {
   ): Promise<Entry | null>;
   deleteEntry(userId: string, entryId: string): Promise<boolean>;
   listRecurrences(userId: string): Promise<Recurrence[]>;
+  getRecurrenceById(
+    userId: string,
+    recurrenceId: string,
+  ): Promise<Recurrence | null>;
+  createRecurrence(
+    userId: string,
+    input: CreateRecurrenceInput,
+    now?: Date,
+  ): Promise<Recurrence>;
+  updateRecurrence(
+    userId: string,
+    recurrenceId: string,
+    patch: UpdateRecurrencePatch,
+    now?: Date,
+  ): Promise<Recurrence | null>;
+  deleteRecurrence(userId: string, recurrenceId: string): Promise<boolean>;
   listRecurrenceExceptions(
     userId: string,
     competencia: Competencia,
   ): Promise<RecurrenceException[]>;
+  upsertRecurrenceException(
+    userId: string,
+    input: UpsertRecurrenceExceptionInput,
+    now?: Date,
+  ): Promise<RecurrenceException>;
+  deleteRecurrenceEntriesFromMonth(
+    userId: string,
+    recurrenceId: string,
+    fromCompetencia: Competencia,
+    excludeEntryId?: string,
+  ): Promise<number>;
+  deleteRecurrenceExceptionsFromMonth(
+    userId: string,
+    recurrenceId: string,
+    fromCompetencia: Competencia,
+  ): Promise<number>;
 }

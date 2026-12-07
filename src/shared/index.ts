@@ -42,6 +42,7 @@ export {
   createEntryResponseSchema,
   deleteCategoryRequestSchema,
   deleteCategoryResponseSchema,
+  deleteEntryRequestSchema,
   deleteEntryResponseSchema,
   entryKindSchema,
   entrySchema,
@@ -78,9 +79,11 @@ export {
   type CreateEntryInput,
   type CreateEntryRequest,
   type CreateEntryResponse,
+  type CreateRecurrenceInput,
   type DefaultCategorySeed,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
+  type DeleteEntryRequest,
   type DeleteEntryResponse,
   type Entry,
   type EntryKind,
@@ -105,6 +108,8 @@ export {
   type UpdateEntryResponse,
   type UpdateEntryStoragePatch,
   type UpdateProfileRequest,
+  type UpdateRecurrencePatch,
+  type UpsertRecurrenceExceptionInput,
 } from "./domain.ts";
 export {
   formatCompactBRL,
@@ -114,6 +119,7 @@ export {
 } from "./currency.ts";
 export {
   clampDateToCompetencia,
+  clampDayToCompetencia,
   formatCompetenciaShort,
   getCurrentCompetencia,
   shiftCompetencia,

@@ -57,15 +57,25 @@ function getDaysInMonth(competencia: Competencia): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+export function clampDayToCompetencia(
+  dayOfMonth: number,
+  targetCompetencia: Competencia,
+): string {
+  const safeDay =
+    Number.isFinite(dayOfMonth) && dayOfMonth >= 1
+      ? Math.trunc(dayOfMonth)
+      : 1;
+  const maxDay = getDaysInMonth(targetCompetencia);
+  const clampedDay = Math.min(safeDay, maxDay);
+  return `${targetCompetencia}-${String(clampedDay).padStart(2, "0")}`;
+}
+
 export function clampDateToCompetencia(
   occurredOn: string,
   targetCompetencia: Competencia,
 ): string {
   const day = Number(occurredOn.slice(8, 10));
-  const safeDay = Number.isFinite(day) && day >= 1 ? day : 1;
-  const maxDay = getDaysInMonth(targetCompetencia);
-  const clampedDay = Math.min(safeDay, maxDay);
-  return `${targetCompetencia}-${String(clampedDay).padStart(2, "0")}`;
+  return clampDayToCompetencia(day, targetCompetencia);
 }
 
 export function getCurrentCompetencia(now: Date = new Date()): Competencia {

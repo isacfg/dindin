@@ -8,6 +8,7 @@ import type {
   Competencia,
   CreateCategoryInput,
   CreateEntryInput,
+  CreateRecurrenceInput,
   Entry,
   EntryKind,
   MascotFlavorId,
@@ -18,6 +19,8 @@ import type {
   ThemeMode,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
+  UpdateRecurrencePatch,
+  UpsertRecurrenceExceptionInput,
 } from "../../shared/index.ts";
 import type {
   AuthAdapter,
@@ -507,6 +510,27 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       .single<EntryRow>();
 
     if (error) {
+      if (
+        error.code === "23505" &&
+        input.recurrenceId != null &&
+        input.recurrenceMonth != null
+      ) {
+        const { data: existingRow, error: lookupError } = await this.client
+          .from("entries")
+          .select("*")
+          .eq("user_id", userId)
+          .eq("recurrence_id", input.recurrenceId)
+          .eq("recurrence_month", input.recurrenceMonth)
+          .maybeSingle<EntryRow>();
+        if (lookupError) {
+          throw new Error(
+            `Falha ao consultar lançamento recorrente existente: ${lookupError.message}`,
+          );
+        }
+        if (existingRow) {
+          return mapEntryRow(existingRow);
+        }
+      }
       throw new Error(`Falha ao criar lançamento: ${error.message}`);
     }
 
@@ -551,6 +575,12 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
     if (patch.cardId !== undefined) {
       updatePayload["card_id"] = patch.cardId;
+    }
+    if (patch.recurrenceId !== undefined) {
+      updatePayload["recurrence_id"] = patch.recurrenceId;
+    }
+    if (patch.recurrenceMonth !== undefined) {
+      updatePayload["recurrence_month"] = patch.recurrenceMonth;
     }
 
     const { data, error } = await this.client
@@ -598,6 +628,113 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return (data ?? []).map(mapRecurrenceRow);
   }
 
+  async getRecurrenceById(
+    userId: string,
+    recurrenceId: string,
+  ): Promise<Recurrence | null> {
+    const { data, error } = await this.client
+      .from("recurrences")
+      .select("*")
+      .eq("id", recurrenceId)
+      .eq("user_id", userId)
+      .maybeSingle<RecurrenceRow>();
+
+    if (error) {
+      throw new Error(`Falha ao consultar recorrência: ${error.message}`);
+    }
+
+    return data ? mapRecurrenceRow(data) : null;
+  }
+
+  async createRecurrence(
+    userId: string,
+    input: CreateRecurrenceInput,
+  ): Promise<Recurrence> {
+    const { data, error } = await this.client
+      .from("recurrences")
+      .insert({
+        user_id: userId,
+        kind: input.kind,
+        amount_cents: input.amountCents,
+        description: input.description.trim(),
+        category_id: input.categoryId,
+        card_id: input.cardId,
+        day_of_month: input.dayOfMonth,
+        start_month: input.startMonth,
+        end_month: input.endMonth ?? null,
+      })
+      .select("*")
+      .single<RecurrenceRow>();
+
+    if (error) {
+      throw new Error(`Falha ao criar recorrência: ${error.message}`);
+    }
+
+    return mapRecurrenceRow(data);
+  }
+
+  async updateRecurrence(
+    userId: string,
+    recurrenceId: string,
+    patch: UpdateRecurrencePatch,
+  ): Promise<Recurrence | null> {
+    const updatePayload: Record<string, unknown> = {};
+    if (patch.amountCents !== undefined) {
+      updatePayload["amount_cents"] = patch.amountCents;
+    }
+    if (patch.description !== undefined) {
+      updatePayload["description"] = patch.description.trim();
+    }
+    if (patch.categoryId !== undefined) {
+      updatePayload["category_id"] = patch.categoryId;
+    }
+    if (patch.cardId !== undefined) {
+      updatePayload["card_id"] = patch.cardId;
+    }
+    if (patch.dayOfMonth !== undefined) {
+      updatePayload["day_of_month"] = patch.dayOfMonth;
+    }
+    if (patch.startMonth !== undefined) {
+      updatePayload["start_month"] = patch.startMonth;
+    }
+    if (patch.endMonth !== undefined) {
+      updatePayload["end_month"] = patch.endMonth;
+    }
+
+    const { data, error } = await this.client
+      .from("recurrences")
+      .update(updatePayload)
+      .eq("id", recurrenceId)
+      .eq("user_id", userId)
+      .select("*")
+      .maybeSingle<RecurrenceRow>();
+
+    if (error) {
+      throw new Error(`Falha ao atualizar recorrência: ${error.message}`);
+    }
+
+    return data ? mapRecurrenceRow(data) : null;
+  }
+
+  async deleteRecurrence(
+    userId: string,
+    recurrenceId: string,
+  ): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("recurrences")
+      .delete()
+      .eq("id", recurrenceId)
+      .eq("user_id", userId)
+      .select("id")
+      .maybeSingle<{ id: string }>();
+
+    if (error) {
+      throw new Error(`Falha ao excluir recorrência: ${error.message}`);
+    }
+
+    return data !== null;
+  }
+
   async listRecurrenceExceptions(
     userId: string,
     competencia: Competencia,
@@ -614,5 +751,84 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return (data ?? []).map(mapRecurrenceExceptionRow);
+  }
+
+  async upsertRecurrenceException(
+    userId: string,
+    input: UpsertRecurrenceExceptionInput,
+  ): Promise<RecurrenceException> {
+    const { data, error } = await this.client
+      .from("recurrence_exceptions")
+      .upsert(
+        {
+          user_id: userId,
+          recurrence_id: input.recurrenceId,
+          competencia: input.competencia,
+          action: input.action,
+          override_entry_id: input.overrideEntryId,
+        },
+        { onConflict: "recurrence_id,competencia" },
+      )
+      .select("*")
+      .single<RecurrenceExceptionRow>();
+
+    if (error) {
+      throw new Error(`Falha ao registrar exceção de recorrência: ${error.message}`);
+    }
+
+    return mapRecurrenceExceptionRow(data);
+  }
+
+  async deleteRecurrenceEntriesFromMonth(
+    userId: string,
+    recurrenceId: string,
+    fromCompetencia: Competencia,
+    excludeEntryId?: string,
+  ): Promise<number> {
+    let query = this.client
+      .from("entries")
+      .delete()
+      .eq("user_id", userId)
+      .eq("recurrence_id", recurrenceId)
+      .gte("recurrence_month", fromCompetencia);
+
+    if (excludeEntryId) {
+      query = query.neq("id", excludeEntryId);
+    }
+
+    const { data, error } = await query
+      .select("id")
+      .returns<Array<{ id: string }>>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao remover lançamentos futuros da recorrência: ${error.message}`,
+      );
+    }
+
+    return data?.length ?? 0;
+  }
+
+  async deleteRecurrenceExceptionsFromMonth(
+    userId: string,
+    recurrenceId: string,
+    fromCompetencia: Competencia,
+  ): Promise<number> {
+    const { data, error } = await this.client
+      .from("recurrence_exceptions")
+      .delete()
+      .eq("user_id", userId)
+      .eq("recurrence_id", recurrenceId)
+      .gte("competencia", fromCompetencia)
+      .select("id")
+      .returns<Array<{ id: string }>>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao remover exceções futuras da recorrência: ${error.message}`,
+      );
+    }
+
+    return data?.length ?? 0;
   }
 }

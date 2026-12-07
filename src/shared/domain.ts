@@ -223,6 +223,34 @@ export interface CreateEntryInput {
   recurrenceId?: string | null;
   recurrenceMonth?: Competencia | null;
 }
+
+export interface CreateRecurrenceInput {
+  kind: EntryKind;
+  amountCents: number;
+  description: string;
+  categoryId: string | null;
+  cardId: string | null;
+  dayOfMonth: number;
+  startMonth: Competencia;
+  endMonth?: Competencia | null;
+}
+
+export interface UpdateRecurrencePatch {
+  amountCents?: number;
+  description?: string;
+  categoryId?: string | null;
+  cardId?: string | null;
+  dayOfMonth?: number;
+  startMonth?: Competencia;
+  endMonth?: Competencia | null;
+}
+
+export interface UpsertRecurrenceExceptionInput {
+  recurrenceId: string;
+  competencia: Competencia;
+  action: RecurrenceExceptionAction;
+  overrideEntryId: string | null;
+}
 export const authenticatedSessionUserSchema = z.object({
   id: z.string(),
   email: z.string(),
@@ -362,6 +390,7 @@ export const createEntryRequestSchema = z
       .trim()
       .max(120, "Descrição deve ter no máximo 120 caracteres.")
       .optional(),
+    isFixed: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.kind === "expense" && !data.categoryId) {
@@ -408,6 +437,7 @@ export const updateEntryRequestSchema = z
       .trim()
       .max(120, "Descrição deve ter no máximo 120 caracteres.")
       .optional(),
+    scope: recurrenceScopeSchema.optional(),
   })
   .refine(
     (data) =>
@@ -426,6 +456,12 @@ export const updateEntryResponseSchema = z.object({
 });
 
 export type UpdateEntryResponse = z.infer<typeof updateEntryResponseSchema>;
+
+export const deleteEntryRequestSchema = z.object({
+  scope: recurrenceScopeSchema.optional(),
+});
+
+export type DeleteEntryRequest = z.infer<typeof deleteEntryRequestSchema>;
 
 export const deleteEntryResponseSchema = z.object({
   deletedEntryId: z.string(),
@@ -450,6 +486,8 @@ export interface UpdateEntryStoragePatch {
   description?: string;
   categoryId?: string | null;
   cardId?: string | null;
+  recurrenceId?: string | null;
+  recurrenceMonth?: Competencia | null;
 }
 
 export const MONTH_SUMMARY_STATUSES = [
