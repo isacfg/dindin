@@ -2,6 +2,7 @@ import type {
   Card,
   Category,
   Competencia,
+  CreateCategoryInput,
   Entry,
   Profile,
   Recurrence,
@@ -54,6 +55,47 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       .filter((category) => category.userId === userId)
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((category) => ({ ...category }));
+  }
+
+  async createCategories(
+    userId: string,
+    inputs: readonly CreateCategoryInput[],
+    now: Date = new Date(),
+  ): Promise<Category[]> {
+    const existingNames = new Set(
+      Array.from(this.categories.values())
+        .filter((category) => category.userId === userId)
+        .map((category) => category.name.trim().toLowerCase()),
+    );
+
+    const timestamp = now.toISOString();
+    const created: Category[] = [];
+
+    for (const input of inputs) {
+      const normalized = input.name.trim().toLowerCase();
+      if (existingNames.has(normalized)) {
+        throw new Error(
+          `Categoria "${input.name}" já existe para este usuário.`,
+        );
+      }
+      existingNames.add(normalized);
+
+      const category: Category = {
+        id: crypto.randomUUID(),
+        userId,
+        name: input.name.trim(),
+        icon: input.icon,
+        flavor: input.flavor,
+        isDefault: input.isDefault,
+        sortOrder: input.sortOrder,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      };
+      this.categories.set(category.id, category);
+      created.push({ ...category });
+    }
+
+    return created;
   }
 
   async listCards(userId: string): Promise<Card[]> {

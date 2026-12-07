@@ -35,20 +35,28 @@ function createMemoryStorage(): Storage {
 }
 
 function createSpyApiClient() {
-  let healthCalls = 0;
+  let totalCalls = 0;
   const apiClient: ApiClient = {
     async getHealth() {
-      healthCalls += 1;
+      totalCalls += 1;
       return {
         status: "ok",
         service: "dindin-api",
         timestamp: "2026-12-06T12:00:00.000Z",
       };
     },
+    async onboarding() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async getMe() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
   };
   return {
     apiClient,
-    getTotalCalls: () => healthCalls,
+    getTotalCalls: () => totalCalls,
   };
 }
 

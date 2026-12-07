@@ -70,6 +70,19 @@
     rgba(31, 184, 116, 0.07) 0%,
     rgba(31, 184, 116, 0) 68%
   );
+  --dindin-auth-mist: radial-gradient(
+    circle at 50% 36%,
+    rgba(31, 184, 116, 0.07) 0%,
+    rgba(31, 184, 116, 0) 68%
+  );
+  --dindin-google-bg: #f6f8fa;
+  --dindin-input-focus-bg: #ffffff;
+  --dindin-cta-bg: #11151c;
+  --dindin-cta-fg: #ffffff;
+  --dindin-cta-badge-bg: #1fb874;
+  --dindin-cta-badge-fg: #11151c;
+  --dindin-error-soft: #fcecef;
+  --dindin-error-text: #c93a54;
 }
 
 [data-theme="dark"] {
@@ -105,6 +118,19 @@
     rgba(44, 224, 139, 0.14) 0%,
     rgba(44, 224, 139, 0) 68%
   );
+  --dindin-auth-mist: radial-gradient(
+    circle at 50% 36%,
+    rgba(44, 224, 139, 0.12) 0%,
+    rgba(44, 224, 139, 0) 68%
+  );
+  --dindin-google-bg: #1c2330;
+  --dindin-input-focus-bg: #0e131b;
+  --dindin-cta-bg: #f4f6f9;
+  --dindin-cta-fg: #0d1015;
+  --dindin-cta-badge-bg: #0d1015;
+  --dindin-cta-badge-fg: #2ce08b;
+  --dindin-error-soft: #2b1820;
+  --dindin-error-text: #ff7d93;
 }
 
 @layer base {
@@ -142,4 +168,56 @@
 
 .dindin-emerald-mist {
   background-image: var(--dindin-emerald-mist);
+}
+
+.dindin-auth-mist {
+  background-image: var(--dindin-auth-mist);
+}
+
+.dindin-google-btn {
+  background-color: var(--dindin-google-bg);
+  border: 1px solid var(--dindin-border);
+}
+
+.dindin-auth-input {
+  background-color: var(--dindin-surface-deep);
+  border: 1px solid var(--dindin-border);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.dindin-auth-input:focus-within {
+  background-color: var(--dindin-input-focus-bg);
+  border: 1.5px solid var(--dindin-accent-limao);
+}
+
+.dindin-auth-input[data-invalid="true"] {
+  border: 1.5px solid var(--dindin-flavor-goiaba);
+}
+
+.dindin-auth-input-icon {
+  color: var(--dindin-ink-soft);
+  transition: color 150ms ease;
+}
+
+.dindin-auth-input:focus-within .dindin-auth-input-icon {
+  color: var(--dindin-accent-limao-text);
+}
+
+.dindin-auth-input[data-invalid="true"] .dindin-auth-input-icon {
+  color: var(--dindin-error-text);
+}
+
+.dindin-cta-primary {
+  background-color: var(--dindin-cta-bg);
+  color: var(--dindin-cta-fg);
+}
+
+.dindin-cta-badge {
+  background-color: var(--dindin-cta-badge-bg);
+  color: var(--dindin-cta-badge-fg);
+}
+
+.dindin-error-banner {
+  background-color: var(--dindin-error-soft);
+  color: var(--dindin-error-text);
 }

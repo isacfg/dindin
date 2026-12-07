@@ -1,17 +1,25 @@
-import type { HealthResponse } from "../../shared/index.ts";
-import { healthResponseSchema } from "../../shared/index.ts";
+import {
+  healthResponseSchema,
+  meResponseSchema,
+  type HealthResponse,
+  type MeResponse,
+} from "../../shared/index.ts";
 
 export interface ApiClient {
   getHealth(): Promise<HealthResponse>;
+  onboarding(token: string, displayName?: string): Promise<MeResponse>;
+  getMe(token: string): Promise<MeResponse>;
 }
 
 export class ApiClientError extends Error {
   readonly status: number;
+  readonly code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = "ApiClientError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -41,22 +49,47 @@ function buildHeaders(
   return headers;
 }
 
+async function readErrorDetails(
+  response: Response,
+  path: string,
+): Promise<{ message: string; code?: string }> {
+  try {
+    const body = (await response.json()) as {
+      error?: { code?: string; message?: string };
+    };
+    if (body?.error?.message) {
+      return {
+        message: body.error.message,
+        code: body.error.code,
+      };
+    }
+  } catch {
+    // Corpo não-JSON; usa mensagem padrão.
+  }
+
+  return {
+    message: `Falha na requisição para ${path} (${response.status}).`,
+  };
+}
+
 function createApiClientFromTransport(
   transport: Transport,
   getAccessToken?: () => string | null,
 ): ApiClient {
-  async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
-    const token = getAccessToken ? getAccessToken() : null;
+  async function requestJson(
+    path: string,
+    init?: RequestInit,
+    explicitToken?: string,
+  ): Promise<unknown> {
+    const token = explicitToken ?? (getAccessToken ? getAccessToken() : null);
     const response = await transport(path, {
       ...init,
       headers: buildHeaders(init?.headers, token),
     });
 
     if (!response.ok) {
-      throw new ApiClientError(
-        `Falha na requisição para ${path} (${response.status}).`,
-        response.status,
-      );
+      const details = await readErrorDetails(response, path);
+      throw new ApiClientError(details.message, response.status, details.code);
     }
 
     return response.json();
@@ -66,6 +99,26 @@ function createApiClientFromTransport(
     async getHealth(): Promise<HealthResponse> {
       const payload = await requestJson("/api/health", { method: "GET" });
       return healthResponseSchema.parse(payload);
+    },
+
+    async onboarding(token: string, displayName?: string): Promise<MeResponse> {
+      const payload = await requestJson(
+        "/api/onboarding",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            displayName !== undefined ? { displayName } : {},
+          ),
+        },
+        token,
+      );
+      return meResponseSchema.parse(payload);
+    },
+
+    async getMe(token: string): Promise<MeResponse> {
+      const payload = await requestJson("/api/me", { method: "GET" }, token);
+      return meResponseSchema.parse(payload);
     },
   };
 }

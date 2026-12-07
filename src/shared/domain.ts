@@ -145,3 +145,60 @@ export const healthResponseSchema = z.object({
 });
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
+
+export interface CreateCategoryInput {
+  name: string;
+  icon: CategoryIconId;
+  flavor: CategoryFlavorId;
+  isDefault: boolean;
+  sortOrder: number;
+}
+
+export const authenticatedSessionUserSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  displayName: z.string().optional(),
+});
+
+export type AuthenticatedSessionUser = z.infer<
+  typeof authenticatedSessionUserSchema
+>;
+
+export const profileSchema = z.object({
+  userId: z.string(),
+  displayName: z.string(),
+  theme: themeSchema,
+  mascotFlavor: mascotFlavorSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const categorySchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  icon: categoryIconSchema,
+  flavor: categoryFlavorSchema,
+  isDefault: z.boolean(),
+  sortOrder: z.number().int(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const onboardingRequestSchema = z.object({
+  displayName: z
+    .string()
+    .trim()
+    .max(80, "Nome deve ter no máximo 80 caracteres.")
+    .optional(),
+});
+
+export type OnboardingRequest = z.infer<typeof onboardingRequestSchema>;
+
+export const meResponseSchema = z.object({
+  user: authenticatedSessionUserSchema,
+  profile: profileSchema,
+  categories: z.array(categorySchema),
+});
+
+export type MeResponse = z.infer<typeof meResponseSchema>;

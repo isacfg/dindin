@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { HealthResponse } from "../shared/index.ts";
-import type { AuthAdapter, StorageAdapter } from "./adapters/types.ts";
+import type {
+  AuthAdapter,
+  AuthenticatedUser,
+  StorageAdapter,
+} from "./adapters/types.ts";
+import { createSessionRoutes } from "./routes/session.ts";
 
 export const DEFAULT_CORS_ORIGINS = [
   "https://localhost",
@@ -21,6 +26,9 @@ export interface AppBindings {
   Variables: {
     authAdapter: AuthAdapter;
     getStorage: (accessToken?: string) => StorageAdapter;
+    now: () => Date;
+    user: AuthenticatedUser;
+    accessToken: string;
   };
 }
 
@@ -42,6 +50,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
 
   app.use("/api/*", async (c, next) => {
     c.set("authAdapter", options.authAdapter);
+    c.set("now", now);
     c.set("getStorage", (accessToken?: string) => {
       if (options.createStorageForToken && accessToken) {
         return options.createStorageForToken(accessToken);
@@ -62,6 +71,8 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
     };
     return c.json(payload, 200);
   });
+
+  app.route("/api", createSessionRoutes());
 
   app.all("/api/*", (c) =>
     c.json(
