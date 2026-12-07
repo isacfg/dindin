@@ -1,6 +1,7 @@
 import {
   CATEGORY_FLAVORS,
   DEFAULT_CATEGORIES,
+  createEntryRequestSchema,
   formatCurrencyBRL,
   summarizeCompetencia,
   type Card,
@@ -8,6 +9,7 @@ import {
   type CategoryBreakdownItem,
   type CategoryFlavorId,
   type Competencia,
+  type CreateEntryRequest,
   type Entry,
   type InvoiceItem,
   type InvoiceSummary,
@@ -442,6 +444,62 @@ export function updateDemoProfile(
         : {}),
       updatedAt: now.toISOString(),
     },
+  });
+}
+
+export function addDemoEntry(
+  storage: Storage | null,
+  state: DemoState,
+  input: CreateEntryRequest,
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
+): DemoState {
+  const parsed = createEntryRequestSchema.parse(input);
+  let resolvedCategoryId: string | null = null;
+  let resolvedCardId: string | null = null;
+  let defaultDescription = "Renda";
+
+  if (parsed.kind === "expense") {
+    const category = state.categories.find((c) => c.id === parsed.categoryId);
+    if (!category) {
+      throw new Error("Categoria não encontrada.");
+    }
+    resolvedCategoryId = category.id;
+    defaultDescription = category.name;
+
+    if (parsed.cardId) {
+      const card = state.cards.find((c) => c.id === parsed.cardId);
+      if (!card) {
+        throw new Error("Cartão não encontrado.");
+      }
+      resolvedCardId = card.id;
+    }
+  }
+
+  const trimmedDescription = parsed.description?.trim() ?? "";
+  const description = trimmedDescription || defaultDescription;
+  const competencia = parsed.occurredOn.slice(0, 7) as Competencia;
+  const timestamp = now.toISOString();
+
+  const entry: Entry = {
+    id: `demo-ent-${crypto.randomUUID()}`,
+    userId: state.profile.userId,
+    kind: parsed.kind,
+    amountCents: parsed.amountCents,
+    occurredOn: parsed.occurredOn,
+    competencia,
+    description,
+    categoryId: resolvedCategoryId,
+    cardId: resolvedCardId,
+    recurrenceId: null,
+    recurrenceMonth: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  return saveDemoState(storage, {
+    ...state,
+    activeCompetencia: competencia,
+    entries: [entry, ...state.entries],
   });
 }
 

@@ -1,9 +1,12 @@
 import {
+  createEntryResponseSchema,
   healthResponseSchema,
   meResponseSchema,
   monthSummaryResponseSchema,
   profileResponseSchema,
   type Competencia,
+  type CreateEntryRequest,
+  type Entry,
   type HealthResponse,
   type MeResponse,
   type MonthSummaryResponse,
@@ -21,6 +24,7 @@ export interface ApiClient {
     token: string,
     competencia: Competencia,
   ): Promise<MonthSummaryResponse>;
+  createEntry(token: string, payload: CreateEntryRequest): Promise<Entry>;
 }
 
 export class ApiClientError extends Error {
@@ -168,6 +172,22 @@ function createApiClientFromTransport(
         token,
       );
       return monthSummaryResponseSchema.parse(payload);
+    },
+
+    async createEntry(
+      token: string,
+      input: CreateEntryRequest,
+    ): Promise<Entry> {
+      const payload = await requestJson(
+        "/api/entries",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return createEntryResponseSchema.parse(payload).entry;
     },
   };
 }

@@ -4,6 +4,7 @@ import {
   getCurrentCompetencia,
   shiftCompetencia,
   type Competencia,
+  type CreateEntryRequest,
   type MascotFlavorId,
   type MeResponse,
   type MonthSummaryResponse,
@@ -20,6 +21,7 @@ import { AppShell } from "./components/AppShell.tsx";
 import type { DockTab } from "./components/FloatingDock.tsx";
 import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
 import {
+  addDemoEntry,
   loadDemoState,
   resetDemoState,
   setDemoCompetencia,
@@ -30,6 +32,7 @@ import {
 import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
 import { HomeScreen } from "./screens/HomeScreen.tsx";
 import { PanelScreen } from "./screens/PanelScreen.tsx";
+import { QuickAddScreen } from "./screens/QuickAddScreen.tsx";
 
 const THEME_STORAGE_KEY = "dindin:theme";
 const MASCOT_FLAVOR_STORAGE_KEY = "dindin:mascot-flavor";
@@ -46,6 +49,7 @@ type AppScreen =
   | { kind: "home" }
   | { kind: "panel" }
   | { kind: "demo" }
+  | { kind: "quick-add"; origin: "panel" | "demo" }
   | { kind: "auth"; mode: AuthScreenMode };
 
 function getSafeStorage(explicitStorage?: Storage): Storage | null {
@@ -422,7 +426,44 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
 
   // Slots limpos para os tickets paralelos #6 (Lançar Gasto), #7 (Categorias), #8 (Renda)
   const handleOpenQuickAdd = () => {
-    // Ticket #6 conectará a tela 03 · Lançar Gasto aqui
+    if (account && accessToken) {
+      setScreen({ kind: "quick-add", origin: "panel" });
+      return;
+    }
+    if (demoState) {
+      setScreen({ kind: "quick-add", origin: "demo" });
+    }
+  };
+
+  const handleSubmitQuickAdd = async (payload: CreateEntryRequest) => {
+    if (
+      account &&
+      accessToken &&
+      screen.kind === "quick-add" &&
+      screen.origin === "panel"
+    ) {
+      const created = await resolvedClient.createEntry(accessToken, payload);
+      const targetCompetencia = created.competencia;
+      const summary = await resolvedClient.getMonthSummary(
+        accessToken,
+        targetCompetencia,
+      );
+      setMonthSummary(summary);
+      setActiveCompetencia(targetCompetencia);
+      setScreen({ kind: "panel" });
+      return;
+    }
+
+    if (demoState && screen.kind === "quick-add" && screen.origin === "demo") {
+      const nextDemo = addDemoEntry(
+        resolvedStorage,
+        demoState,
+        payload,
+        DEMO_REFERENCE_DATE,
+      );
+      setDemoState(nextDemo);
+      setScreen({ kind: "demo" });
+    }
   };
 
   const handleOpenIncome = () => {
@@ -468,6 +509,21 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       }}
     />
   );
+
+  if (account && accessToken && screen.kind === "quick-add") {
+    return (
+      <AppShell>
+        <QuickAddScreen
+          categories={monthSummary?.categories ?? account.categories}
+          currentSobraCents={monthSummary?.sobraCents ?? 0}
+          theme={theme}
+          referenceDate={getNow()}
+          onBack={() => setScreen({ kind: "panel" })}
+          onSubmit={handleSubmitQuickAdd}
+        />
+      </AppShell>
+    );
+  }
 
   if (account && accessToken && screen.kind !== "home") {
     return (
@@ -580,6 +636,25 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           {preferencesSheet}
         </>
       )}
+
+      {screen.kind === "quick-add" &&
+        screen.origin === "demo" &&
+        demoState && (
+          <QuickAddScreen
+            categories={demoState.categories}
+            currentSobraCents={
+              summarizeDemoCompetencia(
+                demoState,
+                demoState.activeCompetencia,
+                DEMO_REFERENCE_DATE,
+              ).sobraCents
+            }
+            theme={theme}
+            referenceDate={DEMO_REFERENCE_DATE}
+            onBack={() => setScreen({ kind: "demo" })}
+            onSubmit={handleSubmitQuickAdd}
+          />
+        )}
 
       {screen.kind === "auth" && (
         <AuthScreen

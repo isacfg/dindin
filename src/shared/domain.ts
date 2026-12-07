@@ -40,9 +40,24 @@ export const competenciaSchema = z
 export type Competencia = z.infer<typeof competenciaSchema>;
 
 export const ISO_DATE_REGEX = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+function isValidCalendarIsoDate(value: string): boolean {
+  const [yearStr, monthStr, dayStr] = value.split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
 export const isoDateSchema = z
   .string()
-  .regex(ISO_DATE_REGEX, "Data deve seguir o formato YYYY-MM-DD.");
+  .regex(ISO_DATE_REGEX, "Data deve seguir o formato YYYY-MM-DD.")
+  .refine(isValidCalendarIsoDate, "Data inválida no calendário.");
 
 export const amountCentsSchema = z
   .number()
@@ -154,6 +169,18 @@ export interface CreateCategoryInput {
   sortOrder: number;
 }
 
+export interface CreateEntryInput {
+  kind: EntryKind;
+  amountCents: number;
+  occurredOn: string;
+  competencia: Competencia;
+  description: string;
+  categoryId: string | null;
+  cardId: string | null;
+  recurrenceId?: string | null;
+  recurrenceMonth?: Competencia | null;
+}
+
 export const authenticatedSessionUserSchema = z.object({
   id: z.string(),
   email: z.string(),
@@ -254,6 +281,53 @@ export const entrySchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
+
+export const createEntryRequestSchema = z
+  .object({
+    kind: entryKindSchema,
+    amountCents: amountCentsSchema,
+    occurredOn: isoDateSchema,
+    categoryId: z.string().min(1).nullable().optional(),
+    cardId: z.string().min(1).nullable().optional(),
+    description: z
+      .string()
+      .trim()
+      .max(120, "Descrição deve ter no máximo 120 caracteres.")
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.kind === "expense" && !data.categoryId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["categoryId"],
+        message: "Selecione uma categoria para o gasto.",
+      });
+    }
+    if (data.kind === "income") {
+      if (data.categoryId != null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["categoryId"],
+          message: "Ganho não deve informar categoria.",
+        });
+      }
+      if (data.cardId != null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["cardId"],
+          message: "Ganho não deve informar cartão.",
+        });
+      }
+    }
+  });
+
+export type CreateEntryRequest = z.infer<typeof createEntryRequestSchema>;
+
+export const createEntryResponseSchema = z.object({
+  entry: entrySchema,
+});
+
+export type CreateEntryResponse = z.infer<typeof createEntryResponseSchema>;
 
 export const MONTH_SUMMARY_STATUSES = [
   "positive",
