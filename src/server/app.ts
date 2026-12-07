@@ -23,12 +23,14 @@ export interface CreateAppOptions {
   storageAdapter?: StorageAdapter;
   createStorageForToken?: (accessToken: string) => StorageAdapter;
   corsOrigins?: readonly string[];
+  allowedEmails?: readonly string[];
   now?: () => Date;
 }
 
 export interface AppBindings {
   Variables: {
     authAdapter: AuthAdapter;
+    allowedEmails: ReadonlySet<string> | null;
     getStorage: (accessToken?: string) => StorageAdapter;
     now: () => Date;
     user: AuthenticatedUser;
@@ -36,8 +38,21 @@ export interface AppBindings {
   };
 }
 
+function normalizeAllowedEmails(
+  emails?: readonly string[],
+): ReadonlySet<string> | null {
+  if (!emails) {
+    return null;
+  }
+  const normalized = emails
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  return normalized.length > 0 ? new Set(normalized) : null;
+}
+
 export function createApp(options: CreateAppOptions): Hono<AppBindings> {
   const allowedOrigins = new Set(options.corsOrigins ?? DEFAULT_CORS_ORIGINS);
+  const allowedEmails = normalizeAllowedEmails(options.allowedEmails);
   const now = options.now ?? (() => new Date());
 
   const app = new Hono<AppBindings>();
@@ -54,6 +69,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
 
   app.use("/api/*", async (c, next) => {
     c.set("authAdapter", options.authAdapter);
+    c.set("allowedEmails", allowedEmails);
     c.set("now", now);
     c.set("getStorage", (accessToken?: string) => {
       if (options.createStorageForToken && accessToken) {

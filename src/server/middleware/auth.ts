@@ -42,6 +42,22 @@ export const requireAuth = createMiddleware<AppBindings>(async (c, next) => {
     );
   }
 
+  const allowedEmails = c.get("allowedEmails");
+  if (
+    allowedEmails !== null &&
+    !allowedEmails.has(user.email.trim().toLowerCase())
+  ) {
+    return c.json(
+      {
+        error: {
+          code: "ACCESS_RESTRICTED",
+          message: "Acesso restrito às contas autorizadas deste aplicativo.",
+        },
+      },
+      403,
+    );
+  }
+
   c.set("user", user);
   c.set("accessToken", token);
   await next();

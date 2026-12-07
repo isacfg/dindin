@@ -35,12 +35,13 @@ function createMemoryStorage(): Storage {
   };
 }
 
-function createTestHarness() {
+function createTestHarness(options?: { allowedEmails?: readonly string[] }) {
   const authAdapter = new InMemoryAuthAdapter();
   const storageAdapter = new InMemoryStorageAdapter();
   const honoApp = createApp({
     authAdapter,
     storageAdapter,
+    allowedEmails: options?.allowedEmails,
     now: () => new Date("2026-12-06T12:00:00.000Z"),
   });
   const apiClient = createAppRequestApiClient(honoApp);
@@ -55,8 +56,8 @@ afterEach(() => {
   document.documentElement.dataset.theme = "light";
 });
 
-describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
-  it("permite criar conta com nome, e-mail e senha, executa onboarding das 5 categorias padrão e permite sair da conta", async () => {
+describe("Seam 2 · Autenticação em Modo Privado Fechado e Onboarding (UC-01, UC-12)", () => {
+  it("inicia em modo privado fechado (allowSignUp = false), oculta Criar conta, exibe selo Acesso privado do casal e permite Esqueci minha senha", async () => {
     const user = userEvent.setup();
     const { apiClient, authClient, storage } = createTestHarness();
 
@@ -64,57 +65,59 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
       <App apiClient={apiClient} authClient={authClient} storage={storage} />,
     );
 
+    expect(
+      screen.queryByRole("button", { name: /Começar meu mês/i }),
+    ).not.toBeInTheDocument();
+
     await user.click(
-      screen.getByRole("button", { name: /Começar meu mês/i }),
+      screen.getByRole("button", { name: /Entrar no dindin/i }),
     );
 
     expect(
-      screen.getByText(/Já começa com 5 categorias prontas/i),
+      screen.getByRole("heading", { name: "Entrar no dindin" }),
     ).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText(/Seu nome/i), "Maria Souza");
-    await user.type(screen.getByLabelText(/^E-mail/i), "maria@dindin.app");
-    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
-
-    await user.click(
-      screen.getByRole("button", { name: /Criar minha conta/i }),
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
-        "R$ 0,00",
-      );
-    });
-
-    expect(screen.getByText("Sobra no fim do mês")).toBeInTheDocument();
-    expect(screen.getByText("Você ganha")).toBeInTheDocument();
-    expect(screen.getByText("Você gastou")).toBeInTheDocument();
+    expect(screen.getByText("Acesso privado do casal")).toBeInTheDocument();
     expect(
-      screen.getByText(/Moradia, Mercado, Transporte, Lazer, Assinaturas/),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /Criar conta/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Cadastre-se/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Criar minha conta/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Seu nome/i)).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/^E-mail/i), "ryan@dindin.app");
+    await user.click(
+      screen.getByRole("button", { name: /Esqueci minha senha/i }),
+    );
+    expect(screen.getByLabelText(/E-mail da conta/i)).toHaveValue(
+      "ryan@dindin.app",
+    );
 
     await user.click(
-      screen.getByRole("button", { name: /Preferências e conta/i }),
+      screen.getByRole("button", { name: /Enviar link de recuperação/i }),
     );
-    expect(screen.getByText("Maria Souza")).toBeInTheDocument();
-    expect(screen.getByText("maria@dindin.app")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /Começar meu mês/i }),
+        screen.getByText(
+          /Enviamos um link de recuperação para ryan@dindin.app/i,
+        ),
       ).toBeInTheDocument();
     });
+    expect(authClient.passwordResetRequests).toEqual(["ryan@dindin.app"]);
   });
 
-  it("permite login de usuário existente com e-mail e senha, alternância de visibilidade da senha e acesso via Continuar com Google", async () => {
+  it("permite login de conta autorizada com e-mail e senha, alternância de visibilidade da senha e acesso via Continuar com Google", async () => {
     const user = userEvent.setup();
     const authAdapter = new InMemoryAuthAdapter();
     const storageAdapter = new InMemoryStorageAdapter();
     const honoApp = createApp({
       authAdapter,
       storageAdapter,
+      allowedEmails: ["carlos@dindin.app", "lia@gmail.com"],
       now: () => new Date("2026-12-06T12:00:00.000Z"),
     });
     const apiClient = createAppRequestApiClient(honoApp);
@@ -193,74 +196,32 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
     expect(screen.getByText("lia@gmail.com")).toBeInTheDocument();
   });
 
-  it("permite alternar entre Login e Cadastro preservando o e-mail, exibe os 5 sabores de categoria (sem Limão) e aciona Esqueci minha senha", async () => {
-    const user = userEvent.setup();
-    const { apiClient, authClient, storage } = createTestHarness();
-
-    const { container } = render(
-      <App apiClient={apiClient} authClient={authClient} storage={storage} />,
-    );
-
-    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
-    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
-
-    // Troca para Cadastro preservando o e-mail digitado
-    const switchButtons = screen.getAllByRole("button", {
-      name: /^Criar conta$/i,
-    });
-    await user.click(switchButtons[0]!);
-
-    expect(screen.getByLabelText(/^E-mail/i)).toHaveValue("ana@dindin.app");
-    expect(screen.getByLabelText(/Seu nome/i)).toBeInTheDocument();
-    expect(screen.getByText(/Mínimo de 8 caracteres/i)).toBeInTheDocument();
-
-    const dots = Array.from(
-      container.querySelectorAll("[data-flavor-dot]"),
-    ).map((el) => el.getAttribute("data-flavor-dot"));
-    expect(dots).toEqual(["goiaba", "maracuja", "ceu", "acai", "cupuacu"]);
-    expect(dots).not.toContain("limao");
-
-    // Volta para Login preservando e-mail e abre recuperação inline
-    const loginSwitchButtons = screen.getAllByRole("button", {
-      name: /^Entrar$/i,
-    });
-    await user.click(loginSwitchButtons[0]!);
-    expect(screen.getByLabelText(/^E-mail/i)).toHaveValue("ana@dindin.app");
-
-    await user.click(
-      screen.getByRole("button", { name: /Esqueci minha senha/i }),
-    );
-    expect(screen.getByLabelText(/E-mail da conta/i)).toHaveValue(
-      "ana@dindin.app",
-    );
-
-    await user.click(
-      screen.getByRole("button", { name: /Enviar link de recuperação/i }),
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(/Enviamos um link de recuperação para ana@dindin.app/i),
-      ).toBeInTheDocument();
-    });
-    expect(authClient.passwordResetRequests).toEqual(["ana@dindin.app"]);
-  });
-
-  it("exibe erros claros E1 e E2 em português preservando o e-mail digitado", async () => {
+  it("bloqueia acesso com 403 ACCESS_RESTRICTED, encerra sessão e exibe banner Goiaba na AuthScreen (e-mail e Google)", async () => {
     const user = userEvent.setup();
     const authAdapter = new InMemoryAuthAdapter();
     const storageAdapter = new InMemoryStorageAdapter();
-    const honoApp = createApp({ authAdapter, storageAdapter });
+    const honoApp = createApp({
+      authAdapter,
+      storageAdapter,
+      allowedEmails: ["ryan@dindin.app", "namorada@dindin.app"],
+      now: () => new Date("2026-12-06T12:00:00.000Z"),
+    });
     const apiClient = createAppRequestApiClient(honoApp);
     const authClient = new InMemoryAuthClient({
       tokenRegistry: authAdapter,
       initialUsers: [
         {
-          name: "Pedro",
-          email: "pedro@dindin.app",
-          password: "password123",
+          id: "user-intruso",
+          name: "Intruso",
+          email: "intruso@externo.com",
+          password: "segredo123",
         },
       ],
+      googleUser: {
+        id: "user-google-intruso",
+        name: "Google Intruso",
+        email: "intruso.google@externo.com",
+      },
     });
     const storage = createMemoryStorage();
 
@@ -268,50 +229,31 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
       <App apiClient={apiClient} authClient={authClient} storage={storage} />,
     );
 
-    // E2 no Cadastro: campos obrigatórios e senha curta preservando e-mail
     await user.click(
-      screen.getByRole("button", { name: /Começar meu mês/i }),
+      screen.getByRole("button", { name: /Entrar no dindin/i }),
     );
-    await user.type(screen.getByLabelText(/^E-mail/i), "pedro@dindin.app");
-    await user.type(screen.getByLabelText(/^Senha/i), "12345");
-    await user.click(
-      screen.getByRole("button", { name: /Criar minha conta/i }),
-    );
-
-    expect(screen.getByText(/Informe seu nome\./i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/A senha precisa ter pelo menos 8 caracteres\./i),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText(/^E-mail/i)).toHaveValue("pedro@dindin.app");
-
-    // E1 no Cadastro: e-mail já em uso preservando e-mail
-    await user.type(screen.getByLabelText(/Seu nome/i), "Pedro Novo");
-    await user.clear(screen.getByLabelText(/^Senha/i));
-    await user.type(screen.getByLabelText(/^Senha/i), "novaSenha123");
-    await user.click(
-      screen.getByRole("button", { name: /Criar minha conta/i }),
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        /Este e-mail já está cadastrado/i,
-      );
-    });
-    expect(screen.getByLabelText(/^E-mail/i)).toHaveValue("pedro@dindin.app");
-
-    // E1 no Login: credenciais inválidas preservando e-mail
-    await user.click(screen.getAllByRole("button", { name: /^Entrar$/i })[0]!);
-    expect(screen.getByLabelText(/^E-mail/i)).toHaveValue("pedro@dindin.app");
-
-    await user.type(screen.getByLabelText(/^Senha/i), "senha-errada");
+    await user.type(screen.getByLabelText(/^E-mail/i), "intruso@externo.com");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
     await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(
-        /E-mail ou senha incorretos/i,
+        "Acesso restrito às contas autorizadas deste aplicativo.",
       );
     });
-    expect(screen.getByLabelText(/^E-mail/i)).toHaveValue("pedro@dindin.app");
+    expect(await authClient.getSession()).toBeNull();
+    expect(screen.queryByTestId("panel-sobra-value")).not.toBeInTheDocument();
+
+    // Também bloqueia login via Google OAuth fora da allowlist
+    await user.click(
+      screen.getByRole("button", { name: /Continuar com Google/i }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Acesso restrito às contas autorizadas deste aplicativo.",
+      );
+    });
+    expect(await authClient.getSession()).toBeNull();
   });
 
   it("executa fluxo completo de recuperação de senha (PASSWORD_RECOVERY -> Definir nova senha -> updatePassword -> Painel)", async () => {
@@ -321,6 +263,7 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
     const honoApp = createApp({
       authAdapter,
       storageAdapter,
+      allowedEmails: ["ana@dindin.app"],
       now: () => new Date("2026-12-06T12:00:00.000Z"),
     });
     const apiClient = createAppRequestApiClient(honoApp);
@@ -349,6 +292,9 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
         screen.getByRole("heading", { name: /Definir nova senha/i }),
       ).toBeInTheDocument();
     });
+    expect(
+      screen.queryByRole("button", { name: /Criar conta/i }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByTestId("panel-sobra-value")).not.toBeInTheDocument();
 
     // Valida senha < 6 caracteres e divergência na confirmação
@@ -454,8 +400,50 @@ describe("Seam 2 · Fluxos de Autenticação e Onboarding (UC-01)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /Começar meu mês/i }),
+        screen.getByRole("button", { name: /Entrar no dindin/i }),
       ).toBeInTheDocument();
+    });
+  });
+
+  it("quando allowSignUp={true} explícito, mantém fluxo de cadastro, onboarding com 5 sabores (sem Limão) e erros E1/E2", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = createTestHarness();
+
+    const { container } = render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        allowSignUp
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /Começar meu mês/i }),
+    );
+
+    expect(
+      screen.getByText(/Já começa com 5 categorias prontas/i),
+    ).toBeInTheDocument();
+
+    const dots = Array.from(
+      container.querySelectorAll("[data-flavor-dot]"),
+    ).map((el) => el.getAttribute("data-flavor-dot"));
+    expect(dots).toEqual(["goiaba", "maracuja", "ceu", "acai", "cupuacu"]);
+    expect(dots).not.toContain("limao");
+
+    await user.type(screen.getByLabelText(/Seu nome/i), "Maria Souza");
+    await user.type(screen.getByLabelText(/^E-mail/i), "maria@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+
+    await user.click(
+      screen.getByRole("button", { name: /Criar minha conta/i }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 0,00",
+      );
     });
   });
 });

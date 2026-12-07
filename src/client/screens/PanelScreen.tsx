@@ -46,6 +46,7 @@ export interface PanelScreenProps {
   onOpenCategories?: () => void;
   onSelectTab?: (tab: DockTab) => void;
   onCreateAccount?: () => void;
+  demoAuthLabel?: string;
   onResetDemo?: () => void;
   onBackHome?: () => void;
 }
@@ -94,6 +95,7 @@ export function PanelScreen({
   onOpenCategories,
   onSelectTab,
   onCreateAccount,
+  demoAuthLabel = "Criar conta",
   onResetDemo,
   onBackHome,
 }: PanelScreenProps) {
@@ -165,7 +167,7 @@ export function PanelScreen({
                 onClick={onCreateAccount}
                 className="font-semibold text-accent-limao-text hover:underline"
               >
-                Criar conta
+                {demoAuthLabel}
               </button>
             )}
             {onResetDemo && (

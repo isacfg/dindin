@@ -63,7 +63,7 @@ describe("Seam 2 · App Shell, Design System e Alternância de Tema", () => {
       screen.getByRole("img", { name: /Dindin Bot/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Começar meu mês/i }),
+      screen.getByRole("button", { name: /Entrar no dindin/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Ver painel com exemplo/i }),

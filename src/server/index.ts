@@ -11,6 +11,10 @@ import { createApp, DEFAULT_CORS_ORIGINS } from "./app.ts";
 export interface WorkerEnv {
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  ALLOWED_EMAILS?: string;
+  PLUGGY_ENCRYPTION_KEY?: string;
+  PLUGGY_WEBHOOK_SECRET?: string;
   CORS_ORIGINS?: string;
   ASSETS?: Fetcher;
 }
@@ -29,8 +33,20 @@ function resolveCorsOrigins(raw?: string): readonly string[] {
   return Array.from(new Set([...DEFAULT_CORS_ORIGINS, ...extra]));
 }
 
+function resolveAllowedEmails(raw?: string): readonly string[] | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  const parsed = raw
+    .split(",")
+    .map((email) => email.trim())
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : undefined;
+}
+
 function createWorkerApp(env: WorkerEnv) {
   const hasSupabase = Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY);
+  const allowedEmails = resolveAllowedEmails(env.ALLOWED_EMAILS);
 
   if (hasSupabase) {
     const config = {
@@ -43,6 +59,7 @@ function createWorkerApp(env: WorkerEnv) {
       createStorageForToken: (accessToken) =>
         new SupabaseStorageAdapter(config, accessToken),
       corsOrigins: resolveCorsOrigins(env.CORS_ORIGINS),
+      allowedEmails,
     });
   }
 
@@ -50,6 +67,7 @@ function createWorkerApp(env: WorkerEnv) {
     authAdapter: fallbackAuthAdapter,
     storageAdapter: fallbackStorageAdapter,
     corsOrigins: resolveCorsOrigins(env.CORS_ORIGINS),
+    allowedEmails,
   });
 }
 

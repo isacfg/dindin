@@ -1,6 +1,8 @@
 # Arquitetura e Stack — dindin
 
-Referência técnica oficial do **dindin** para guiar a implementação do MVP e sua evolução com custo mínimo de infraestrutura e alta testabilidade.
+Referência técnica oficial do **dindin** para o aplicativo **privado do casal** (uso fechado de 2 contas autorizadas) com **Visão de Casal** e integração **Open Finance Brasil via Meu Pluggy**, mantendo custo mínimo de infraestrutura e alta testabilidade.
+
+> **Nota de escopo:** monetização pública, cadastro aberto (`signUp` público), Mercado Pago e Google Play Billing foram arquivados após o pivô oficial registrado na [ADR-0003](./adr/0003-modo-privado-casal-e-integracao-meu-pluggy.md).
 
 ---
 
@@ -8,14 +10,13 @@ Referência técnica oficial do **dindin** para guiar a implementação do MVP e
 
 | Camada | Tecnologia | Papel no dindin |
 |---|---|---|
-| **Frontend (Web / PWA)** | **React + Vite + Tailwind CSS + TypeScript** | Interface mobile-first (`390×844`) fiel ao [DESIGN.md](../DESIGN.md) (*Gelado Fosco* e *Companion Noturno*), instalável como PWA (inclusive no iPhone). |
-| **App Android (Play Store)** | **Capacitor** | Empacota o mesmo código React/Vite para publicação na Google Play Store (conta já ativa) com acesso ao Google Play Billing. |
-| **API Backend** | **Hono (TypeScript)** em **Cloudflare Workers** | API HTTP dedicada (`/api/*`) concentrando regras de negócio, fechamento mensal, validação de payloads (Zod), pagamentos e webhooks. |
-| **Deploy & Hospedagem** | **Cloudflare Workers + Static Assets** (`@cloudflare/vite-plugin`) | Deploy unificado em 1 único Worker: assets estáticos entregues no edge sem consumir cota de CPU + rotas `/api/*` atendidas pelo Hono. |
-| **Banco de Dados & Auth** | **Supabase (Postgres + Auth)** | Persistência relacional com Row Level Security (RLS), autenticação por E-mail/Senha e Google OAuth. |
-| **Pagamentos Web** | **Mercado Pago** (Pix + Checkout/Preapproval) | Checkout de baixo custo no Brasil (~0,99% no Pix) com confirmação segura por webhook na API Hono. |
-| **Pagamentos Android** | **Google Play Billing** *(+ RevenueCat opcional)* | Assinaturas in-app na Play Store (15% fixo) sincronizadas na mesma tabela `subscriptions` do Supabase. |
-| **Testes & Qualidade** | **Vitest** (+ testes HTTP em memória do Hono) | TDD em fatias verticais nas seams públicas da API e do domínio compartilhado, seguindo [flow-development.md](./flow-development.md). |
+| **Frontend (Web / PWA)** | **React + Vite + Tailwind CSS + TypeScript** | Interface mobile-first (`390×844`) fiel ao [DESIGN.md](../DESIGN.md) (*Gelado Fosco* e *Companion Noturno*), instalável como PWA (iOS e Android), em modo privado fechado (`allowSignUp = false`). |
+| **App Android (opcional)** | **Capacitor** | Empacotamento opcional do mesmo código React/Vite para instalação privada nos aparelhos do casal. |
+| **API Backend** | **Hono (TypeScript)** em **Cloudflare Workers** | API HTTP dedicada (`/api/*`) concentrando trava de acesso (`ALLOWED_EMAILS`), regras de negócio, fechamento mensal, validação Zod, criptografia AES-256-GCM e sincronização/webhooks do **Meu Pluggy**. |
+| **Deploy & Agendamento** | **Cloudflare Workers + Static Assets + Cron Triggers** | Deploy unificado em 1 único Worker: assets estáticos servidos no edge + rotas `/api/*` e handler `scheduled` (Cron Trigger) atendidos pelo Hono/Worker sem necessidade de containers. |
+| **Banco de Dados & Auth** | **Supabase (Postgres + Auth)** | Persistência relacional com Row Level Security (RLS) compartilhado por **Espaço do Casal** (`households` / `household_members` com função `same_household`), além de Auth fechado (cadastro público desativado) com E-mail/Senha e Google OAuth. |
+| **Open Finance Brasil** | **Meu Pluggy (`https://api.pluggy.ai`)** | Sincronização automática de contas e cartões conectados em `meu.pluggy.ai`, com `clientSecret` cifrado em repouso (AES-256-GCM), webhook assinado (`X-Pluggy-Signature`) e reconciliação periódica por Cron Trigger. |
+| **Testes & Qualidade** | **Vitest** (+ testes HTTP `app.request()` e React) | TDD em fatias verticais nas duas seams públicas (Seam 1: API Hono com adapters in-memory; Seam 2: React contra `app.request()` / `localStorage`), seguindo [flow-development.md](./flow-development.md). |
 
 ---
 
@@ -23,38 +24,35 @@ Referência técnica oficial do **dindin** para guiar a implementação do MVP e
 
 ```mermaid
 flowchart LR
-    Web["Web / PWA (iOS & Desktop)"] --> Edge["Cloudflare Worker Único"]
-    App["App Android (Capacitor / Play Store)"] -->|"/api/* (Bearer JWT)"| Edge
+    Web["Web / PWA (iOS & Android do Casal)"] --> Edge["Cloudflare Worker Único"]
+    App["App Android Privado (Capacitor)"] -->|"/api/* (Bearer JWT)"| Edge
 
     subgraph Cloudflare["Cloudflare Edge"]
         Edge -->|"Arquivos estáticos / SPA"| Assets["Static Assets (React + Vite)"]
-        Edge -->|"/api/*"| API["API Hono (TypeScript)"]
+        Edge -->|"/api/*"| API["API Hono (ALLOWED_EMAILS + Regras)"]
+        Cron["Cloudflare Cron Trigger"] -->|"Sincronização periódica"| API
     end
 
-    Web & App -->|"Login E-mail / Google"| SupaAuth["Supabase Auth"]
-    API -->|"Valida JWT + Queries"| SupaDB["Supabase Postgres (RLS)"]
-    API -->|"Pix / Assinatura + Webhooks"| MP["Mercado Pago"]
-    App -->|"In-App Billing"| Play["Google Play Billing"]
-    Play -->|"Webhook (direto ou RevenueCat)"| API
-    API -.->|"Fase 2 (pós-validação)"| OF["Open Finance (Pluggy / Belvo)"]
+    Web & App -->|"Login fechado (E-mail / Google)"| SupaAuth["Supabase Auth (Signups OFF)"]
+    API -->|"Valida JWT + Allowlist + RLS same_household"| SupaDB["Supabase Postgres (households, entries, pluggy)"]
+    API <-->|"API + clientSecret AES-256-GCM"| Pluggy["Meu Pluggy (api.pluggy.ai)"]
+    Pluggy -->|"Webhook X-Pluggy-Signature"| API
 ```
 
 ---
 
-## Estrutura planejada do repositório
-
-Quando iniciarmos a implementação (seguindo [flow-development.md](./flow-development.md)), o projeto seguirá um monólito modular TypeScript em repositório único:
+## Estrutura do repositório
 
 ```text
 dindin/
 ├── src/
-│   ├── client/              # App React + Vite + Tailwind (telas, componentes do DESIGN.md, PWA)
-│   ├── server/              # API Hono (middlewares de auth, rotas /api/*, serviços, webhooks)
-│   └── shared/              # Contratos Zod, tipos de domínio e cálculos puros (Sobra, Tubo de Sobra)
+│   ├── client/              # App React + Vite + Tailwind (telas, Modo Exemplo, login fechado, Visão de Casal)
+│   ├── server/              # API Hono (middleware auth + ALLOWED_EMAILS, rotas /api/*, serviços, criptografia & sync Pluggy)
+│   └── shared/              # Contratos Zod, tipos de domínio e cálculos puros (Sobra, Tubo de Sobra, faturas)
 ├── supabase/
-│   └── migrations/          # Schema SQL versionado, RLS e triggers de onboarding (5 categorias padrão)
-├── capacitor.config.ts      # Configuração do build Android para Google Play Store
-├── wrangler.jsonc           # Configuração do Cloudflare Worker + Static Assets
+│   └── migrations/          # Schema SQL versionado, households/household_members, RLS same_household e tabelas Pluggy
+├── capacitor.config.ts      # Configuração opcional de build Android
+├── wrangler.jsonc           # Configuração do Cloudflare Worker + Static Assets (+ Cron Triggers)
 └── vite.config.ts           # Integração Vite + @cloudflare/vite-plugin
 ```
 
@@ -62,38 +60,35 @@ dindin/
 
 ## Decisões de arquitetura e segurança
 
-### 1. API Hono centralizada + Supabase como Postgres e Auth
-- **Por que não "só frontend falando direto com o banco":** centralizar regras de negócio, fechamento mensal, validação de assinaturas, webhooks do **Mercado Pago**, **Google Play Billing** e futuro **Open Finance** em uma API HTTP limpa melhora a testabilidade (`/tdd` na seam HTTP) e evita espalhar lógica entre front, SQL e funções isoladas.
-- **Segurança em camadas:** o cliente autentica no **Supabase Auth** e envia `Authorization: Bearer <jwt>` para `/api/*`. O middleware do Hono valida o JWT em toda rota protegida e opera no Postgres respeitando o `user_id` do usuário (com **RLS ativo no Supabase** como camada extra de proteção).
-- **Segredos isolados:** chaves privadas (`MERCADOPAGO_ACCESS_TOKEN`, segredo de webhook, `SUPABASE_SERVICE_ROLE_KEY` apenas para webhooks) vivem exclusivamente nos secrets da Cloudflare (`wrangler secret`), nunca no bundle do frontend nem no APK.
+### 1. Acesso privado fechado (`ALLOWED_EMAILS` + Supabase Auth)
+- **Duas travas independentes:**
+  1. No **Supabase Auth**, o cadastro público (*Allow new users to sign up*) permanece **desligado**; apenas as 2 contas do casal são criadas manualmente no painel (*Authentication → Users*).
+  2. Na **API Hono** (`src/server/middleware/auth.ts`), após validar o JWT, o middleware verifica a variável secreta `ALLOWED_EMAILS` (lista separada por vírgula, normalizada com `trim().toLowerCase()`). Qualquer usuário autenticado (inclusive via Google OAuth) cujo e-mail não esteja na allowlist recebe **HTTP `403`** com `error.code = "ACCESS_RESTRICTED"`, e o frontend encerra a sessão automaticamente exibindo o alerta Goiaba na tela de login.
+- **Interface fechada por padrão:** `App` (`allowSignUp = false`), `HomeScreen` (`privateMode = true`) e `AuthScreen` (`allowSignUp = false`) ocultam qualquer fluxo público de cadastro e exibem o selo discreto `"Acesso privado do casal"`.
 
-### 2. Deploy unificado na Cloudflare (sem Containers no MVP)
-- **Workers Static Assets + Hono:** o `@cloudflare/vite-plugin` compila cliente e servidor em um único artefato deployável via `wrangler deploy` ou integração contínua com `ryanpaulista/dindin` no GitHub.
-- **CORS Web vs Android:** na Web, front e API rodam no mesmo domínio (sem CORS); para o app Android empacotado com Capacitor, a API libera CORS explicitamente para a origem do app (`https://localhost` / `capacitor://localhost`) e o build Android usa `VITE_API_BASE_URL` apontando para o domínio de produção.
-- **Por que Workers puro e não Cloudflare Containers agora:**
-  - *Cloudflare Containers* exige plano pago (**Workers Paid — US$ 5/mês**) + cobrança por uso, sem faixa gratuita.
-  - O Worker puro roda no **plano Free (R$ 0 — até 100 mil req/dia na API + estáticos ilimitados)** com cold start próximo de zero e atende integralmente a carga financeira do **dindin**.
-  - **Portabilidade sem lock-in:** como o Hono segue o padrão Web `Request`/`Response`, o mesmo código da API pode ser empacotado em um container Docker (Node.js/Bun) em qualquer provedor no futuro com ~5 linhas de adaptador, caso um dia surja necessidade real de container.
+### 2. Visão de Casal via `households` / `household_members` e RLS (`same_household`)
+- Os dois usuários autorizados pertencem ao mesmo **Espaço do Casal (Household)** nas tabelas `households` e `household_members` (com trava estrutural de até 2 membros por household).
+- As políticas de **Row Level Security (RLS)** no Supabase Postgres usam a função `same_household(owner_user_id)` para autorizar leitura e operação colaborativa entre os dois membros do mesmo household em `categories`, `cards`, `entries`, `recurrences`, `connected_accounts`, `pluggy_connections` e `categorization_rules`.
+- Na leitura do painel e do fechamento, o **Escopo de Visualização** (`Casal | Meu | Parceiro(a)`) filtra os lançamentos por titularidade (`user_id`) dentro do household, preservando a mesma matemática do **Tubo de Sobra**.
 
-### 3. Assinaturas unificadas entre canais
-- **Web/PWA (Mercado Pago)** e **Android (Google Play Billing)** gravam na mesma tabela `subscriptions` no Supabase (vinculada ao `user_id`).
-- O acesso a recursos pagos sempre é verificado pelo backend/API a partir dessa fonte única da verdade, garantindo que quem assina pelo site acesse o app Android liberado e vice-versa.
+### 3. Segurança da integração **Meu Pluggy** (Open Finance Brasil)
+- **Segredo cifrado em repouso (AES-256-GCM):** cada membro cadastra `clientId`, `clientSecret` e `itemId` obtidos no `dashboard.pluggy.ai` / `meu.pluggy.ai`. Antes de persistir no Postgres, a API Hono cifra o `clientSecret` usando **Web Crypto AES-256-GCM** com IV aleatório por registro e a chave `PLUGGY_ENCRYPTION_KEY` (armazenada exclusivamente em `wrangler secret`). O `clientSecret` jamais é retornado em respostas da API nem exposto no bundle frontend (`VITE_*`).
+- **Sincronização idempotente (`external_id`):** toda transação importada do Meu Pluggy grava um `external_id` único por conta/transação. Reenvios de webhook ou execuções de Cron Trigger fazem *upsert* idempotente sem duplicar lançamentos.
+- **Anti-dupla-contagem (`is_ignored`) e `manual_override`:**
+  - Transferências internas entre contas do casal, pagamentos de fatura de cartão e estornos podem ser marcados automaticamente (por regra) ou manualmente com `is_ignored = true`, ficando fora das somas de entradas, gastos, **Categorias**, **Faturas** e **Tubo de Sobra**.
+  - Qualquer ajuste manual feito pelo casal em um lançamento importado (troca de **Categoria**, descrição ou marcação `is_ignored`) ativa `manual_override = true`, garantindo que sincronizações futuras nunca sobrescrevam a curadoria do usuário.
+- **Webhook assinado + Cron Trigger:**
+  - O endpoint de webhook valida a assinatura no header **`X-Pluggy-Signature`** usando `PLUGGY_WEBHOOK_SECRET` (comparação segura em tempo constante) antes de disparar a sincronização usando `SUPABASE_SERVICE_ROLE_KEY` restrita ao servidor.
+  - Um **Cloudflare Cron Trigger** complementa o webhook para manter saldos e faturas atualizados mesmo se algum evento falhar.
 
-### 4. Checklist obrigatório de segurança em pagamentos (Mercado Pago)
-Toda implementação de checkout, assinatura ou webhook do Mercado Pago deve cumprir as 6 travas abaixo:
-- **Zero dado de cartão nos nossos servidores (PCI DSS / SAQ-A):** utilizar apenas **Checkout Pro**, **Checkout Transparente com Secure Fields** ou **Pix**; nunca trafegar, logar ou persistir número de cartão ou CVV no Worker ou no Supabase.
-- **Isolamento de credenciais e ambientes:** `MERCADOPAGO_ACCESS_TOKEN` e `MERCADOPAGO_WEBHOOK_SECRET` ficam exclusivamente em `wrangler secret` (nunca em código, `.git`, variáveis `VITE_*` ou APK); apenas a `Public Key` pode existir no frontend. Desenvolvimento e homologação usam estritamente credenciais de **Teste** (sandbox).
-- **Preço e liberação somente no servidor:** o frontend envia apenas `plan_id` (nunca o valor em reais); a API Hono resolve o preço oficial no servidor. A `back_url` de retorno nunca libera plano — apenas consulta o estado confirmado no banco.
-- **Validação dupla em Webhooks (`/api/webhooks/mercadopago`):**
-  1. Verificar assinatura HMAC-SHA256 do header `x-signature` sobre `id:<payment_id>;request-id:<x-request-id>;ts:<ts>;` com comparação em tempo constante e janela de tolerância de `ts` (anti-*replay*).
-  2. Consultar a API do Mercado Pago na fonte para confirmar `status` (`approved` / `authorized`), valor exato pago e `external_reference` (`user_id` + `plan_id`) antes de atualizar o banco, respondendo `HTTP 200` rapidamente sobre HTTPS.
-- **Idempotência ponta a ponta:** enviar `X-Idempotency-Key` único por tentativa de cobrança ao criar pagamentos e registrar eventos/IDs de pagamento com restrição `UNIQUE` no Postgres para tolerar reenvios de webhook sem duplicidade.
-- **RLS somente leitura para o cliente + Quality Evaluation:** no Supabase, o usuário autenticado tem apenas `SELECT` em `subscriptions` (`auth.uid() = user_id`), sem escrita pelo frontend; aplicar rate limiting na Cloudflare nas rotas de criação de checkout/Pix e validar a integração via `quality_checklist` / `quality_evaluation` no MCP do Mercado Pago antes de ativar produção.
+### 4. Deploy unificado na Cloudflare (sem Containers)
+- O `@cloudflare/vite-plugin` empacota o frontend React/Vite (Workers Static Assets) e a API Hono no mesmo Worker, rodando dentro da faixa gratuita da Cloudflare sem custos de container nem cold starts pesados.
+- As variáveis sensíveis (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_EMAILS`, `PLUGGY_ENCRYPTION_KEY`, `PLUGGY_WEBHOOK_SECRET`) vivem exclusivamente em `wrangler secret` (produção) ou `.dev.vars` (local, ignorado no Git).
 
 ---
 
 ## Estratégia de testes (alinhada ao TDD)
 
-- **Seam principal de backend:** testar a API Hono diretamente em memória via `app.request('/api/...')` com banco/repositório isolado, validando status HTTP, contratos JSON, regras de cálculo de saldo e validação de webhooks sem acoplar testes a detalhes internos.
-- **Domínio compartilhado (`src/shared/`):** testes puros para regras matemáticas críticas (`totalGanhos`, `totalGastos`, `sobra`, saldo negativo, percentuais por categoria e proporções do **Tubo de Sobra**).
-- **Frontend:** verificação visual mobile (`390×844`) em ambos os temas (*Gelado Fosco* e *Companion Noturno*) e testes de fluxo nos caminhos críticos.
+- **Seam 1 (Backend Hono):** testar rotas `/api/*` diretamente em memória via `app.request()` com adapters in-memory de Auth e Storage, validando status HTTP, contratos JSON, trava `ALLOWED_EMAILS` (`403 ACCESS_RESTRICTED`), cálculos de sobra, criptografia e regras de sincronização Pluggy.
+- **Seam 2 (Frontend React):** renderizar `<App />` no `jsdom` conectado ao Hono via `createAppRequestApiClient(app)` e `InMemoryAuthClient`, cobrindo o Modo Privado, `403 ACCESS_RESTRICTED`, Modo Exemplo isolado, Visão de Casal e conexões Open Finance.
+- **Domínio compartilhado (`src/shared/`):** testes puros para regras matemáticas (`totalGanhos`, `totalGastos`, `sobra`, `is_ignored`, percentuais por categoria e proporções do **Tubo de Sobra**).
