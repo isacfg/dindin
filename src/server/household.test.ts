@@ -454,6 +454,77 @@ describe("Seam 1 · Visão de Casal: Households e Filtro (?owner=all|me|partner)
       description: "Condomínio atualizado",
     });
 
+    // Ryan pode editar lançamento de Julia com categoria homônima dele -> mapeia para a categoria equivalente de Julia
+    const crossCategoryEdit = await app.request(`/api/entries/${juliaMoradia.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        categoryId: ryanCats.get("Mercado"),
+      }),
+    });
+    expect(crossCategoryEdit.status).toBe(200);
+    const crossCategoryBody = (await crossCategoryEdit.json()) as {
+      entry: { userId: string; categoryId: string };
+    };
+    expect(crossCategoryBody.entry.userId).toBe("user-julia");
+    expect(crossCategoryBody.entry.categoryId).toBe(juliaCats.get("Mercado"));
+
+    // Se Ryan passar uma categoria exclusiva dele (ex.: "Pets") que Julia não tem, mapeia para "Outros" de Julia
+    const ryanCustomCatRes = await app.request("/api/categories", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Pets", icon: "paw-print", flavor: "goiaba" }),
+    });
+    expect(ryanCustomCatRes.status).toBe(201);
+    const { category: ryanPets } = (await ryanCustomCatRes.json()) as {
+      category: { id: string };
+    };
+
+    const fallbackCatEdit = await app.request(`/api/entries/${juliaMoradia.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        categoryId: ryanPets.id,
+      }),
+    });
+    expect(fallbackCatEdit.status).toBe(200);
+    const fallbackCatBody = (await fallbackCatEdit.json()) as {
+      entry: { userId: string; categoryId: string };
+    };
+    const juliaCatsAfterRes = await app.request("/api/categories", {
+      headers: { Authorization: "Bearer token-julia" },
+    });
+    const juliaCatsAfter = (
+      (await juliaCatsAfterRes.json()) as {
+        categories: Array<{ id: string; userId: string; name: string }>;
+      }
+    ).categories;
+    const juliaOutros = juliaCatsAfter.find((c) => c.name === "Outros");
+    expect(juliaOutros).toBeDefined();
+    expect(fallbackCatBody.entry.categoryId).toBe(juliaOutros!.id);
+
+    // Restaura Moradia usando a própria categoria de Julia diretamente
+    const restoreMoradia = await app.request(`/api/entries/${juliaMoradia.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        categoryId: juliaCats.get("Moradia"),
+      }),
+    });
+    expect(restoreMoradia.status).toBe(200);
+
     // Ryan pode excluir lançamento de Julia
     const partnerDelete = await app.request(`/api/entries/${juliaMoradia.id}`, {
       method: "DELETE",

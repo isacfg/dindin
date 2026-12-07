@@ -588,6 +588,17 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       }
     }
 
+    if (input.externalSource != null && input.externalId != null) {
+      const existingExternal = await this.findEntryByExternalId(
+        userId,
+        input.externalSource,
+        input.externalId,
+      );
+      if (existingExternal) {
+        return existingExternal;
+      }
+    }
+
     const timestamp = now.toISOString();
     const entry: Entry = {
       id: crypto.randomUUID(),
@@ -922,21 +933,22 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return { ...conn };
   }
 
-  async findPluggyConnectionByItemId(
+  async findPluggyConnectionsByItemId(
     pluggyItemId: string,
-  ): Promise<PluggyConnectionRecord | null> {
+  ): Promise<PluggyConnectionRecord[]> {
+    const matches: PluggyConnectionRecord[] = [];
     for (const conn of this.pluggyConnections.values()) {
       if (conn.pluggyItemId === pluggyItemId) {
-        return { ...conn };
+        matches.push({ ...conn });
       }
     }
-    return null;
+    return matches;
   }
 
   async listAllActivePluggyConnections(): Promise<PluggyConnectionRecord[]> {
-    return Array.from(this.pluggyConnections.values())
-      .filter((conn) => conn.status !== "error")
-      .map((conn) => ({ ...conn }));
+    return Array.from(this.pluggyConnections.values()).map((conn) => ({
+      ...conn,
+    }));
   }
 
   async createPluggyConnection(

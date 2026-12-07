@@ -805,6 +805,7 @@ export const pluggyCategoryRuleSchema = z.object({
   userId: z.string(),
   matchPattern: z.string(),
   categoryId: z.string(),
+  categoryName: z.string().optional(),
   createdAt: z.string(),
 });
 

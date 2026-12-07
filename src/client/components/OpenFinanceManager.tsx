@@ -612,7 +612,7 @@ export function OpenFinanceManager({
             <p className="mt-1.5 text-[13px] leading-[1.45] text-ink-muted">
               Conecte suas contas em meu.pluggy.ai e informe seu Client ID,
               Client Secret e Item ID obtidos no dashboard.pluggy.ai para
-              importar faturas e movimentações automaticamente.
+              importar faturas e lançamentos automaticamente.
             </p>
             <p className="mt-2 text-[12px] leading-[1.4] text-ink-muted">
               Seu Client Secret é cifrado com AES-256-GCM no servidor e nunca
@@ -650,7 +650,7 @@ export function OpenFinanceManager({
                         </span>{" "}
                         · <span>ID {conn.clientIdPreview}</span>
                       </p>
-                      <p className="mt-0.5 text-[11px] font-medium text-ink-soft">
+                      <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                         {formatSyncTimestamp(conn.lastSyncedAt)}
                       </p>
                     </div>
@@ -802,7 +802,9 @@ export function OpenFinanceManager({
             >
               {rules.map((rule) => {
                 const categoryName =
-                  categoryNameById.get(rule.categoryId) ?? "Categoria";
+                  rule.categoryName ??
+                  categoryNameById.get(rule.categoryId) ??
+                  "Categoria";
                 const isBusy = Boolean(busyRuleIds[rule.id]);
                 return (
                   <li

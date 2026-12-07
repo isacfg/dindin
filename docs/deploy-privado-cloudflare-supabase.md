@@ -105,6 +105,6 @@ Anote a URL pública publicada pelo Worker (ex.: `https://dindin.seu-subdominio.
    - `clientSecret`
    - `itemId` de cada conexão bancária conectada
 3. *(Opcional para tempo real)* No painel da Pluggy, aponte o webhook de transações para `https://dindin.seu-subdominio.workers.dev/api/webhooks/pluggy` usando o mesmo segredo de `PLUGGY_WEBHOOK_SECRET`.
-4. Abra o **dindin** no celular, toque em **Entrar no dindin** e faça login com uma das 2 contas autorizadas.
-5. Acesse a tela **Conexões Open Finance** dentro do app, informe rótulo, `clientId`, `clientSecret`, `itemId` e titularidade (**Meu** ou **Parceiro(a)**) e salve.
-6. O dindin cifrará o `clientSecret` com **AES-256-GCM**, descobrirá as **Contas Conectadas** e sincronizará seus lançamentos automaticamente.
+4. Abra o **dindin** no celular, toque em **Entrar no dindin** e faça login na sua conta autorizada (cada membro do casal cadastra suas próprias conexões na sua respectiva conta).
+5. Acesse **Preferências e conta → Open Finance (Meu Pluggy) → + Conectar banco**, informe o apelido da conexão, `clientId`, `clientSecret` e `itemId` e salve.
+6. O dindin validará as credenciais na Pluggy, cifrará o `clientSecret` com **AES-256-GCM** e descobrirá suas **Contas Conectadas** e cartões automaticamente. Em seguida, toque em **Sincronizar agora** (ou aguarde o Webhook/Cron Trigger) para importar os lançamentos.

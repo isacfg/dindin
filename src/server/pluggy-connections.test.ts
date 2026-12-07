@@ -720,4 +720,88 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
       code: "PLUGGY_ITEM_NOT_FOUND",
     } satisfies Partial<PluggyAdapterError>);
   });
+
+  it("HttpPluggyAdapter pagina /bills (pageSize=100, totalPages) e não armazena clientSecret em texto plano no cache", async () => {
+    let authCalls = 0;
+    const requestedUrls: string[] = [];
+
+    const adapter = new HttpPluggyAdapter({
+      baseUrl: "https://api.pluggy.test",
+      now: () => 1_000_000,
+      fetchImpl: async (input) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        if (url === "https://api.pluggy.test/auth") {
+          authCalls += 1;
+          return new Response(JSON.stringify({ apiKey: `key-${authCalls}` }), {
+            status: 200,
+          });
+        }
+        if (url.includes("/bills?") && url.includes("page=1")) {
+          return new Response(
+            JSON.stringify({
+              page: 1,
+              totalPages: 2,
+              results: [
+                {
+                  id: "bill-1",
+                  dueDate: "2026-11-10T00:00:00.000Z",
+                  totalAmount: 100,
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("/bills?") && url.includes("page=2")) {
+          return new Response(
+            JSON.stringify({
+              page: 2,
+              totalPages: 2,
+              results: [
+                {
+                  id: "bill-2",
+                  dueDate: "2026-12-10T00:00:00.000Z",
+                  totalAmount: 250,
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+
+    const credsA = { clientId: "cid-shared", clientSecret: "secret-alpha-plaintext" };
+    const credsB = { clientId: "cid-shared", clientSecret: "secret-beta-plaintext" };
+
+    const bills = await adapter.listBills(credsA, "acc-cc-1");
+    expect(bills.map((b) => b.id)).toEqual(["bill-1", "bill-2"]);
+    expect(
+      requestedUrls.some(
+        (u) => u.includes("/bills?") && u.includes("page=1") && u.includes("pageSize=100"),
+      ),
+    ).toBe(true);
+    expect(
+      requestedUrls.some(
+        (u) => u.includes("/bills?") && u.includes("page=2") && u.includes("pageSize=100"),
+      ),
+    ).toBe(true);
+    expect(authCalls).toBe(1);
+
+    // Segredo diferente para o mesmo clientId reautentica; cache não contém plaintext
+    await adapter.listBills(credsB, "acc-cc-1");
+    expect(authCalls).toBe(2);
+
+    const internalCache = (
+      adapter as unknown as { apiKeyCache: Map<string, unknown> }
+    ).apiKeyCache;
+    const serializedCache = JSON.stringify(Array.from(internalCache.entries()));
+    expect(serializedCache).not.toContain("secret-alpha-plaintext");
+    expect(serializedCache).not.toContain("secret-beta-plaintext");
+    for (const key of internalCache.keys()) {
+      expect(key).toMatch(/^[a-f0-9]{64}$/);
+    }
+  });
 });

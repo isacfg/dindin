@@ -81,9 +81,82 @@ create trigger household_members_cleanup_empty
   after delete on public.household_members
   for each row execute function public.cleanup_empty_household_after_member_delete();
 
+-- Impede em nível de tabela que qualquer household ultrapasse 2 membros
+create or replace function public.enforce_household_max_two_members()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_member_count integer;
+begin
+  perform 1
+    from public.households h
+   where h.id = new.household_id
+     for update;
+
+  select count(*)
+    into v_member_count
+    from public.household_members hm
+   where hm.household_id = new.household_id;
+
+  if v_member_count >= 2 then
+    raise exception 'HOUSEHOLD_FULL';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists household_members_max_two on public.household_members;
+create trigger household_members_max_two
+  before insert on public.household_members
+  for each row execute function public.enforce_household_max_two_members();
+
 -- ---------------------------------------------------------------------------
--- 3. RPC atômica para entrar no household por código (limite de 2 membros)
+-- 3. RPCs atômicas para criar household com owner e entrar por código (limite de 2 membros)
 -- ---------------------------------------------------------------------------
+create or replace function public.create_household_with_owner(
+  p_name text,
+  p_invite_code text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_household_id uuid;
+  v_name text := coalesce(nullif(btrim(p_name), ''), 'Nosso dindin');
+  v_invite_code text := upper(btrim(coalesce(p_invite_code, '')));
+begin
+  if v_user_id is null then
+    raise exception 'UNAUTHORIZED';
+  end if;
+
+  if exists (
+    select 1
+      from public.household_members
+     where user_id = v_user_id
+  ) then
+    raise exception 'ALREADY_IN_HOUSEHOLD';
+  end if;
+
+  insert into public.households (name, invite_code, created_by)
+  values (v_name, v_invite_code, v_user_id)
+  returning id into v_household_id;
+
+  insert into public.household_members (household_id, user_id, role)
+  values (v_household_id, v_user_id, 'owner');
+
+  return v_household_id;
+end;
+$$;
+
+grant execute on function public.create_household_with_owner(text, text) to authenticated;
+
 create or replace function public.join_household_by_code(p_invite_code text)
 returns uuid
 language plpgsql
@@ -144,7 +217,7 @@ alter table public.household_members enable row level security;
 drop policy if exists "households_select_member" on public.households;
 create policy "households_select_member"
   on public.households for select
-  using (id = public.current_household_id() or created_by = auth.uid());
+  using (id = public.current_household_id());
 
 drop policy if exists "households_insert_owner" on public.households;
 create policy "households_insert_owner"
@@ -154,13 +227,40 @@ create policy "households_insert_owner"
 drop policy if exists "households_update_owner" on public.households;
 create policy "households_update_owner"
   on public.households for update
-  using (created_by = auth.uid())
-  with check (created_by = auth.uid());
+  using (
+    id = public.current_household_id()
+    and exists (
+      select 1
+        from public.household_members hm
+       where hm.household_id = households.id
+         and hm.user_id = auth.uid()
+         and hm.role = 'owner'
+    )
+  )
+  with check (
+    id = public.current_household_id()
+    and exists (
+      select 1
+        from public.household_members hm
+       where hm.household_id = households.id
+         and hm.user_id = auth.uid()
+         and hm.role = 'owner'
+    )
+  );
 
 drop policy if exists "households_delete_owner" on public.households;
 create policy "households_delete_owner"
   on public.households for delete
-  using (created_by = auth.uid());
+  using (
+    id = public.current_household_id()
+    and exists (
+      select 1
+        from public.household_members hm
+       where hm.household_id = households.id
+         and hm.user_id = auth.uid()
+         and hm.role = 'owner'
+    )
+  );
 
 drop policy if exists "household_members_select_same" on public.household_members;
 create policy "household_members_select_same"
@@ -168,17 +268,6 @@ create policy "household_members_select_same"
   using (household_id = public.current_household_id() or user_id = auth.uid());
 
 drop policy if exists "household_members_insert_self" on public.household_members;
-create policy "household_members_insert_self"
-  on public.household_members for insert
-  with check (
-    user_id = auth.uid()
-    and exists (
-      select 1
-        from public.households h
-       where h.id = household_id
-         and h.created_by = auth.uid()
-    )
-  );
 
 drop policy if exists "household_members_delete_self" on public.household_members;
 create policy "household_members_delete_self"

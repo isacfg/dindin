@@ -1,17 +1,17 @@
 # UC-13 · Conectar bancos e sincronizar transações via Meu Pluggy
 
 - **Ator:** Membro autorizado do casal
-- **Telas:** `04 · Ganho & Fechamento` → **Conexões Open Finance** / **Últimos lançamentos** / **Regras de Categorização**
+- **Telas:** `Preferências & Conta` ou `04 · Ganho & Fechamento` → **Open Finance (Meu Pluggy)** / **Últimos lançamentos** / **Regras de Categorização**
 - **Referência arquitetural:** [ADR-0003](../adr/0003-modo-privado-casal-e-integracao-meu-pluggy.md)
-- **Objetivo:** Conectar contas bancárias e cartões do casal via **Meu Pluggy (`meu.pluggy.ai`)** para importar entradas e gastos automaticamente, evitando dupla contagem e preservando ajustes manuais.
+- **Objetivo:** Conectar contas bancárias e cartões de cada membro do casal via **Meu Pluggy (`meu.pluggy.ai`)** para importar entradas e gastos automaticamente, evitando dupla contagem e preservando ajustes manuais.
 - **Pré-condição:** O membro do casal já conectou sua instituição financeira no `meu.pluggy.ai` e obteve `clientId`, `clientSecret` e `itemId` no `dashboard.pluggy.ai`.
 
 ## Fluxo principal (Cadastrar conexão e sincronizar)
-1. O usuário acessa a seção **Conexões Open Finance** no dindin.
-2. Informa um rótulo para a conexão (ex.: *"Nubank + Itaú — Ryan"*), `clientId`, `clientSecret` e `itemId`, além da atribuição padrão de titularidade (**Meu** ou **Parceiro(a)**).
-3. Ao salvar, a API Hono cifra o `clientSecret` usando **AES-256-GCM** (`PLUGGY_ENCRYPTION_KEY`), armazena a **Conexão Open Finance** no **Espaço do Casal** e executa a primeira sincronização contra `https://api.pluggy.ai`.
-4. O sistema descobre as **Contas Conectadas** (conta corrente, poupança, cartão de crédito), vincula opcionalmente cartões de crédito a um **Cartão** do dindin e importa as movimentações da **Competência** de forma idempotente via `external_id`.
-5. Para cada nova movimentação importada, o motor aplica as **Regras de Categorização** do **Espaço do Casal** (atribuindo **Categoria** ou marcando `is_ignored`) e reflete os valores imediatamente no **Painel do Mês** e no **Tubo de Sobra**.
+1. Cada membro do casal acessa **Open Finance (Meu Pluggy)** na sua própria conta logada do dindin e toca em **+ Conectar banco**.
+2. Informa um apelido para a conexão (ex.: *"Meu Nubank"*), `clientId`, `clientSecret` e `itemId` (as contas descobertas pertencem automaticamente ao usuário logado; o parceiro conecta suas próprias instituições na conta dele).
+3. Ao salvar, a API Hono valida as credenciais na `https://api.pluggy.ai`, cifra o `clientSecret` usando **AES-256-GCM** (`PLUGGY_ENCRYPTION_KEY`), persiste a conexão em `pluggy_connections` (isolada por `auth.uid() = user_id`) e descobre automaticamente as **Contas Conectadas** (`pluggy_accounts`, criando ou vinculando **Cartões** do dindin para contas `CREDIT`).
+4. Em seguida, o usuário aciona **Sincronizar agora** (ou aguarda a execução do Webhook / Cron Trigger) para importar os lançamentos da **Competência** de forma idempotente via `external_id`.
+5. Para cada novo lançamento importado, o motor aplica as **Regras de Categorização** do **Espaço do Casal** (`pluggy_category_rules`) ou heurísticas automáticas, marca pagamentos de fatura e transferências internas entre contas do casal como `is_ignored = true` e reflete os valores imediatamente no **Painel do Mês** e no **Tubo de Sobra**.
 
 ## Fluxo principal (Sincronização contínua e curadoria)
 1. Quando chegam novas transações ou atualizações no banco, o Pluggy envia um webhook assinado (`X-Pluggy-Signature`), validado pela API com `PLUGGY_WEBHOOK_SECRET`, e o **Cloudflare Cron Trigger** executa reconciliação periódica de segurança.
@@ -20,8 +20,8 @@
 4. O usuário também pode criar ou editar **Regras de Categorização** (ex.: *"Sempre que descrição contiver `IFOOD`, categorizar em Lazer"* ou *"Transferência entre nós → ignorar"*).
 
 ## Fluxos alternativos e exceções
-- **A1 (Sincronização manual sob demanda):** Na tela de **Conexões Open Finance**, o usuário pode tocar em **Sincronizar agora** para puxar imediatamente novas movimentações sem aguardar o próximo ciclo do Cron Trigger.
-- **A2 (Lançamento manual complementar):** Gastos em dinheiro vivo ou combinações informais continuam podendo ser lançados normalmente pela tela `03 · Lançar Gasto`, coexistindo sem conflito com as movimentações sincronizadas.
+- **A1 (Sincronização manual sob demanda):** Na tela de **Open Finance (Meu Pluggy)** (ou pelo botão rápido no cabeçalho do Painel), o usuário pode tocar em **Sincronizar agora** para puxar imediatamente novos lançamentos sem aguardar o próximo ciclo do Cron Trigger.
+- **A2 (Lançamento manual complementar):** Gastos em dinheiro vivo ou combinações informais continuam podendo ser lançados normalmente pela tela `03 · Lançar Gasto`, coexistindo sem conflito com os lançamentos sincronizados.
 - **E1 (Credenciais inválidas ou `itemId` expirado no Pluggy):** Se a API do Meu Pluggy retornar erro de autenticação ou item desconectado, o sistema registra o status de erro na conexão sem apagar os lançamentos já importados e orienta o usuário a renovar o consentimento no `meu.pluggy.ai`.
 - **E2 (Assinatura de webhook inválida):** Requisições no endpoint de webhook sem `X-Pluggy-Signature` válido são rejeitadas com HTTP `401` antes de qualquer escrita no banco.
 

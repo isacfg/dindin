@@ -99,11 +99,22 @@ export interface PluggyAdapter {
 const DEFAULT_PLUGGY_BASE_URL = "https://api.pluggy.ai";
 const API_KEY_TTL_MS = 100 * 60 * 1000;
 const TRANSACTIONS_PAGE_SIZE = 500;
+const BILLS_PAGE_SIZE = 100;
 
 interface CachedApiKey {
   apiKey: string;
-  clientSecret: string;
   expiresAtMs: number;
+}
+
+async function computeCredentialsCacheKey(
+  credentials: PluggyCredentials,
+): Promise<string> {
+  const input = `${credentials.clientId.trim()}:${credentials.clientSecret}`;
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 interface PluggyPaginatedResponse<T> {
@@ -137,16 +148,11 @@ export class HttpPluggyAdapter implements PluggyAdapter {
     credentials: PluggyCredentials,
     forceRefresh = false,
   ): Promise<string> {
-    const cacheKey = credentials.clientId.trim();
+    const cacheKey = await computeCredentialsCacheKey(credentials);
     const cached = this.apiKeyCache.get(cacheKey);
     const currentMs = this.now();
 
-    if (
-      !forceRefresh &&
-      cached &&
-      cached.clientSecret === credentials.clientSecret &&
-      cached.expiresAtMs > currentMs
-    ) {
+    if (!forceRefresh && cached && cached.expiresAtMs > currentMs) {
       return cached.apiKey;
     }
 
@@ -198,7 +204,6 @@ export class HttpPluggyAdapter implements PluggyAdapter {
 
     this.apiKeyCache.set(cacheKey, {
       apiKey: payload.apiKey,
-      clientSecret: credentials.clientSecret,
       expiresAtMs: currentMs + API_KEY_TTL_MS,
     });
 
@@ -210,6 +215,7 @@ export class HttpPluggyAdapter implements PluggyAdapter {
     path: string,
     notFoundMessage: string,
   ): Promise<T> {
+    const cacheKey = await computeCredentialsCacheKey(credentials);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const forceRefresh = attempt > 0;
       const apiKey = await this.authenticate(credentials, forceRefresh);
@@ -231,7 +237,7 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       }
 
       if (response.status === 401 || response.status === 403) {
-        this.apiKeyCache.delete(credentials.clientId.trim());
+        this.apiKeyCache.delete(cacheKey);
         if (attempt === 0) {
           continue;
         }
@@ -299,44 +305,27 @@ export class HttpPluggyAdapter implements PluggyAdapter {
     );
   }
 
-  async listTransactions(
+  private async fetchAllPages<T>(
     credentials: PluggyCredentials,
-    accountId: string,
-    options?: { from?: string; to?: string },
-  ): Promise<PluggyRemoteTransaction[]> {
-    const allTransactions: PluggyRemoteTransaction[] = [];
+    buildPath: (page: number) => string,
+    notFoundMessage: string,
+  ): Promise<T[]> {
+    const allResults: T[] = [];
     let page = 1;
     let totalPages = 1;
 
     while (page <= totalPages) {
-      const params = new URLSearchParams({
-        accountId,
-        page: String(page),
-        pageSize: String(TRANSACTIONS_PAGE_SIZE),
-      });
-      if (options?.from) {
-        params.set("from", options.from);
-      }
-      if (options?.to) {
-        params.set("to", options.to);
-      }
-
       const payload = await this.requestJson<
-        | PluggyPaginatedResponse<PluggyRemoteTransaction>
-        | PluggyRemoteTransaction[]
-      >(
-        credentials,
-        `/transactions?${params.toString()}`,
-        "Conta do Meu Pluggy não encontrada ao listar transações.",
-      );
+        PluggyPaginatedResponse<T> | T[]
+      >(credentials, buildPath(page), notFoundMessage);
 
       if (Array.isArray(payload)) {
-        allTransactions.push(...payload);
+        allResults.push(...payload);
         break;
       }
 
       const pageResults = payload.results ?? [];
-      allTransactions.push(...pageResults);
+      allResults.push(...pageResults);
       totalPages = Math.max(1, payload.totalPages ?? 1);
       if (pageResults.length === 0) {
         break;
@@ -344,22 +333,50 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       page += 1;
     }
 
-    return allTransactions;
+    return allResults;
+  }
+
+  async listTransactions(
+    credentials: PluggyCredentials,
+    accountId: string,
+    options?: { from?: string; to?: string },
+  ): Promise<PluggyRemoteTransaction[]> {
+    return this.fetchAllPages<PluggyRemoteTransaction>(
+      credentials,
+      (page) => {
+        const params = new URLSearchParams({
+          accountId,
+          page: String(page),
+          pageSize: String(TRANSACTIONS_PAGE_SIZE),
+        });
+        if (options?.from) {
+          params.set("from", options.from);
+        }
+        if (options?.to) {
+          params.set("to", options.to);
+        }
+        return `/transactions?${params.toString()}`;
+      },
+      "Conta do Meu Pluggy não encontrada ao listar transações.",
+    );
   }
 
   async listBills(
     credentials: PluggyCredentials,
     accountId: string,
   ): Promise<PluggyRemoteBill[]> {
-    const payload = await this.requestJson<
-      PluggyPaginatedResponse<PluggyRemoteBill> | PluggyRemoteBill[]
-    >(
+    return this.fetchAllPages<PluggyRemoteBill>(
       credentials,
-      `/bills?accountId=${encodeURIComponent(accountId)}`,
+      (page) => {
+        const params = new URLSearchParams({
+          accountId,
+          page: String(page),
+          pageSize: String(BILLS_PAGE_SIZE),
+        });
+        return `/bills?${params.toString()}`;
+      },
       "Conta de cartão não encontrada ao listar faturas.",
     );
-
-    return Array.isArray(payload) ? payload : (payload.results ?? []);
   }
 }
 

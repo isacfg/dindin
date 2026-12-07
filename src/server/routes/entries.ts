@@ -5,6 +5,7 @@ import {
   recurrenceScopeSchema,
   shiftCompetencia,
   updateEntryRequestSchema,
+  type Category,
   type Competencia,
   type CreateEntryResponse,
   type DeleteEntryResponse,
@@ -13,10 +14,71 @@ import {
   type UpdateEntryResponse,
   type UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
+import type { StorageAdapter } from "../adapters/types.ts";
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
 import { errorResponse, parseJsonBody } from "./http-helpers.ts";
+
+function normalizeCategoryName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+async function resolveOwnerCategory(params: {
+  storage: StorageAdapter;
+  ownerUserId: string;
+  selectedCategory: Category;
+  allowedCategories: readonly Category[];
+  now: Date;
+}): Promise<Category> {
+  const { storage, ownerUserId, selectedCategory, allowedCategories, now } =
+    params;
+
+  if (selectedCategory.userId === ownerUserId) {
+    return selectedCategory;
+  }
+
+  const ownerCategories = allowedCategories.filter(
+    (cat) => cat.userId === ownerUserId,
+  );
+  const targetName = normalizeCategoryName(selectedCategory.name);
+  const homonym = ownerCategories.find(
+    (cat) => normalizeCategoryName(cat.name) === targetName,
+  );
+  if (homonym) {
+    return homonym;
+  }
+
+  const existingOutros = ownerCategories.find(
+    (cat) => normalizeCategoryName(cat.name) === "outros",
+  );
+  if (existingOutros) {
+    return existingOutros;
+  }
+
+  const maxSortOrder = ownerCategories.reduce(
+    (max, cat) => Math.max(max, cat.sortOrder),
+    -1,
+  );
+  const [created] = await storage.createCategories(
+    ownerUserId,
+    [
+      {
+        name: "Outros",
+        icon: "tag",
+        flavor: "cupuacu",
+        isDefault: false,
+        sortOrder: maxSortOrder + 1,
+      },
+    ],
+    now,
+  );
+  return created!;
+}
 
 export function createEntriesRoutes(): Hono<AppBindings> {
   const router = new Hono<AppBindings>();
@@ -176,8 +238,15 @@ export function createEntriesRoutes(): Hono<AppBindings> {
             400,
           );
         }
-        patch.categoryId = category.id;
-        resolvedCategoryName = category.name;
+        const ownerCategory = await resolveOwnerCategory({
+          storage,
+          ownerUserId: existing.userId,
+          selectedCategory: category,
+          allowedCategories,
+          now,
+        });
+        patch.categoryId = ownerCategory.id;
+        resolvedCategoryName = ownerCategory.name;
       } else if (existing.categoryId) {
         resolvedCategoryName = allowedCategories.find(
           (cat) => cat.id === existing.categoryId,

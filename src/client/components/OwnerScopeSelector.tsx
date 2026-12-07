@@ -7,7 +7,7 @@ export interface OwnerScopeSelectorProps {
 }
 
 /**
- * Seletor segmentado do espaço do casal (Casal | Eu | Parceiro) seguindo
+ * Seletor segmentado do espaço do casal (Casal | Meu | Parceiro) seguindo
  * Gelado Fosco & Companion Noturno e a Single-Elevation Rule (DESIGN.md).
  */
 export function OwnerScopeSelector({
@@ -17,7 +17,7 @@ export function OwnerScopeSelector({
 }: OwnerScopeSelectorProps) {
   const options: readonly { id: MonthOwnerScope; label: string }[] = [
     { id: "all", label: "Casal" },
-    { id: "me", label: "Eu" },
+    { id: "me", label: "Meu" },
     { id: "partner", label: partnerLabel },
   ];
 

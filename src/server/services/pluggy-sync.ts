@@ -639,7 +639,7 @@ export async function syncPluggyConnection(
         const occurredOn = tx.date.slice(0, 10);
         const rawDescription = (tx.description || tx.merchant?.name || "").trim();
         const description = (
-          rawDescription || "Movimentação Open Finance"
+          rawDescription || "Lançamento Open Finance"
         ).slice(0, 120);
 
         let kind: Entry["kind"];

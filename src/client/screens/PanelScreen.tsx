@@ -165,6 +165,9 @@ export function PanelScreen({
   };
 
   const statusBadge = summary ? getStatusBadge(summary) : null;
+  const memberLabels = summary?.memberLabels ?? {};
+  const showOwnerBadge =
+    ownerScope === "all" && Object.keys(memberLabels).length > 1;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -644,12 +647,15 @@ export function PanelScreen({
                         {isExpanded && (
                           <div className="border-t border-border bg-ground/60 px-[14px] py-2">
                             <ul className="flex flex-col divide-y divide-border">
-                              {invoice.items.map(
+                                {invoice.items.map(
                                 ({ entry, category, isFixed }) => {
                                   const dotColor = category
                                     ? CATEGORY_FLAVORS[category.flavor][theme]
                                         .color
                                     : "var(--dindin-ink-soft)";
+                                  const ownerLabel = showOwnerBadge
+                                    ? memberLabels[entry.userId]
+                                    : undefined;
                                   return (
                                     <li
                                       key={entry.id}
@@ -664,6 +670,11 @@ export function PanelScreen({
                                         <span className="truncate font-medium text-ink">
                                           {entry.description}
                                         </span>
+                                        {ownerLabel && (
+                                          <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                            {ownerLabel}
+                                          </span>
+                                        )}
                                         {isFixed && (
                                           <span className="shrink-0 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
                                             Fixo

@@ -778,4 +778,199 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(ryanMonth.expenseCents).toBe(11000);
     expect(juliaMonth.incomeCents).toBe(420000);
   });
+
+  it("createEntry é idempotente por (userId, externalSource, externalId), Cron recupera conexão em erro, webhook exige adminStorage (503) e sincroniza todas as conexões de um itemId", async () => {
+    const { app, storageAdapter, pluggyAdapter } = setupSyncTestHarness();
+
+    // 1. Idempotência de createEntry por (userId, externalSource, externalId)
+    const meRes = await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    const ryanMe = (await meRes.json()) as {
+      categories: Array<{ id: string; name: string }>;
+    };
+    const mercadoId = ryanMe.categories.find((c) => c.name === "Mercado")!.id;
+
+    const firstExternal = await storageAdapter.createEntry(
+      "user-ryan",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-10",
+        competencia: "2026-12",
+        description: "Padaria Central",
+        categoryId: mercadoId,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "tx-dup-ext-1",
+      },
+      FIXED_NOW,
+    );
+    const secondExternal = await storageAdapter.createEntry(
+      "user-ryan",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-10",
+        competencia: "2026-12",
+        description: "Padaria Central",
+        categoryId: mercadoId,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "tx-dup-ext-1",
+      },
+      FIXED_NOW,
+    );
+    expect(secondExternal.id).toBe(firstExternal.id);
+
+    // 2. Cron recupera conexão que teve status = "error" transitório
+    const { connection: ryanConn } = await createRyanConnection(app);
+    await storageAdapter.updatePluggyConnection(
+      "user-ryan",
+      ryanConn.id,
+      { status: "error", lastError: "Erro transitório 502" },
+      FIXED_NOW,
+    );
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-recover-1",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-14T10:00:00.000Z",
+        description: "Mercado Recuperado",
+        amount: 75.0,
+        type: "DEBIT",
+      },
+    ]);
+
+    const cronResults = await syncAllActivePluggyConnections({
+      storage: storageAdapter,
+      pluggyAdapter,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      now: FIXED_NOW,
+    });
+    expect(cronResults).toHaveLength(1);
+    expect(cronResults[0]?.status).toBe("ok");
+    expect(cronResults[0]?.createdCount).toBe(1);
+
+    // 3. Webhook sem adminStorageAdapter (quando createStorageForToken está ativo) retorna 503 ADMIN_STORAGE_NOT_CONFIGURED
+    const noAdminApp = createApp({
+      authAdapter: new InMemoryAuthAdapter(),
+      storageAdapter,
+      createStorageForToken: () => storageAdapter,
+      pluggyAdapter,
+      pluggyEncryptionKey: TEST_ENCRYPTION_KEY,
+      pluggyWebhookSecret: TEST_WEBHOOK_SECRET,
+      now: () => FIXED_NOW,
+    });
+    const whPayload = JSON.stringify({
+      event: "transactions/created",
+      itemId: "item-ryan-nubank",
+    });
+    const whSig = await signPluggyWebhookPayload(
+      Math.floor(FIXED_NOW.getTime() / 1000),
+      whPayload,
+      TEST_WEBHOOK_SECRET,
+    );
+    const noAdminRes = await noAdminApp.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pluggy-Signature": whSig,
+      },
+      body: whPayload,
+    });
+    expect(noAdminRes.status).toBe(503);
+    expect(await noAdminRes.json()).toMatchObject({
+      error: { code: "ADMIN_STORAGE_NOT_CONFIGURED" },
+    });
+
+    // 4. Webhook sincroniza TODAS as conexões que compartilham o mesmo itemId (ex: Ryan e Julia)
+    const juliaConnRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Nubank Compartilhado Julia",
+        pluggyClientId: "client-ryan",
+        pluggyClientSecret: "secret-ryan",
+        pluggyItemId: "item-ryan-nubank",
+      }),
+    });
+    expect(juliaConnRes.status).toBe(201);
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-recover-1",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-14T10:00:00.000Z",
+        description: "Mercado Recuperado",
+        amount: 75.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-shared-item-2",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-15T10:00:00.000Z",
+        description: "Compra Item Compartilhado",
+        amount: 55.0,
+        type: "DEBIT",
+      },
+    ]);
+
+    const whOkRes = await app.request("/api/webhooks/pluggy", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pluggy-Signature": whSig,
+      },
+      body: whPayload,
+    });
+    expect(whOkRes.status).toBe(200);
+    expect(await whOkRes.json()).toEqual({ received: true, synced: true });
+
+    const juliaMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-julia" },
+      })
+    ).json()) as MonthSummaryResponse;
+    expect(
+      juliaMonth.entries.some((e) => e.description === "Compra Item Compartilhado"),
+    ).toBe(true);
+
+    // 5. GET /api/pluggy/rules inclui categoryName mesmo quando a regra é do parceiro
+    const hhRes = await app.request("/api/household", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Casal" }),
+    });
+    const { household } = (await hhRes.json()) as {
+      household: { inviteCode: string };
+    };
+    await app.request("/api/household/join", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ inviteCode: household.inviteCode }),
+    });
+
+    await storageAdapter.upsertPluggyCategoryRule(
+      "user-ryan",
+      "Farmacia",
+      mercadoId,
+      FIXED_NOW,
+    );
+    const juliaRulesRes = await app.request("/api/pluggy/rules", {
+      headers: { Authorization: "Bearer token-julia" },
+    });
+    expect(juliaRulesRes.status).toBe(200);
+    const juliaRules = (await juliaRulesRes.json()) as PluggyRulesListResponse;
+    expect(juliaRules.rules[0]?.categoryName).toBe("Mercado");
+  });
 });

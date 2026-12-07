@@ -42,7 +42,7 @@ export interface AppBindings {
     pluggyWebhookSecret: string | undefined;
     allowedEmails: ReadonlySet<string> | null;
     getStorage: (accessToken?: string) => StorageAdapter;
-    getAdminStorage: () => StorageAdapter;
+    getAdminStorage: () => StorageAdapter | null;
     now: () => Date;
     user: AuthenticatedUser;
     accessToken: string;
@@ -99,12 +99,10 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
       if (options.adminStorageAdapter) {
         return options.adminStorageAdapter;
       }
-      if (options.storageAdapter) {
+      if (!options.createStorageForToken && options.storageAdapter) {
         return options.storageAdapter;
       }
-      throw new Error(
-        "Admin StorageAdapter não configurado para esta requisição.",
-      );
+      return null;
     });
     await next();
   });

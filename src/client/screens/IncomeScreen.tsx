@@ -228,11 +228,14 @@ export function IncomeScreen({
 
   const cardById = useMemo(() => {
     const map = new Map<string, Card>();
+    for (const card of summary?.cards ?? []) {
+      map.set(card.id, card);
+    }
     for (const card of activeCards) {
       map.set(card.id, card);
     }
     return map;
-  }, [activeCards]);
+  }, [activeCards, summary?.cards]);
 
   const lookupCategories = useMemo(
     () => summary?.categoryCatalog ?? summary?.categories ?? [],
@@ -847,6 +850,9 @@ export function IncomeScreen({
                                     ? CATEGORY_FLAVORS[category.flavor][theme]
                                         .color
                                     : "var(--dindin-ink-soft)";
+                                  const ownerLabel = showOwnerBadge
+                                    ? memberLabels[entry.userId]
+                                    : undefined;
                                   return (
                                     <li key={entry.id}>
                                       <button
@@ -866,6 +872,11 @@ export function IncomeScreen({
                                             <span className="truncate text-[13px] font-semibold text-ink">
                                               {entry.description}
                                             </span>
+                                            {ownerLabel && (
+                                              <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                {ownerLabel}
+                                              </span>
+                                            )}
                                             {isFixed && (
                                               <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
                                                 <Repeat
@@ -1137,6 +1148,9 @@ export function IncomeScreen({
                     >
                       {ignoredEntries.map((entry) => {
                         const isBusy = Boolean(includingEntryIds[entry.id]);
+                        const ownerLabel = showOwnerBadge
+                          ? memberLabels[entry.userId]
+                          : undefined;
                         return (
                           <li
                             key={entry.id}
@@ -1147,9 +1161,16 @@ export function IncomeScreen({
                               onClick={() => openEditEntryModal(entry)}
                               className="min-w-0 flex-1 text-left transition-opacity hover:opacity-80"
                             >
-                              <p className="truncate text-[13px] font-semibold text-ink">
-                                {entry.description}
-                              </p>
+                              <div className="flex items-center gap-1.5">
+                                <p className="truncate text-[13px] font-semibold text-ink">
+                                  {entry.description}
+                                </p>
+                                {ownerLabel && (
+                                  <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                    {ownerLabel}
+                                  </span>
+                                )}
+                              </div>
                               <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                                 <span>
                                   {getIgnoreReasonLabel(entry.ignoreReason)}
@@ -1388,7 +1409,15 @@ export function IncomeScreen({
                           <option value="" className="bg-surface text-ink">
                             Sem cartão
                           </option>
-                          {activeCards.map((card) => (
+                          {Array.from(
+                            new Map(
+                              [...(summary?.cards ?? []), ...activeCards]
+                                .filter(
+                                  (card) => card.userId === modal.entry.userId,
+                                )
+                                .map((card) => [card.id, card]),
+                            ).values(),
+                          ).map((card) => (
                             <option
                               key={card.id}
                               value={card.id}

@@ -289,7 +289,7 @@ describe("Seam 2 · Visão de Casal (UC-12)", () => {
       within(juliaDialog).getByRole("button", { name: /Fechar preferências/i }),
     );
 
-    // 3. No Painel, exibe seletor Casal | Eu | Ryan com visão consolidada Casal
+    // 3. No Painel, exibe seletor Casal | Meu | Ryan com visão consolidada Casal
     const scopeTabs = await screen.findByRole("tablist", {
       name: /Filtro do casal/i,
     });
@@ -297,7 +297,7 @@ describe("Seam 2 · Visão de Casal (UC-12)", () => {
       within(scopeTabs).getByRole("tab", { name: "Casal" }),
     ).toHaveAttribute("aria-selected", "true");
     expect(
-      within(scopeTabs).getByRole("tab", { name: "Eu" }),
+      within(scopeTabs).getByRole("tab", { name: "Meu" }),
     ).toBeInTheDocument();
     expect(
       within(scopeTabs).getByRole("tab", { name: "Ryan" }),
@@ -321,8 +321,8 @@ describe("Seam 2 · Visão de Casal (UC-12)", () => {
       expect.stringContaining("Moradia"),
     );
 
-    // Alterna para Eu (Julia: R$ 3.000 - R$ 800 = R$ 2.200)
-    await user.click(within(scopeTabs).getByRole("tab", { name: "Eu" }));
+    // Alterna para Meu (Julia: R$ 3.000 - R$ 800 = R$ 2.200)
+    await user.click(within(scopeTabs).getByRole("tab", { name: "Meu" }));
     await waitFor(() => {
       expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent("2.200");
     });
@@ -384,5 +384,219 @@ describe("Seam 2 · Visão de Casal (UC-12)", () => {
     expect(
       screen.queryByRole("tablist", { name: /Filtro do casal/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("exibe etiqueta discreta do dono em Faturas e Ignorados na visão Casal e não vaza cartões do parceiro em Lançar Gasto/Cartões", async () => {
+    const user = userEvent.setup();
+    const authAdapter = new InMemoryAuthAdapter();
+    const storageAdapter = new InMemoryStorageAdapter();
+    const honoApp = createApp({
+      authAdapter,
+      storageAdapter,
+      now: () => FIXED_NOW,
+    });
+    const apiClient = createAppRequestApiClient(honoApp);
+    const authClient = new InMemoryAuthClient({
+      tokenRegistry: authAdapter,
+      initialUsers: [
+        {
+          id: "user-ryan",
+          name: "Ryan Paulista",
+          email: "ryan@dindin.app",
+          password: "segredo123",
+        },
+        {
+          id: "user-julia",
+          name: "Julia Mendes",
+          email: "julia@dindin.app",
+          password: "segredo123",
+        },
+      ],
+    });
+
+    authAdapter.registerToken("seed-ryan", {
+      id: "user-ryan",
+      email: "ryan@dindin.app",
+      displayName: "Ryan Paulista",
+    });
+    authAdapter.registerToken("seed-julia", {
+      id: "user-julia",
+      email: "julia@dindin.app",
+      displayName: "Julia Mendes",
+    });
+
+    const [ryanMeRes, juliaMeRes] = await Promise.all([
+      honoApp.request("/api/me", {
+        headers: { Authorization: "Bearer seed-ryan" },
+      }),
+      honoApp.request("/api/me", {
+        headers: { Authorization: "Bearer seed-julia" },
+      }),
+    ]);
+    const ryanMe = (await ryanMeRes.json()) as {
+      categories: Array<{ id: string; name: string }>;
+    };
+    const juliaMe = (await juliaMeRes.json()) as {
+      categories: Array<{ id: string; name: string }>;
+    };
+    const ryanLazerId = ryanMe.categories.find((c) => c.name === "Lazer")!.id;
+    const juliaMercadoId = juliaMe.categories.find((c) => c.name === "Mercado")!.id;
+
+    // Forma casal Ryan + Julia
+    const hhRes = await honoApp.request("/api/household", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer seed-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Casa" }),
+    });
+    const { household } = (await hhRes.json()) as {
+      household: { inviteCode: string };
+    };
+    await honoApp.request("/api/household/join", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer seed-julia",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ inviteCode: household.inviteCode }),
+    });
+
+    // Ryan cria um cartão; Julia NÃO tem cartão próprio
+    const ryanCard = await storageAdapter.createCard(
+      "user-ryan",
+      { name: "Roxinho Ryan", color: "acai" },
+      FIXED_NOW,
+    );
+    const ts = FIXED_NOW.toISOString();
+    storageAdapter.seedEntries([
+      {
+        id: "ryan-card-expense",
+        userId: "user-ryan",
+        kind: "expense",
+        amountCents: 18000,
+        occurredOn: "2026-12-06",
+        competencia: "2026-12",
+        description: "Cinema IMAX",
+        categoryId: ryanLazerId,
+        cardId: ryanCard.id,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        id: "ryan-ignored-pix",
+        userId: "user-ryan",
+        kind: "expense",
+        amountCents: 30000,
+        occurredOn: "2026-12-07",
+        competencia: "2026-12",
+        description: "Pix interno Ryan",
+        categoryId: ryanLazerId,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        isIgnored: true,
+        ignoreReason: "internal_transfer",
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        id: "julia-ignored-pix",
+        userId: "user-julia",
+        kind: "income",
+        amountCents: 30000,
+        occurredOn: "2026-12-07",
+        competencia: "2026-12",
+        description: "Pix interno Julia",
+        categoryId: null,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        isIgnored: true,
+        ignoreReason: "internal_transfer",
+        createdAt: ts,
+        updatedAt: ts,
+      },
+      {
+        id: "julia-cash-expense",
+        userId: "user-julia",
+        kind: "expense",
+        amountCents: 9000,
+        occurredOn: "2026-12-08",
+        competencia: "2026-12",
+        description: "Feira Orgânica",
+        categoryId: juliaMercadoId,
+        cardId: null,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: ts,
+        updatedAt: ts,
+      },
+    ]);
+    authAdapter.revokeToken("seed-ryan");
+    authAdapter.revokeToken("seed-julia");
+
+    await authClient.signInWithEmail({
+      email: "julia@dindin.app",
+      password: "segredo123",
+    });
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={createMemoryStorage()}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    // No Painel em Casal: expandir Fatura Roxinho Ryan deve exibir badge "Ryan"
+    const panelInvoiceBtn = await screen.findByRole("button", {
+      name: /Fatura Roxinho Ryan/i,
+    });
+    await user.click(panelInvoiceBtn);
+    const cinemaRow = screen.getByText("Cinema IMAX").closest("li")!;
+    expect(within(cinemaRow).getByText("Ryan")).toBeInTheDocument();
+
+    // Em Renda: Fatura expandida e Ignorados / Transferências exibem badge do dono
+    await user.click(screen.getByRole("button", { name: /Renda/i }));
+    const incomeInvoiceBtn = await screen.findByRole("button", {
+      name: /Fatura Roxinho Ryan/i,
+    });
+    await user.click(incomeInvoiceBtn);
+    const invoicesSection = screen.getByTestId("invoices-section");
+    const incomeCinemaRow = within(invoicesSection)
+      .getByText("Cinema IMAX")
+      .closest("li")!;
+    expect(within(incomeCinemaRow).getByText("Ryan")).toBeInTheDocument();
+
+    const ignoredToggle = screen.getByRole("button", {
+      name: /Ignorados \/ Transferências \(2\)/i,
+    });
+    await user.click(ignoredToggle);
+    const ignoredList = screen.getByTestId("ignored-entries-list");
+    expect(
+      within(within(ignoredList).getByText("Pix interno Ryan").closest("li")!).getByText("Ryan"),
+    ).toBeInTheDocument();
+    expect(
+      within(within(ignoredList).getByText("Pix interno Julia").closest("li")!).getByText("Julia"),
+    ).toBeInTheDocument();
+
+    // Cartões do parceiro (Roxinho Ryan) NÃO devem vazar para Lançar Gasto nem Gerenciar cartões
+    await user.click(screen.getByRole("button", { name: /Gerenciar cartões/i }));
+    const cardsDialog = await screen.findByRole("dialog", { name: /Cartões/i });
+    expect(
+      within(cardsDialog).queryByText("Roxinho Ryan"),
+    ).not.toBeInTheDocument();
+    await user.click(
+      within(cardsDialog).getByRole("button", { name: /Fechar cartões/i }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /Novo lançamento/i }));
+    expect(await screen.findByTestId("quick-add-amount")).toBeInTheDocument();
+    expect(screen.queryByText("Roxinho Ryan")).not.toBeInTheDocument();
   });
 });

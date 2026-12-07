@@ -523,45 +523,33 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     name: string,
     inviteCode: string,
   ): Promise<Household> {
-    const existing = await this.getHouseholdForUser(userId);
-    if (existing) {
-      throw new Error("ALREADY_IN_HOUSEHOLD");
-    }
+    const { data, error } = await this.client.rpc(
+      "create_household_with_owner",
+      {
+        p_name: name.trim() || "Nosso dindin",
+        p_invite_code: inviteCode.trim().toUpperCase(),
+      },
+    );
 
-    const { data: createdRow, error: createError } = await this.client
-      .from("households")
-      .insert({
-        name: name.trim() || "Nosso dindin",
-        invite_code: inviteCode.trim().toUpperCase(),
-        created_by: userId,
-      })
-      .select("*")
-      .single<HouseholdRow>();
-
-    if (createError) {
-      if (createError.code === "23505") {
+    if (error) {
+      if (error.message.includes("ALREADY_IN_HOUSEHOLD")) {
+        throw new Error("ALREADY_IN_HOUSEHOLD");
+      }
+      if (error.code === "23505") {
         throw new Error("INVITE_CODE_CONFLICT");
       }
-      throw new Error(`Falha ao criar espaço do casal: ${createError.message}`);
+      throw new Error(`Falha ao criar espaço do casal: ${error.message}`);
     }
 
-    const { error: memberError } = await this.client
-      .from("household_members")
-      .insert({
-        household_id: createdRow.id,
-        user_id: userId,
-        role: "owner",
-      });
-
-    if (memberError) {
-      throw new Error(
-        `Falha ao vincular criador ao espaço do casal: ${memberError.message}`,
-      );
+    if (!data) {
+      throw new Error("Espaço do casal não retornou identificador.");
     }
 
     const household = await this.getHouseholdForUser(userId);
     if (!household) {
-      throw new Error("Espaço do casal criado, mas não foi possível carregá-lo.");
+      throw new Error(
+        "Espaço do casal criado, mas não foi possível carregá-lo.",
+      );
     }
     return household;
   }
@@ -1055,6 +1043,20 @@ export class SupabaseStorageAdapter implements StorageAdapter {
           return mapEntryRow(existingRow);
         }
       }
+      if (
+        error.code === "23505" &&
+        input.externalSource != null &&
+        input.externalId != null
+      ) {
+        const existingExternal = await this.findEntryByExternalId(
+          userId,
+          input.externalSource,
+          input.externalId,
+        );
+        if (existingExternal) {
+          return existingExternal;
+        }
+      }
       throw new Error(`Falha ao criar lançamento: ${error.message}`);
     }
 
@@ -1414,34 +1416,33 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return data ? mapPluggyConnectionRow(data) : null;
   }
 
-  async findPluggyConnectionByItemId(
+  async findPluggyConnectionsByItemId(
     pluggyItemId: string,
-  ): Promise<PluggyConnectionRecord | null> {
+  ): Promise<PluggyConnectionRecord[]> {
     const { data, error } = await this.client
       .from("pluggy_connections")
       .select("*")
       .eq("pluggy_item_id", pluggyItemId)
-      .maybeSingle<PluggyConnectionRow>();
+      .returns<PluggyConnectionRow[]>();
 
     if (error) {
       throw new Error(
-        `Falha ao localizar conexão Pluggy por itemId: ${error.message}`,
+        `Falha ao localizar conexões Pluggy por itemId: ${error.message}`,
       );
     }
 
-    return data ? mapPluggyConnectionRow(data) : null;
+    return (data ?? []).map(mapPluggyConnectionRow);
   }
 
   async listAllActivePluggyConnections(): Promise<PluggyConnectionRecord[]> {
     const { data, error } = await this.client
       .from("pluggy_connections")
       .select("*")
-      .neq("status", "error")
       .returns<PluggyConnectionRow[]>();
 
     if (error) {
       throw new Error(
-        `Falha ao listar conexões Pluggy ativas: ${error.message}`,
+        `Falha ao listar conexões Pluggy: ${error.message}`,
       );
     }
 

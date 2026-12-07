@@ -207,9 +207,9 @@ export interface StorageAdapter {
     userId: string,
     connectionId: string,
   ): Promise<PluggyConnectionRecord | null>;
-  findPluggyConnectionByItemId(
+  findPluggyConnectionsByItemId(
     pluggyItemId: string,
-  ): Promise<PluggyConnectionRecord | null>;
+  ): Promise<PluggyConnectionRecord[]>;
   listAllActivePluggyConnections(): Promise<PluggyConnectionRecord[]>;
   createPluggyConnection(
     userId: string,

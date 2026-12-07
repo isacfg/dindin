@@ -52,7 +52,8 @@ function createAdminStorage(env: WorkerEnv): StorageAdapter | undefined {
   if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
     return new SupabaseStorageAdapter({
       supabaseUrl: env.SUPABASE_URL,
-      supabaseAnonKey: env.SUPABASE_SERVICE_ROLE_KEY,
+      supabaseAnonKey: env.SUPABASE_ANON_KEY ?? "",
+      serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
     });
   }
   return undefined;
@@ -122,14 +123,19 @@ export default {
       return;
     }
 
-    const storage =
-      createAdminStorage(env) ??
-      (env.SUPABASE_URL && env.SUPABASE_ANON_KEY
-        ? new SupabaseStorageAdapter({
-            supabaseUrl: env.SUPABASE_URL,
-            supabaseAnonKey: env.SUPABASE_ANON_KEY,
-          })
-        : fallbackStorageAdapter);
+    let storage: StorageAdapter;
+    if (env.SUPABASE_URL) {
+      const adminStorage = createAdminStorage(env);
+      if (!adminStorage) {
+        console.error(
+          "[dindin cron] SUPABASE_SERVICE_ROLE_KEY não configurada; sincronização Pluggy abortada.",
+        );
+        return;
+      }
+      storage = adminStorage;
+    } else {
+      storage = fallbackStorageAdapter;
+    }
 
     await syncAllActivePluggyConnections({
       storage,

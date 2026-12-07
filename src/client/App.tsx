@@ -266,6 +266,45 @@ export function App({
     }
   }, [activeFlavor, resolvedStorage]);
 
+  const clearAuthenticatedState = useCallback(
+    (options?: { resetFlavor?: boolean }) => {
+      hydratedTokenRef.current = null;
+      hydratingRef.current = null;
+      setAccessToken(null);
+      setAccount(null);
+      setHousehold(null);
+      setHouseholdBusy(false);
+      setHouseholdError(null);
+      setOwnerScope("all");
+      setMonthSummary(null);
+      setSummaryLoading(false);
+      setSummaryError(null);
+      setPreferencesOpen(false);
+      setPreferencesError(null);
+      setCategoriesOpen(false);
+      setCategoryEntryCounts({});
+      setCategoriesError(null);
+      setCardsOpen(false);
+      setAccountCards([]);
+      setCardEntryCounts({});
+      setCardsError(null);
+      setOpenFinanceOpen(false);
+      setPluggyConnections([]);
+      setPluggyRules([]);
+      setPluggyLoading(false);
+      setPluggySyncing(false);
+      setPluggyError(null);
+      setPluggyLastSyncResult(null);
+      setQuickAddSelectedCategoryId(null);
+      setQuickAddSelectedCardId(null);
+      setQuickAddCategoryOpen(false);
+      if (options?.resetFlavor) {
+        setActiveFlavor("limao");
+      }
+    },
+    [],
+  );
+
   const hydrateAuthenticatedSession = useCallback(
     (
       session: AuthSession,
@@ -350,17 +389,7 @@ export function App({
             error.status === 403 &&
             error.code === "ACCESS_RESTRICTED"
           ) {
-            hydratedTokenRef.current = null;
-            setAccessToken(null);
-            setAccount(null);
-            setHousehold(null);
-            setHouseholdError(null);
-            setPluggyConnections([]);
-            setPluggyRules([]);
-            setOpenFinanceOpen(false);
-            setPluggyError(null);
-            setPluggyLastSyncResult(null);
-            setOwnerScope("all");
+            clearAuthenticatedState();
             await resolvedAuthClient.signOut();
           }
           throw error;
@@ -374,7 +403,7 @@ export function App({
       hydratingRef.current = { token: session.accessToken, promise };
       return promise;
     },
-    [resolvedClient, resolvedAuthClient, getNow],
+    [resolvedClient, resolvedAuthClient, getNow, clearAuthenticatedState],
   );
 
   useEffect(() => {
@@ -408,33 +437,7 @@ export function App({
       }
       if (!session) {
         inPasswordRecovery = false;
-        hydratedTokenRef.current = null;
-        hydratingRef.current = null;
-        setAccessToken(null);
-        setAccount(null);
-        setHousehold(null);
-        setHouseholdBusy(false);
-        setHouseholdError(null);
-        setOwnerScope("all");
-        setMonthSummary(null);
-        setSummaryLoading(false);
-        setSummaryError(null);
-        setPreferencesOpen(false);
-        setCategoriesOpen(false);
-        setCategoryEntryCounts({});
-        setCategoriesError(null);
-        setCardsOpen(false);
-        setAccountCards([]);
-        setCardEntryCounts({});
-        setCardsError(null);
-        setOpenFinanceOpen(false);
-        setPluggyConnections([]);
-        setPluggyRules([]);
-        setPluggyLoading(false);
-        setPluggySyncing(false);
-        setPluggyError(null);
-        setPluggyLastSyncResult(null);
-        setQuickAddSelectedCardId(null);
+        clearAuthenticatedState();
         setScreen((prev) =>
           prev.kind === "panel" ||
           ((prev.kind === "income" || prev.kind === "quick-add") &&
@@ -461,7 +464,9 @@ export function App({
       unsubscribe();
       unsubscribeRecovery?.();
     };
-  }, [resolvedAuthClient, hydrateAuthenticatedSession]);
+  }, [resolvedAuthClient, hydrateAuthenticatedSession, clearAuthenticatedState]);
+
+  const accountUserId = account?.user.id ?? null;
 
   const refreshMonthSummary = useCallback(
     async (
@@ -478,7 +483,11 @@ export function App({
           scope,
         );
         setMonthSummary(summary);
-        setAccountCards(summary.cards);
+        if (scope !== "partner" && accountUserId) {
+          setAccountCards(
+            summary.cards.filter((card) => card.userId === accountUserId),
+          );
+        }
       } catch (error) {
         setSummaryError(
           error instanceof Error
@@ -489,10 +498,8 @@ export function App({
         setSummaryLoading(false);
       }
     },
-    [resolvedClient, ownerScope],
+    [resolvedClient, ownerScope, accountUserId],
   );
-
-  const accountUserId = account?.user.id ?? null;
 
   useEffect(() => {
     if (!accountUserId || !accessToken) {
@@ -508,7 +515,11 @@ export function App({
       .then((summary) => {
         if (!cancelled) {
           setMonthSummary(summary);
-          setAccountCards(summary.cards);
+          if (ownerScope !== "partner") {
+            setAccountCards(
+              summary.cards.filter((card) => card.userId === accountUserId),
+            );
+          }
         }
       })
       .catch((error) => {
@@ -639,34 +650,7 @@ export function App({
     setSigningOut(true);
     try {
       await resolvedAuthClient.signOut();
-      hydratedTokenRef.current = null;
-      hydratingRef.current = null;
-      setAccessToken(null);
-      setAccount(null);
-      setHousehold(null);
-      setHouseholdBusy(false);
-      setHouseholdError(null);
-      setOwnerScope("all");
-      setMonthSummary(null);
-      setSummaryError(null);
-      setPreferencesError(null);
-      setPreferencesOpen(false);
-      setCategoriesOpen(false);
-      setCategoryEntryCounts({});
-      setCategoriesError(null);
-      setCardsOpen(false);
-      setAccountCards([]);
-      setCardEntryCounts({});
-      setCardsError(null);
-      setOpenFinanceOpen(false);
-      setPluggyConnections([]);
-      setPluggyRules([]);
-      setPluggyLoading(false);
-      setPluggySyncing(false);
-      setPluggyError(null);
-      setPluggyLastSyncResult(null);
-      setQuickAddSelectedCardId(null);
-      setActiveFlavor("limao");
+      clearAuthenticatedState({ resetFlavor: true });
       setScreen({ kind: "home" });
     } finally {
       setSigningOut(false);
@@ -715,7 +699,11 @@ export function App({
         ownerScope,
       );
       setMonthSummary(summary);
-      setAccountCards(summary.cards);
+      if (ownerScope !== "partner") {
+        setAccountCards(
+          summary.cards.filter((card) => card.userId === account.user.id),
+        );
+      }
       setActiveCompetencia(targetCompetencia);
       setScreen(
         screen.returnTo === "income"
@@ -789,7 +777,11 @@ export function App({
         ownerScope,
       );
       setMonthSummary(summary);
-      setAccountCards(summary.cards);
+      if (ownerScope !== "partner") {
+        setAccountCards(
+          summary.cards.filter((card) => card.userId === account.user.id),
+        );
+      }
       if (patch.applyCategoryRule) {
         const rulesRes = await resolvedClient
           .listPluggyRules(accessToken)
@@ -1373,8 +1365,11 @@ export function App({
 
   if (account && accessToken && screen.kind === "quick-add") {
     const activeCategories = account.categories;
+    const ownSummaryCards = (monthSummary?.cards ?? []).filter(
+      (card) => card.userId === account.user.id,
+    );
     const activeCards =
-      accountCards.length > 0 ? accountCards : (monthSummary?.cards ?? []);
+      accountCards.length > 0 ? accountCards : ownSummaryCards;
     return (
       <AppShell>
         <QuickAddScreen
@@ -1409,8 +1404,11 @@ export function App({
   }
 
   if (account && accessToken && screen.kind !== "home") {
+    const ownSummaryCards = (monthSummary?.cards ?? []).filter(
+      (card) => card.userId === account.user.id,
+    );
     const activeAuthCards =
-      accountCards.length > 0 ? accountCards : (monthSummary?.cards ?? []);
+      accountCards.length > 0 ? accountCards : ownSummaryCards;
     if (screen.kind === "income") {
       return (
         <AppShell>

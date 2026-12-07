@@ -546,8 +546,19 @@ export function createPluggyRoutes(): Hono<AppBindings> {
       ? household.members.map((member) => member.userId)
       : [user.id];
 
-    const rules = await storage.listPluggyCategoryRulesForUsers(coupleUserIds);
-    const body: PluggyRulesListResponse = { rules };
+    const [rules, categories] = await Promise.all([
+      storage.listPluggyCategoryRulesForUsers(coupleUserIds),
+      storage.listCategoriesForUsers(coupleUserIds),
+    ]);
+    const categoryNameById = new Map(
+      categories.map((cat) => [cat.id, cat.name]),
+    );
+    const body: PluggyRulesListResponse = {
+      rules: rules.map((rule) => ({
+        ...rule,
+        categoryName: categoryNameById.get(rule.categoryId),
+      })),
+    };
     return c.json(body, 200);
   });
 
@@ -639,8 +650,18 @@ export function createPluggyRoutes(): Hono<AppBindings> {
     const encryptionKey = c.get("pluggyEncryptionKey");
     if (syncEvents.has(event) && itemId && encryptionKey?.trim()) {
       const adminStorage = c.get("getAdminStorage")();
-      const connection = await adminStorage.findPluggyConnectionByItemId(itemId);
-      if (connection) {
+      if (!adminStorage) {
+        return c.json(
+          errorResponse(
+            "ADMIN_STORAGE_NOT_CONFIGURED",
+            "SUPABASE_SERVICE_ROLE_KEY não configurada para execução de webhook.",
+          ),
+          503,
+        );
+      }
+      const connections =
+        await adminStorage.findPluggyConnectionsByItemId(itemId);
+      for (const connection of connections) {
         const result = await syncPluggyConnection({
           storage: adminStorage,
           pluggyAdapter: c.get("pluggyAdapter"),
@@ -649,7 +670,9 @@ export function createPluggyRoutes(): Hono<AppBindings> {
           connectionId: connection.id,
           now,
         });
-        synced = result.status === "ok";
+        if (result.status === "ok") {
+          synced = true;
+        }
       }
     }
 
