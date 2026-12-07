@@ -7,7 +7,9 @@ import {
   SupabaseAuthAdapter,
   SupabaseStorageAdapter,
 } from "./adapters/supabase.ts";
+import type { StorageAdapter } from "./adapters/types.ts";
 import { createApp, DEFAULT_CORS_ORIGINS } from "./app.ts";
+import { syncAllActivePluggyConnections } from "./services/pluggy-sync.ts";
 
 export interface WorkerEnv {
   SUPABASE_URL?: string;
@@ -46,6 +48,16 @@ function resolveAllowedEmails(raw?: string): readonly string[] | undefined {
   return parsed.length > 0 ? parsed : undefined;
 }
 
+function createAdminStorage(env: WorkerEnv): StorageAdapter | undefined {
+  if (env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY) {
+    return new SupabaseStorageAdapter({
+      supabaseUrl: env.SUPABASE_URL,
+      supabaseAnonKey: env.SUPABASE_SERVICE_ROLE_KEY,
+    });
+  }
+  return undefined;
+}
+
 function createWorkerApp(env: WorkerEnv) {
   const hasSupabase = Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY);
   const allowedEmails = resolveAllowedEmails(env.ALLOWED_EMAILS);
@@ -58,6 +70,7 @@ function createWorkerApp(env: WorkerEnv) {
     return createApp({
       authAdapter: new SupabaseAuthAdapter(config),
       storageAdapter: new SupabaseStorageAdapter(config),
+      adminStorageAdapter: createAdminStorage(env),
       createStorageForToken: (accessToken) =>
         new SupabaseStorageAdapter(config, accessToken),
       pluggyAdapter: sharedPluggyAdapter,
@@ -71,6 +84,7 @@ function createWorkerApp(env: WorkerEnv) {
   return createApp({
     authAdapter: fallbackAuthAdapter,
     storageAdapter: fallbackStorageAdapter,
+    adminStorageAdapter: fallbackStorageAdapter,
     pluggyAdapter: sharedPluggyAdapter,
     pluggyEncryptionKey: env.PLUGGY_ENCRYPTION_KEY,
     pluggyWebhookSecret: env.PLUGGY_WEBHOOK_SECRET,
@@ -96,5 +110,31 @@ export default {
     }
 
     return new Response("Not Found", { status: 404 });
+  },
+
+  async scheduled(
+    _controller: ScheduledController,
+    env: WorkerEnv,
+    _ctx: ExecutionContext,
+  ): Promise<void> {
+    const encryptionKey = env.PLUGGY_ENCRYPTION_KEY?.trim();
+    if (!encryptionKey) {
+      return;
+    }
+
+    const storage =
+      createAdminStorage(env) ??
+      (env.SUPABASE_URL && env.SUPABASE_ANON_KEY
+        ? new SupabaseStorageAdapter({
+            supabaseUrl: env.SUPABASE_URL,
+            supabaseAnonKey: env.SUPABASE_ANON_KEY,
+          })
+        : fallbackStorageAdapter);
+
+    await syncAllActivePluggyConnections({
+      storage,
+      pluggyAdapter: sharedPluggyAdapter,
+      encryptionKey,
+    });
   },
 };

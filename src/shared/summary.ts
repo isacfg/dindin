@@ -180,13 +180,20 @@ export function summarizeCompetencia({
     (a, b) => a.sortOrder - b.sortOrder,
   );
 
-  const monthEntries = entries
+  const allMonthEntries = entries
     .filter((entry) => entry.competencia === competencia)
     .sort(
       (a, b) =>
         b.occurredOn.localeCompare(a.occurredOn) ||
         b.createdAt.localeCompare(a.createdAt),
     );
+
+  const monthEntries = allMonthEntries.filter(
+    (entry) => entry.isIgnored !== true,
+  );
+  const ignoredEntries = allMonthEntries.filter(
+    (entry) => entry.isIgnored === true,
+  );
 
   const incomeEntries = monthEntries.filter((entry) => entry.kind === "income");
   const expenseEntries = monthEntries.filter(
@@ -197,7 +204,9 @@ export function summarizeCompetencia({
   const previousMonthIncomeCents = (previousMonthEntries ?? entries)
     .filter(
       (entry) =>
-        entry.competencia === previousCompetencia && entry.kind === "income",
+        entry.competencia === previousCompetencia &&
+        entry.kind === "income" &&
+        entry.isIgnored !== true,
     )
     .reduce((sum, entry) => sum + entry.amountCents, 0);
 
@@ -334,6 +343,7 @@ export function summarizeCompetencia({
     },
     invoices,
     entries: monthEntries,
+    ignoredEntries,
     categories: deduplicatedCategories,
     ...(sortedCategories.length > deduplicatedCategories.length
       ? { categoryCatalog: sortedCategories }
