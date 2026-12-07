@@ -804,4 +804,61 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
       expect(key).toMatch(/^[a-f0-9]{64}$/);
     }
   });
+
+  it("HttpPluggyAdapter invoca fetch com contexto globalThis (evita Illegal invocation no Cloudflare Workers)", async () => {
+    const strictWorkersFetch: typeof fetch = async function (
+      this: unknown,
+      input,
+    ) {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError(
+          "Illegal invocation: function called with incorrect `this` reference.",
+        );
+      }
+      const url = String(input);
+      if (url.endsWith("/auth")) {
+        return new Response(JSON.stringify({ apiKey: "workers-api-key" }), {
+          status: 200,
+        });
+      }
+      if (url.endsWith("/items/item-workers")) {
+        return new Response(
+          JSON.stringify({
+            id: "item-workers",
+            status: "UPDATED",
+            connector: { name: "Nubank" },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    // 1. Passando fetchImpl sensível a `this` (igual ao fetch nativo do workerd)
+    const adapterWithCustom = new HttpPluggyAdapter({
+      baseUrl: "https://api.pluggy.test",
+      fetchImpl: strictWorkersFetch,
+    });
+    const itemCustom = await adapterWithCustom.verifyAndFetchItem(
+      { clientId: "cid-w", clientSecret: "sec-w" },
+      "item-workers",
+    );
+    expect(itemCustom.connector?.name).toBe("Nubank");
+
+    // 2. Usando default globalThis.fetch sem passar fetchImpl explícito
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = strictWorkersFetch;
+    try {
+      const adapterDefault = new HttpPluggyAdapter({
+        baseUrl: "https://api.pluggy.test",
+      });
+      const itemDefault = await adapterDefault.verifyAndFetchItem(
+        { clientId: "cid-w", clientSecret: "sec-w" },
+        "item-workers",
+      );
+      expect(itemDefault.connector?.name).toBe("Nubank");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -131,7 +131,10 @@ export interface HttpPluggyAdapterOptions {
 
 export class HttpPluggyAdapter implements PluggyAdapter {
   private readonly baseUrl: string;
-  private readonly fetchImpl: typeof fetch;
+  private readonly fetchImpl: (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => Promise<Response>;
   private readonly now: () => number;
   private readonly apiKeyCache = new Map<string, CachedApiKey>();
 
@@ -140,7 +143,10 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       /\/+$/,
       "",
     );
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    const customFetch = options.fetchImpl;
+    this.fetchImpl = customFetch
+      ? (input, init) => customFetch.call(globalThis, input, init)
+      : (input, init) => globalThis.fetch(input, init);
     this.now = options.now ?? (() => Date.now());
   }
 
