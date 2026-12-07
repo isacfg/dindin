@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { HealthResponse } from "../shared/index.ts";
+import { HttpPluggyAdapter, type PluggyAdapter } from "./adapters/pluggy.ts";
 import type {
   AuthAdapter,
   AuthenticatedUser,
@@ -11,6 +12,7 @@ import { createCategoriesRoutes } from "./routes/categories.ts";
 import { createEntriesRoutes } from "./routes/entries.ts";
 import { createHouseholdRoutes } from "./routes/household.ts";
 import { createMonthsRoutes } from "./routes/months.ts";
+import { createPluggyRoutes } from "./routes/pluggy.ts";
 import { createProfileRoutes } from "./routes/profile.ts";
 import { createSessionRoutes } from "./routes/session.ts";
 
@@ -23,6 +25,9 @@ export interface CreateAppOptions {
   authAdapter: AuthAdapter;
   storageAdapter?: StorageAdapter;
   createStorageForToken?: (accessToken: string) => StorageAdapter;
+  pluggyAdapter?: PluggyAdapter;
+  pluggyEncryptionKey?: string;
+  pluggyWebhookSecret?: string;
   corsOrigins?: readonly string[];
   allowedEmails?: readonly string[];
   now?: () => Date;
@@ -31,6 +36,9 @@ export interface CreateAppOptions {
 export interface AppBindings {
   Variables: {
     authAdapter: AuthAdapter;
+    pluggyAdapter: PluggyAdapter;
+    pluggyEncryptionKey: string | undefined;
+    pluggyWebhookSecret: string | undefined;
     allowedEmails: ReadonlySet<string> | null;
     getStorage: (accessToken?: string) => StorageAdapter;
     now: () => Date;
@@ -54,6 +62,7 @@ function normalizeAllowedEmails(
 export function createApp(options: CreateAppOptions): Hono<AppBindings> {
   const allowedOrigins = new Set(options.corsOrigins ?? DEFAULT_CORS_ORIGINS);
   const allowedEmails = normalizeAllowedEmails(options.allowedEmails);
+  const pluggyAdapter = options.pluggyAdapter ?? new HttpPluggyAdapter();
   const now = options.now ?? (() => new Date());
 
   const app = new Hono<AppBindings>();
@@ -70,6 +79,9 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
 
   app.use("/api/*", async (c, next) => {
     c.set("authAdapter", options.authAdapter);
+    c.set("pluggyAdapter", pluggyAdapter);
+    c.set("pluggyEncryptionKey", options.pluggyEncryptionKey);
+    c.set("pluggyWebhookSecret", options.pluggyWebhookSecret);
     c.set("allowedEmails", allowedEmails);
     c.set("now", now);
     c.set("getStorage", (accessToken?: string) => {
@@ -100,6 +112,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
   app.route("/api", createCardsRoutes());
   app.route("/api", createEntriesRoutes());
   app.route("/api", createHouseholdRoutes());
+  app.route("/api", createPluggyRoutes());
 
   app.all("/api/*", (c) =>
     c.json(

@@ -2,6 +2,7 @@ import {
   InMemoryAuthAdapter,
   InMemoryStorageAdapter,
 } from "./adapters/in-memory.ts";
+import { HttpPluggyAdapter } from "./adapters/pluggy.ts";
 import {
   SupabaseAuthAdapter,
   SupabaseStorageAdapter,
@@ -21,6 +22,7 @@ export interface WorkerEnv {
 
 const fallbackAuthAdapter = new InMemoryAuthAdapter();
 const fallbackStorageAdapter = new InMemoryStorageAdapter();
+const sharedPluggyAdapter = new HttpPluggyAdapter();
 
 function resolveCorsOrigins(raw?: string): readonly string[] {
   if (!raw) {
@@ -58,6 +60,9 @@ function createWorkerApp(env: WorkerEnv) {
       storageAdapter: new SupabaseStorageAdapter(config),
       createStorageForToken: (accessToken) =>
         new SupabaseStorageAdapter(config, accessToken),
+      pluggyAdapter: sharedPluggyAdapter,
+      pluggyEncryptionKey: env.PLUGGY_ENCRYPTION_KEY,
+      pluggyWebhookSecret: env.PLUGGY_WEBHOOK_SECRET,
       corsOrigins: resolveCorsOrigins(env.CORS_ORIGINS),
       allowedEmails,
     });
@@ -66,6 +71,9 @@ function createWorkerApp(env: WorkerEnv) {
   return createApp({
     authAdapter: fallbackAuthAdapter,
     storageAdapter: fallbackStorageAdapter,
+    pluggyAdapter: sharedPluggyAdapter,
+    pluggyEncryptionKey: env.PLUGGY_ENCRYPTION_KEY,
+    pluggyWebhookSecret: env.PLUGGY_WEBHOOK_SECRET,
     corsOrigins: resolveCorsOrigins(env.CORS_ORIGINS),
     allowedEmails,
   });
