@@ -3,6 +3,7 @@ import type {
   Category,
   Competencia,
   CreateCategoryInput,
+  CreateEntryInput,
   Entry,
   Profile,
   Recurrence,
@@ -48,6 +49,11 @@ export interface StorageAdapter {
     userId: string,
     competencia: Competencia,
   ): Promise<Entry[]>;
+  createEntry(
+    userId: string,
+    input: CreateEntryInput,
+    now?: Date,
+  ): Promise<Entry>;
   listRecurrences(userId: string): Promise<Recurrence[]>;
   listRecurrenceExceptions(
     userId: string,

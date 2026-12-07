@@ -1,26 +1,34 @@
 import {
   categoriesListResponseSchema,
   categoryResponseSchema,
+  createEntryResponseSchema,
   deleteCategoryResponseSchema,
   healthResponseSchema,
   meResponseSchema,
   monthSummaryResponseSchema,
+  profileResponseSchema,
   type CategoriesListResponse,
   type CategoryResponse,
   type Competencia,
   type CreateCategoryRequest,
+  type CreateEntryRequest,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
+  type Entry,
   type HealthResponse,
   type MeResponse,
   type MonthSummaryResponse,
+  type Profile,
   type UpdateCategoryRequest,
+  type UpdateProfileRequest,
 } from "../../shared/index.ts";
 
 export interface ApiClient {
   getHealth(): Promise<HealthResponse>;
   onboarding(token: string, displayName?: string): Promise<MeResponse>;
   getMe(token: string): Promise<MeResponse>;
+  getProfile(token: string): Promise<Profile>;
+  updateProfile(token: string, patch: UpdateProfileRequest): Promise<Profile>;
   getMonthSummary(
     token: string,
     competencia: Competencia,
@@ -40,6 +48,7 @@ export interface ApiClient {
     id: string,
     options?: DeleteCategoryRequest,
   ): Promise<DeleteCategoryResponse>;
+  createEntry(token: string, payload: CreateEntryRequest): Promise<Entry>;
 }
 
 export class ApiClientError extends Error {
@@ -172,6 +181,31 @@ function createApiClientFromTransport(
       return meResponseSchema.parse(payload);
     },
 
+    async getProfile(token: string): Promise<Profile> {
+      const payload = await requestJson(
+        "/api/profile",
+        { method: "GET" },
+        token,
+      );
+      return profileResponseSchema.parse(payload).profile;
+    },
+
+    async updateProfile(
+      token: string,
+      patch: UpdateProfileRequest,
+    ): Promise<Profile> {
+      const payload = await requestJson(
+        "/api/profile",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return profileResponseSchema.parse(payload).profile;
+    },
+
     async getMonthSummary(
       token: string,
       competencia: Competencia,
@@ -241,6 +275,22 @@ function createApiClientFromTransport(
         token,
       );
       return deleteCategoryResponseSchema.parse(payload);
+    },
+
+    async createEntry(
+      token: string,
+      input: CreateEntryRequest,
+    ): Promise<Entry> {
+      const payload = await requestJson(
+        "/api/entries",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return createEntryResponseSchema.parse(payload).entry;
     },
   };
 }

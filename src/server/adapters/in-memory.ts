@@ -3,6 +3,7 @@ import type {
   Category,
   Competencia,
   CreateCategoryInput,
+  CreateEntryInput,
   Entry,
   Profile,
   Recurrence,
@@ -226,6 +227,31 @@ export class InMemoryStorageAdapter implements StorageAdapter {
           entry.userId === userId && entry.competencia === competencia,
       )
       .map((entry) => ({ ...entry }));
+  }
+
+  async createEntry(
+    userId: string,
+    input: CreateEntryInput,
+    now: Date = new Date(),
+  ): Promise<Entry> {
+    const timestamp = now.toISOString();
+    const entry: Entry = {
+      id: crypto.randomUUID(),
+      userId,
+      kind: input.kind,
+      amountCents: input.amountCents,
+      occurredOn: input.occurredOn,
+      competencia: input.competencia,
+      description: input.description.trim(),
+      categoryId: input.categoryId,
+      cardId: input.cardId,
+      recurrenceId: input.recurrenceId ?? null,
+      recurrenceMonth: input.recurrenceMonth ?? null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.entries.set(entry.id, entry);
+    return { ...entry };
   }
 
   async listRecurrences(userId: string): Promise<Recurrence[]> {

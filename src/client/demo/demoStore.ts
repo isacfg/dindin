@@ -2,6 +2,7 @@ import {
   CATEGORY_FLAVORS,
   DEFAULT_CATEGORIES,
   createCategoryRequestSchema,
+  createEntryRequestSchema,
   deleteCategoryRequestSchema,
   formatCurrencyBRL,
   summarizeCompetencia,
@@ -12,15 +13,18 @@ import {
   type CategoryFlavorId,
   type Competencia,
   type CreateCategoryRequest,
+  type CreateEntryRequest,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
   type Entry,
   type InvoiceItem,
   type InvoiceSummary,
+  type MascotFlavorId,
   type MonthSummaryResponse,
   type Profile,
   type Recurrence,
   type RecurrenceException,
+  type ThemeMode,
   type UpdateCategoryRequest,
 } from "../../shared/index.ts";
 
@@ -419,6 +423,90 @@ export function setDemoCompetencia(
   return saveDemoState(storage, {
     ...state,
     activeCompetencia: competencia,
+  });
+}
+
+export interface UpdateDemoProfilePatch {
+  theme?: ThemeMode;
+  mascotFlavor?: MascotFlavorId;
+  displayName?: string;
+}
+
+export function updateDemoProfile(
+  storage: Storage | null,
+  state: DemoState,
+  patch: UpdateDemoProfilePatch,
+  now: Date = new Date(),
+): DemoState {
+  return saveDemoState(storage, {
+    ...state,
+    profile: {
+      ...state.profile,
+      ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
+      ...(patch.mascotFlavor !== undefined
+        ? { mascotFlavor: patch.mascotFlavor }
+        : {}),
+      ...(patch.displayName !== undefined
+        ? { displayName: patch.displayName }
+        : {}),
+      updatedAt: now.toISOString(),
+    },
+  });
+}
+
+export function addDemoEntry(
+  storage: Storage | null,
+  state: DemoState,
+  input: CreateEntryRequest,
+  now: Date = new Date("2026-12-18T12:00:00.000Z"),
+): DemoState {
+  const parsed = createEntryRequestSchema.parse(input);
+  let resolvedCategoryId: string | null = null;
+  let resolvedCardId: string | null = null;
+  let defaultDescription = "Renda";
+
+  if (parsed.kind === "expense") {
+    const category = state.categories.find((c) => c.id === parsed.categoryId);
+    if (!category) {
+      throw new Error("Categoria não encontrada.");
+    }
+    resolvedCategoryId = category.id;
+    defaultDescription = category.name;
+
+    if (parsed.cardId) {
+      const card = state.cards.find((c) => c.id === parsed.cardId);
+      if (!card) {
+        throw new Error("Cartão não encontrado.");
+      }
+      resolvedCardId = card.id;
+    }
+  }
+
+  const trimmedDescription = parsed.description?.trim() ?? "";
+  const description = trimmedDescription || defaultDescription;
+  const competencia = parsed.occurredOn.slice(0, 7) as Competencia;
+  const timestamp = now.toISOString();
+
+  const entry: Entry = {
+    id: `demo-ent-${crypto.randomUUID()}`,
+    userId: state.profile.userId,
+    kind: parsed.kind,
+    amountCents: parsed.amountCents,
+    occurredOn: parsed.occurredOn,
+    competencia,
+    description,
+    categoryId: resolvedCategoryId,
+    cardId: resolvedCardId,
+    recurrenceId: null,
+    recurrenceMonth: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  return saveDemoState(storage, {
+    ...state,
+    activeCompetencia: competencia,
+    entries: [entry, ...state.entries],
   });
 }
 

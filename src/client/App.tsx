@@ -1,16 +1,18 @@
-import { LogOut, Moon, Sun, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  MASCOT_FLAVOR_IDS,
   getCurrentCompetencia,
   shiftCompetencia,
   type Competencia,
   type CreateCategoryRequest,
+  type CreateEntryRequest,
   type DeleteCategoryRequest,
   type MascotFlavorId,
   type MeResponse,
   type MonthSummaryResponse,
   type ThemeMode,
   type UpdateCategoryRequest,
+  type UpdateProfileRequest,
 } from "../shared/index.ts";
 import {
   createSupabaseAuthClient,
@@ -19,9 +21,14 @@ import {
 } from "./adapters/auth.ts";
 import { createHttpApiClient, type ApiClient } from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
-import { CategoriesManager } from "./components/CategoriesManager.tsx";
-import type { DockTab } from "./components/FloatingDock.tsx";
 import {
+  CategoriesManager,
+  CategoryFormModal,
+} from "./components/CategoriesManager.tsx";
+import type { DockTab } from "./components/FloatingDock.tsx";
+import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
+import {
+  addDemoEntry,
   countDemoEntriesByCategory,
   createDemoCategory,
   deleteDemoCategory,
@@ -30,13 +37,16 @@ import {
   setDemoCompetencia,
   summarizeDemoCompetencia,
   updateDemoCategory,
+  updateDemoProfile,
   type DemoState,
 } from "./demo/demoStore.ts";
 import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
 import { HomeScreen } from "./screens/HomeScreen.tsx";
 import { PanelScreen } from "./screens/PanelScreen.tsx";
+import { QuickAddScreen } from "./screens/QuickAddScreen.tsx";
 
 const THEME_STORAGE_KEY = "dindin:theme";
+const MASCOT_FLAVOR_STORAGE_KEY = "dindin:mascot-flavor";
 const DEMO_REFERENCE_DATE = new Date("2026-12-18T12:00:00.000Z");
 
 export interface AppProps {
@@ -50,6 +60,7 @@ type AppScreen =
   | { kind: "home" }
   | { kind: "panel" }
   | { kind: "demo" }
+  | { kind: "quick-add"; origin: "panel" | "demo" }
   | { kind: "auth"; mode: AuthScreenMode };
 
 function getSafeStorage(explicitStorage?: Storage): Storage | null {
@@ -73,6 +84,25 @@ function readInitialTheme(storage: Storage | null): ThemeMode {
     // Storage indisponível; usa claro por padrão.
   }
   return "light";
+}
+
+function isMascotFlavorId(value: string | null | undefined): value is MascotFlavorId {
+  return (
+    typeof value === "string" &&
+    (MASCOT_FLAVOR_IDS as readonly string[]).includes(value)
+  );
+}
+
+function readInitialMascotFlavor(storage: Storage | null): MascotFlavorId {
+  try {
+    const saved = storage?.getItem(MASCOT_FLAVOR_STORAGE_KEY);
+    if (isMascotFlavorId(saved)) {
+      return saved;
+    }
+  } catch {
+    // Storage indisponível; usa limão padrão.
+  }
+  return "limao";
 }
 
 function applyThemeToDocument(theme: ThemeMode): void {
@@ -104,7 +134,9 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     return initial;
   });
 
-  const [activeFlavor, setActiveFlavor] = useState<MascotFlavorId>("limao");
+  const [activeFlavor, setActiveFlavor] = useState<MascotFlavorId>(() =>
+    readInitialMascotFlavor(resolvedStorage),
+  );
   const [screen, setScreen] = useState<AppScreen>({ kind: "home" });
   const [demoState, setDemoState] = useState<DemoState | null>(null);
 
@@ -119,15 +151,22 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [preferencesError, setPreferencesError] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [categoryEntryCounts, setCategoryEntryCounts] = useState<
     Record<string, number>
   >({});
   const [categoriesLoading, setCategoriesLoading] = useState(false);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [quickAddCategoryOpen, setQuickAddCategoryOpen] = useState(false);
+  const [quickAddSelectedCategoryId, setQuickAddSelectedCategoryId] = useState<
+    string | null
+  >(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
   const hydratingTokenRef = useRef<string | null>(null);
+  const profilePatchSeqRef = useRef(0);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -137,6 +176,14 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       // Ignora falha de escrita em storage restrito.
     }
   }, [theme, resolvedStorage]);
+
+  useEffect(() => {
+    try {
+      resolvedStorage?.setItem(MASCOT_FLAVOR_STORAGE_KEY, activeFlavor);
+    } catch {
+      // Ignora falha de escrita em storage restrito.
+    }
+  }, [activeFlavor, resolvedStorage]);
 
   const hydrateAuthenticatedSession = useCallback(
     async (
@@ -248,8 +295,10 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     [resolvedClient],
   );
 
+  const accountUserId = account?.user.id ?? null;
+
   useEffect(() => {
-    if (!account || !accessToken) {
+    if (!accountUserId || !accessToken) {
       return;
     }
 
@@ -282,46 +331,168 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [account, accessToken, activeCompetencia, resolvedClient]);
+  }, [accountUserId, accessToken, activeCompetencia, resolvedClient]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+  const persistAuthenticatedProfilePatch = useCallback(
+    async (patch: UpdateProfileRequest) => {
+      if (!accessToken) {
+        return;
+      }
+      const seq = ++profilePatchSeqRef.current;
+      setPreferencesError(null);
+      try {
+        const updatedProfile = await resolvedClient.updateProfile(
+          accessToken,
+          patch,
+        );
+        if (seq === profilePatchSeqRef.current) {
+          setAccount((prev) =>
+            prev ? { ...prev, profile: updatedProfile } : prev,
+          );
+        }
+      } catch (error) {
+        if (seq === profilePatchSeqRef.current) {
+          setPreferencesError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível salvar suas preferências.",
+          );
+        }
+      }
+    },
+    [accessToken, resolvedClient],
+  );
+
+  const handleSelectTheme = (nextTheme: ThemeMode) => {
+    setTheme(nextTheme);
+    if (account && accessToken) {
+      void persistAuthenticatedProfilePatch({ theme: nextTheme });
+    } else if (screen.kind === "demo" && demoState) {
+      setDemoState(
+        updateDemoProfile(
+          resolvedStorage,
+          demoState,
+          { theme: nextTheme },
+          getNow(),
+        ),
+      );
+    }
   };
 
-  const toggleLabel =
-    theme === "light"
-      ? "Alternar para tema escuro"
-      : "Alternar para tema claro";
+  const handleSelectFlavor = (nextFlavor: MascotFlavorId) => {
+    setActiveFlavor(nextFlavor);
+    if (account && accessToken) {
+      void persistAuthenticatedProfilePatch({ mascotFlavor: nextFlavor });
+    } else if (screen.kind === "demo" && demoState) {
+      setDemoState(
+        updateDemoProfile(
+          resolvedStorage,
+          demoState,
+          { mascotFlavor: nextFlavor },
+          getNow(),
+        ),
+      );
+    }
+  };
+
+  const toggleTheme = () => {
+    handleSelectTheme(theme === "light" ? "dark" : "light");
+  };
 
   const openDemoMode = () => {
-    setDemoState(loadDemoState(resolvedStorage));
+    const loaded = loadDemoState(resolvedStorage);
+    const synced =
+      loaded.profile.theme !== theme ||
+      loaded.profile.mascotFlavor !== activeFlavor
+        ? updateDemoProfile(
+            resolvedStorage,
+            loaded,
+            { theme, mascotFlavor: activeFlavor },
+            getNow(),
+          )
+        : loaded;
+    setDemoState(synced);
     setPreferencesOpen(false);
+    setPreferencesError(null);
     setScreen({ kind: "demo" });
   };
 
   const handleResetDemo = () => {
-    setDemoState(resetDemoState(resolvedStorage));
+    const reset = resetDemoState(resolvedStorage);
+    setDemoState(
+      updateDemoProfile(
+        resolvedStorage,
+        reset,
+        { theme, mascotFlavor: activeFlavor },
+        getNow(),
+      ),
+    );
   };
 
   const handleSignOut = async () => {
-    await resolvedAuthClient.signOut();
-    hydratedTokenRef.current = null;
-    hydratingTokenRef.current = null;
-    setAccessToken(null);
-    setAccount(null);
-    setMonthSummary(null);
-    setSummaryError(null);
-    setPreferencesOpen(false);
-    setCategoriesOpen(false);
-    setCategoryEntryCounts({});
-    setCategoriesError(null);
-    setActiveFlavor("limao");
-    setScreen({ kind: "home" });
+    setSigningOut(true);
+    try {
+      await resolvedAuthClient.signOut();
+      hydratedTokenRef.current = null;
+      hydratingTokenRef.current = null;
+      setAccessToken(null);
+      setAccount(null);
+      setMonthSummary(null);
+      setSummaryError(null);
+      setPreferencesError(null);
+      setPreferencesOpen(false);
+      setCategoriesOpen(false);
+      setCategoryEntryCounts({});
+      setCategoriesError(null);
+      setActiveFlavor("limao");
+      setScreen({ kind: "home" });
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   // Slots limpos para os tickets paralelos #6 (Lançar Gasto), #7 (Categorias), #8 (Renda)
   const handleOpenQuickAdd = () => {
-    // Ticket #6 conectará a tela 03 · Lançar Gasto aqui
+    setQuickAddSelectedCategoryId(null);
+    setQuickAddCategoryOpen(false);
+    if (account && accessToken) {
+      setScreen({ kind: "quick-add", origin: "panel" });
+      return;
+    }
+    if (demoState) {
+      setScreen({ kind: "quick-add", origin: "demo" });
+    }
+  };
+
+  const handleSubmitQuickAdd = async (payload: CreateEntryRequest) => {
+    if (
+      account &&
+      accessToken &&
+      screen.kind === "quick-add" &&
+      screen.origin === "panel"
+    ) {
+      const created = await resolvedClient.createEntry(accessToken, payload);
+      const targetCompetencia = created.competencia;
+      const summary = await resolvedClient.getMonthSummary(
+        accessToken,
+        targetCompetencia,
+      );
+      setMonthSummary(summary);
+      setActiveCompetencia(targetCompetencia);
+      setScreen({ kind: "panel" });
+      return;
+    }
+
+    if (demoState && screen.kind === "quick-add" && screen.origin === "demo") {
+      const nextDemo = addDemoEntry(
+        resolvedStorage,
+        demoState,
+        payload,
+        DEMO_REFERENCE_DATE,
+      );
+      setDemoState(nextDemo);
+      setScreen({ kind: "demo" });
+    }
   };
 
   const handleOpenIncome = () => {
@@ -484,82 +655,58 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     }
   };
 
-  const renderPreferencesSheet = () => {
-    if (!preferencesOpen) {
-      return null;
-    }
+  const preferencesDisplayName =
+    account?.profile.displayName ||
+    account?.user.displayName ||
+    account?.user.email ||
+    "Modo exemplo";
 
-    const displayName =
-      account?.profile.displayName ||
-      account?.user.displayName ||
-      account?.user.email ||
-      "Modo exemplo";
+  const preferencesSheet = (
+    <PreferencesSheet
+      open={preferencesOpen}
+      theme={theme}
+      mascotFlavor={activeFlavor}
+      displayName={preferencesDisplayName}
+      email={account?.user.email}
+      isAuthenticated={Boolean(account)}
+      isSigningOut={signingOut}
+      errorMessage={preferencesError}
+      onSelectTheme={handleSelectTheme}
+      onSelectFlavor={handleSelectFlavor}
+      onSignOut={() => void handleSignOut()}
+      onClose={() => {
+        setPreferencesOpen(false);
+        setPreferencesError(null);
+      }}
+    />
+  );
 
+  if (account && accessToken && screen.kind === "quick-add") {
+    const activeCategories = account.categories;
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Preferências e conta"
-        className="absolute inset-0 z-20 flex flex-col justify-end bg-ink/30"
-      >
-        <div className="rounded-t-[30px] border-t border-border bg-surface px-6 pt-5 pb-7">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-display text-[18px] font-bold tracking-[-0.02em] text-ink">
-                {displayName}
-              </p>
-              {account && (
-                <p className="mt-0.5 text-[12px] text-ink-muted">
-                  {account.user.email}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setPreferencesOpen(false)}
-              aria-label="Fechar preferências"
-              className="dindin-card-frost inline-flex h-9 w-9 items-center justify-center rounded-full text-ink"
-            >
-              <X className="h-4 w-4" strokeWidth={2} />
-            </button>
-          </div>
-
-          <div className="mt-4 flex flex-col gap-2.5">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={toggleLabel}
-              className="dindin-card-frost flex h-12 w-full items-center justify-between rounded-[14px] px-4 text-[14px] font-semibold text-ink transition-opacity hover:opacity-85"
-            >
-              <span>
-                {theme === "light"
-                  ? "Tema claro (Gelado Fosco)"
-                  : "Tema escuro (Companion Noturno)"}
-              </span>
-              {theme === "light" ? (
-                <Moon className="h-4 w-4" strokeWidth={2} />
-              ) : (
-                <Sun className="h-4 w-4" strokeWidth={2} />
-              )}
-            </button>
-
-            {account && (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                aria-label="Sair da conta"
-                className="dindin-error-banner flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-4 text-[14px] font-semibold transition-opacity hover:opacity-90"
-              >
-                <LogOut className="h-4 w-4" strokeWidth={2} />
-                <span>Sair da conta</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+      <AppShell>
+        <QuickAddScreen
+          categories={activeCategories}
+          currentSobraCents={monthSummary?.sobraCents ?? 0}
+          theme={theme}
+          referenceDate={getNow()}
+          initialSelectedCategoryId={quickAddSelectedCategoryId}
+          onCreateCategory={() => setQuickAddCategoryOpen(true)}
+          onBack={() => setScreen({ kind: "panel" })}
+          onSubmit={handleSubmitQuickAdd}
+        />
+        <CategoryFormModal
+          open={quickAddCategoryOpen}
+          theme={theme}
+          mode="create"
+          existingNames={activeCategories.map((c) => c.name)}
+          onClose={() => setQuickAddCategoryOpen(false)}
+          onSubmit={handleAuthCreateCategory}
+          onSaved={(created) => setQuickAddSelectedCategoryId(created.id)}
+        />
+      </AppShell>
     );
-  };
+  }
 
   if (account && accessToken && screen.kind !== "home") {
     return (
@@ -579,7 +726,10 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           onNextCompetencia={() =>
             setActiveCompetencia((prev) => shiftCompetencia(prev, 1))
           }
-          onOpenPreferences={() => setPreferencesOpen(true)}
+          onOpenPreferences={() => {
+            setPreferencesError(null);
+            setPreferencesOpen(true);
+          }}
           onOpenIncome={handleOpenIncome}
           onOpenQuickAdd={handleOpenQuickAdd}
           onOpenCategories={handleOpenCategories}
@@ -597,7 +747,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           onUpdateCategory={handleAuthUpdateCategory}
           onDeleteCategory={handleAuthDeleteCategory}
         />
-        {renderPreferencesSheet()}
+        {preferencesSheet}
       </AppShell>
     );
   }
@@ -633,7 +783,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             )}
             competencia={demoState.activeCompetencia}
             theme={theme}
-            mascotFlavor={demoState.profile.mascotFlavor}
+            mascotFlavor={activeFlavor}
             referenceDate={DEMO_REFERENCE_DATE}
             isDemo
             onPreviousCompetencia={() =>
@@ -658,7 +808,10 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
                   : prev,
               )
             }
-            onOpenPreferences={() => setPreferencesOpen(true)}
+            onOpenPreferences={() => {
+              setPreferencesError(null);
+              setPreferencesOpen(true);
+            }}
             onOpenIncome={handleOpenIncome}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
@@ -685,9 +838,41 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             onUpdateCategory={handleDemoUpdateCategory}
             onDeleteCategory={handleDemoDeleteCategory}
           />
-          {renderPreferencesSheet()}
+          {preferencesSheet}
         </>
       )}
+
+      {screen.kind === "quick-add" &&
+        screen.origin === "demo" &&
+        demoState && (
+          <>
+            <QuickAddScreen
+              categories={demoState.categories}
+              currentSobraCents={
+                summarizeDemoCompetencia(
+                  demoState,
+                  demoState.activeCompetencia,
+                  DEMO_REFERENCE_DATE,
+                ).sobraCents
+              }
+              theme={theme}
+              referenceDate={DEMO_REFERENCE_DATE}
+              initialSelectedCategoryId={quickAddSelectedCategoryId}
+              onCreateCategory={() => setQuickAddCategoryOpen(true)}
+              onBack={() => setScreen({ kind: "demo" })}
+              onSubmit={handleSubmitQuickAdd}
+            />
+            <CategoryFormModal
+              open={quickAddCategoryOpen}
+              theme={theme}
+              mode="create"
+              existingNames={demoState.categories.map((c) => c.name)}
+              onClose={() => setQuickAddCategoryOpen(false)}
+              onSubmit={handleDemoCreateCategory}
+              onSaved={(created) => setQuickAddSelectedCategoryId(created.id)}
+            />
+          </>
+        )}
 
       {screen.kind === "auth" && (
         <AuthScreen
