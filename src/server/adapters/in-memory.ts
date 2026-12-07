@@ -7,6 +7,9 @@ import type {
   CreateEntryInput,
   CreateRecurrenceInput,
   Entry,
+  Household,
+  HouseholdMember,
+  HouseholdRole,
   Profile,
   Recurrence,
   RecurrenceException,
@@ -19,6 +22,7 @@ import type {
 import type {
   AuthAdapter,
   AuthenticatedUser,
+  JoinHouseholdResult,
   StorageAdapter,
 } from "./types.ts";
 
@@ -53,13 +57,163 @@ export class InMemoryAuthAdapter implements AuthAdapter {
   }
 }
 
+interface StoredHousehold {
+  id: string;
+  name: string;
+  inviteCode: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+interface StoredHouseholdMember {
+  householdId: string;
+  userId: string;
+  role: HouseholdRole;
+  joinedAt: string;
+}
+
 export class InMemoryStorageAdapter implements StorageAdapter {
   readonly profiles = new Map<string, Profile>();
+  readonly households = new Map<string, StoredHousehold>();
+  readonly householdMembers = new Map<string, StoredHouseholdMember>();
   readonly categories = new Map<string, Category>();
   readonly cards = new Map<string, Card>();
   readonly entries = new Map<string, Entry>();
   readonly recurrences = new Map<string, Recurrence>();
   readonly recurrenceExceptions = new Map<string, RecurrenceException>();
+
+  private buildHousehold(householdId: string): Household | null {
+    const stored = this.households.get(householdId);
+    if (!stored) {
+      return null;
+    }
+
+    const members: HouseholdMember[] = Array.from(
+      this.householdMembers.values(),
+    )
+      .filter((member) => member.householdId === householdId)
+      .sort(
+        (a, b) =>
+          (a.role === "owner" ? 0 : 1) - (b.role === "owner" ? 0 : 1) ||
+          a.joinedAt.localeCompare(b.joinedAt),
+      )
+      .map((member) => {
+        const profile = this.profiles.get(member.userId);
+        return {
+          userId: member.userId,
+          displayName: profile?.displayName ?? "",
+          role: member.role,
+          mascotFlavor: profile?.mascotFlavor ?? "limao",
+          joinedAt: member.joinedAt,
+        };
+      });
+
+    return {
+      id: stored.id,
+      name: stored.name,
+      inviteCode: stored.inviteCode,
+      members,
+      createdAt: stored.createdAt,
+    };
+  }
+
+  async getHouseholdForUser(userId: string): Promise<Household | null> {
+    const membership = this.householdMembers.get(userId);
+    if (!membership) {
+      return null;
+    }
+    return this.buildHousehold(membership.householdId);
+  }
+
+  async createHousehold(
+    userId: string,
+    name: string,
+    inviteCode: string,
+    now: Date = new Date(),
+  ): Promise<Household> {
+    if (this.householdMembers.has(userId)) {
+      throw new Error("ALREADY_IN_HOUSEHOLD");
+    }
+
+    const normalizedCode = inviteCode.trim().toUpperCase();
+    for (const candidate of this.households.values()) {
+      if (candidate.inviteCode.toUpperCase() === normalizedCode) {
+        throw new Error("INVITE_CODE_CONFLICT");
+      }
+    }
+
+    const timestamp = now.toISOString();
+    const household: StoredHousehold = {
+      id: crypto.randomUUID(),
+      name: name.trim() || "Nosso dindin",
+      inviteCode: normalizedCode,
+      createdBy: userId,
+      createdAt: timestamp,
+    };
+    this.households.set(household.id, household);
+    this.householdMembers.set(userId, {
+      householdId: household.id,
+      userId,
+      role: "owner",
+      joinedAt: timestamp,
+    });
+
+    return this.buildHousehold(household.id)!;
+  }
+
+  async joinHouseholdByCode(
+    userId: string,
+    inviteCode: string,
+    now: Date = new Date(),
+  ): Promise<JoinHouseholdResult> {
+    if (this.householdMembers.has(userId)) {
+      return { status: "already_member" };
+    }
+
+    const normalizedCode = inviteCode.trim().toUpperCase();
+    const target = Array.from(this.households.values()).find(
+      (item) => item.inviteCode.toUpperCase() === normalizedCode,
+    );
+    if (!target) {
+      return { status: "not_found" };
+    }
+
+    const currentMemberCount = Array.from(
+      this.householdMembers.values(),
+    ).filter((member) => member.householdId === target.id).length;
+
+    if (currentMemberCount >= 2) {
+      return { status: "full" };
+    }
+
+    this.householdMembers.set(userId, {
+      householdId: target.id,
+      userId,
+      role: "member",
+      joinedAt: now.toISOString(),
+    });
+
+    return {
+      status: "joined",
+      household: this.buildHousehold(target.id)!,
+    };
+  }
+
+  async leaveHousehold(userId: string): Promise<boolean> {
+    const membership = this.householdMembers.get(userId);
+    if (!membership) {
+      return false;
+    }
+
+    this.householdMembers.delete(userId);
+    const hasRemaining = Array.from(this.householdMembers.values()).some(
+      (member) => member.householdId === membership.householdId,
+    );
+    if (!hasRemaining) {
+      this.households.delete(membership.householdId);
+    }
+    return true;
+  }
 
   async getProfile(userId: string): Promise<Profile | null> {
     const profile = this.profiles.get(userId);
@@ -73,8 +227,16 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   }
 
   async listCategories(userId: string): Promise<Category[]> {
+    return this.listCategoriesForUsers([userId]);
+  }
+
+  async listCategoriesForUsers(userIds: readonly string[]): Promise<Category[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const allowed = new Set(userIds);
     return Array.from(this.categories.values())
-      .filter((category) => category.userId === userId)
+      .filter((category) => allowed.has(category.userId))
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((category) => ({ ...category }));
   }
@@ -218,8 +380,16 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   }
 
   async listCards(userId: string): Promise<Card[]> {
+    return this.listCardsForUsers([userId]);
+  }
+
+  async listCardsForUsers(userIds: readonly string[]): Promise<Card[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const allowed = new Set(userIds);
     return Array.from(this.cards.values())
-      .filter((card) => card.userId === userId)
+      .filter((card) => allowed.has(card.userId))
       .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
       .map((card) => ({ ...card }));
   }
@@ -386,8 +556,18 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   }
 
   async getEntryById(userId: string, entryId: string): Promise<Entry | null> {
+    return this.getEntryByIdForUsers([userId], entryId);
+  }
+
+  async getEntryByIdForUsers(
+    userIds: readonly string[],
+    entryId: string,
+  ): Promise<Entry | null> {
+    if (userIds.length === 0) {
+      return null;
+    }
     const entry = this.entries.get(entryId);
-    if (!entry || entry.userId !== userId) {
+    if (!entry || !userIds.includes(entry.userId)) {
       return null;
     }
     return { ...entry };
@@ -659,6 +839,8 @@ export class InMemoryStorageAdapter implements StorageAdapter {
 
   reset(): void {
     this.profiles.clear();
+    this.households.clear();
+    this.householdMembers.clear();
     this.categories.clear();
     this.cards.clear();
     this.entries.clear();

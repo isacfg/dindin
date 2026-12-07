@@ -7,6 +7,7 @@ import type {
   CreateEntryInput,
   CreateRecurrenceInput,
   Entry,
+  Household,
   Profile,
   Recurrence,
   RecurrenceException,
@@ -27,10 +28,28 @@ export interface AuthAdapter {
   verifyToken(token: string): Promise<AuthenticatedUser | null>;
 }
 
+export type JoinHouseholdResult =
+  | { status: "joined"; household: Household }
+  | { status: "not_found" | "full" | "already_member" };
+
 export interface StorageAdapter {
   getProfile(userId: string): Promise<Profile | null>;
   upsertProfile(profile: Profile): Promise<Profile>;
+  getHouseholdForUser(userId: string): Promise<Household | null>;
+  createHousehold(
+    userId: string,
+    name: string,
+    inviteCode: string,
+    now?: Date,
+  ): Promise<Household>;
+  joinHouseholdByCode(
+    userId: string,
+    inviteCode: string,
+    now?: Date,
+  ): Promise<JoinHouseholdResult>;
+  leaveHousehold(userId: string): Promise<boolean>;
   listCategories(userId: string): Promise<Category[]>;
+  listCategoriesForUsers(userIds: readonly string[]): Promise<Category[]>;
   createCategories(
     userId: string,
     categories: readonly CreateCategoryInput[],
@@ -51,6 +70,7 @@ export interface StorageAdapter {
     now?: Date,
   ): Promise<{ deleted: boolean; movedEntriesCount: number }>;
   listCards(userId: string): Promise<Card[]>;
+  listCardsForUsers(userIds: readonly string[]): Promise<Card[]>;
   countEntriesByCard(userId: string): Promise<Record<string, number>>;
   createCard(
     userId: string,
@@ -78,6 +98,10 @@ export interface StorageAdapter {
     now?: Date,
   ): Promise<Entry>;
   getEntryById(userId: string, entryId: string): Promise<Entry | null>;
+  getEntryByIdForUsers(
+    userIds: readonly string[],
+    entryId: string,
+  ): Promise<Entry | null>;
   updateEntry(
     userId: string,
     entryId: string,

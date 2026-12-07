@@ -9,8 +9,10 @@ import {
   type CreateCategoryRequest,
   type CreateEntryRequest,
   type DeleteCategoryRequest,
+  type Household,
   type MascotFlavorId,
   type MeResponse,
+  type MonthOwnerScope,
   type MonthSummaryResponse,
   type RecurrenceScope,
   type ThemeMode,
@@ -184,6 +186,10 @@ export function App({
 
   const [account, setAccount] = useState<MeResponse | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [household, setHousehold] = useState<Household | null>(null);
+  const [householdBusy, setHouseholdBusy] = useState(false);
+  const [householdError, setHouseholdError] = useState<string | null>(null);
+  const [ownerScope, setOwnerScope] = useState<MonthOwnerScope>("all");
   const [activeCompetencia, setActiveCompetencia] = useState<Competencia>(() =>
     getCurrentCompetencia(getNow()),
   );
@@ -268,6 +274,9 @@ export function App({
                 options.displayName ?? session.user.displayName,
               )
             : await resolvedClient.getMe(session.accessToken);
+          const householdRes = await resolvedClient
+            .getHousehold(session.accessToken)
+            .catch(() => ({ household: null }));
 
           let resolvedAccount = me;
           if (options?.isSignUp) {
@@ -298,6 +307,9 @@ export function App({
           hydratedTokenRef.current = session.accessToken;
           setAccessToken(session.accessToken);
           setAccount(resolvedAccount);
+          setHousehold(householdRes.household);
+          setHouseholdError(null);
+          setOwnerScope("all");
           if (wasUnauthenticated || options !== undefined) {
             setActiveCompetencia(getCurrentCompetencia(getNow()));
             setPreferencesOpen(false);
@@ -312,6 +324,9 @@ export function App({
             hydratedTokenRef.current = null;
             setAccessToken(null);
             setAccount(null);
+            setHousehold(null);
+            setHouseholdError(null);
+            setOwnerScope("all");
             await resolvedAuthClient.signOut();
           }
           throw error;
@@ -363,6 +378,10 @@ export function App({
         hydratingRef.current = null;
         setAccessToken(null);
         setAccount(null);
+        setHousehold(null);
+        setHouseholdBusy(false);
+        setHouseholdError(null);
+        setOwnerScope("all");
         setMonthSummary(null);
         setSummaryLoading(false);
         setSummaryError(null);
@@ -404,13 +423,18 @@ export function App({
   }, [resolvedAuthClient, hydrateAuthenticatedSession]);
 
   const refreshMonthSummary = useCallback(
-    async (token: string, competencia: Competencia) => {
+    async (
+      token: string,
+      competencia: Competencia,
+      scope: MonthOwnerScope = ownerScope,
+    ) => {
       setSummaryLoading(true);
       setSummaryError(null);
       try {
         const summary = await resolvedClient.getMonthSummary(
           token,
           competencia,
+          scope,
         );
         setMonthSummary(summary);
         setAccountCards(summary.cards);
@@ -424,7 +448,7 @@ export function App({
         setSummaryLoading(false);
       }
     },
-    [resolvedClient],
+    [resolvedClient, ownerScope],
   );
 
   const accountUserId = account?.user.id ?? null;
@@ -439,7 +463,7 @@ export function App({
     setSummaryError(null);
 
     resolvedClient
-      .getMonthSummary(accessToken, activeCompetencia)
+      .getMonthSummary(accessToken, activeCompetencia, ownerScope)
       .then((summary) => {
         if (!cancelled) {
           setMonthSummary(summary);
@@ -464,7 +488,7 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [accountUserId, accessToken, activeCompetencia, resolvedClient]);
+  }, [accountUserId, accessToken, activeCompetencia, ownerScope, resolvedClient]);
 
   const persistAuthenticatedProfilePatch = useCallback(
     async (patch: UpdateProfileRequest) => {
@@ -578,6 +602,10 @@ export function App({
       hydratingRef.current = null;
       setAccessToken(null);
       setAccount(null);
+      setHousehold(null);
+      setHouseholdBusy(false);
+      setHouseholdError(null);
+      setOwnerScope("all");
       setMonthSummary(null);
       setSummaryError(null);
       setPreferencesError(null);
@@ -636,6 +664,7 @@ export function App({
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         targetCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       setAccountCards(summary.cards);
@@ -681,6 +710,7 @@ export function App({
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         targetCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       setActiveCompetencia(targetCompetencia);
@@ -708,6 +738,7 @@ export function App({
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         activeCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       return;
@@ -735,6 +766,7 @@ export function App({
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         activeCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       return;
@@ -759,6 +791,7 @@ export function App({
       const summary = await resolvedClient.getMonthSummary(
         accessToken,
         activeCompetencia,
+        ownerScope,
       );
       setMonthSummary(summary);
       return;
@@ -1045,6 +1078,94 @@ export function App({
     }
   };
 
+  const handleCreateHousehold = async (name?: string) => {
+    if (!accessToken || householdBusy) {
+      return;
+    }
+    setHouseholdBusy(true);
+    setHouseholdError(null);
+    try {
+      const res = await resolvedClient.createHousehold(
+        accessToken,
+        name ? { name } : {},
+      );
+      setHousehold(res.household);
+      setOwnerScope("all");
+      void refreshMonthSummary(accessToken, activeCompetencia, "all");
+    } catch (error) {
+      setHouseholdError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível criar o espaço do casal.",
+      );
+    } finally {
+      setHouseholdBusy(false);
+    }
+  };
+
+  const handleJoinHousehold = async (inviteCode: string) => {
+    if (!accessToken || householdBusy) {
+      return;
+    }
+    setHouseholdBusy(true);
+    setHouseholdError(null);
+    try {
+      const res = await resolvedClient.joinHousehold(accessToken, {
+        inviteCode,
+      });
+      setHousehold(res.household);
+      setOwnerScope("all");
+      void refreshMonthSummary(accessToken, activeCompetencia, "all");
+    } catch (error) {
+      setHouseholdError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível entrar no espaço do casal.",
+      );
+    } finally {
+      setHouseholdBusy(false);
+    }
+  };
+
+  const handleLeaveHousehold = async () => {
+    if (!accessToken || householdBusy) {
+      return;
+    }
+    setHouseholdBusy(true);
+    setHouseholdError(null);
+    try {
+      await resolvedClient.leaveHousehold(accessToken);
+      setHousehold(null);
+      setOwnerScope("all");
+      void refreshMonthSummary(accessToken, activeCompetencia, "all");
+    } catch (error) {
+      setHouseholdError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível sair do espaço do casal.",
+      );
+    } finally {
+      setHouseholdBusy(false);
+    }
+  };
+
+  const partnerLabel = useMemo(() => {
+    if (!household || !account) {
+      return null;
+    }
+    const partner = household.members.find(
+      (member) => member.userId !== account.user.id,
+    );
+    if (!partner) {
+      return null;
+    }
+    const trimmed = partner.displayName.trim();
+    if (!trimmed) {
+      return "Parceiro(a)";
+    }
+    return trimmed.split(/\s+/)[0] ?? trimmed;
+  }, [household, account]);
+
   const preferencesDisplayName =
     account?.profile.displayName ||
     account?.user.displayName ||
@@ -1061,12 +1182,19 @@ export function App({
       isAuthenticated={Boolean(account)}
       isSigningOut={signingOut}
       errorMessage={preferencesError}
+      household={household}
+      isHouseholdBusy={householdBusy}
+      householdError={householdError}
+      onCreateHousehold={handleCreateHousehold}
+      onJoinHousehold={handleJoinHousehold}
+      onLeaveHousehold={handleLeaveHousehold}
       onSelectTheme={handleSelectTheme}
       onSelectFlavor={handleSelectFlavor}
       onSignOut={() => void handleSignOut()}
       onClose={() => {
         setPreferencesOpen(false);
         setPreferencesError(null);
+        setHouseholdError(null);
       }}
     />
   );
@@ -1123,6 +1251,9 @@ export function App({
             referenceDate={getNow()}
             isLoading={summaryLoading}
             errorMessage={summaryError}
+            ownerScope={ownerScope}
+            partnerLabel={partnerLabel}
+            onChangeOwnerScope={setOwnerScope}
             onRetry={() =>
               void refreshMonthSummary(accessToken, activeCompetencia)
             }
@@ -1185,6 +1316,9 @@ export function App({
           referenceDate={getNow()}
           isLoading={summaryLoading}
           errorMessage={summaryError}
+          ownerScope={ownerScope}
+          partnerLabel={partnerLabel}
+          onChangeOwnerScope={setOwnerScope}
           onRetry={() => void refreshMonthSummary(accessToken, activeCompetencia)}
           onPreviousCompetencia={() =>
             setActiveCompetencia((prev) => shiftCompetencia(prev, -1))

@@ -9,6 +9,8 @@ import {
   deleteCategoryResponseSchema,
   deleteEntryResponseSchema,
   healthResponseSchema,
+  householdResponseSchema,
+  leaveHouseholdResponseSchema,
   meResponseSchema,
   monthSummaryResponseSchema,
   profileResponseSchema,
@@ -22,12 +24,17 @@ import {
   type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
+  type CreateHouseholdRequest,
   type DeleteCardResponse,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
   type Entry,
   type HealthResponse,
+  type HouseholdResponse,
+  type JoinHouseholdRequest,
+  type LeaveHouseholdResponse,
   type MeResponse,
+  type MonthOwnerScope,
   type MonthSummaryResponse,
   type Profile,
   type RecurrenceScope,
@@ -46,7 +53,18 @@ export interface ApiClient {
   getMonthSummary(
     token: string,
     competencia: Competencia,
+    ownerScope?: MonthOwnerScope,
   ): Promise<MonthSummaryResponse>;
+  getHousehold(token: string): Promise<HouseholdResponse>;
+  createHousehold(
+    token: string,
+    input?: CreateHouseholdRequest,
+  ): Promise<HouseholdResponse>;
+  joinHousehold(
+    token: string,
+    input: JoinHouseholdRequest,
+  ): Promise<HouseholdResponse>;
+  leaveHousehold(token: string): Promise<LeaveHouseholdResponse>;
   listCategories(token: string): Promise<CategoriesListResponse>;
   createCategory(
     token: string,
@@ -245,13 +263,67 @@ function createApiClientFromTransport(
     async getMonthSummary(
       token: string,
       competencia: Competencia,
+      ownerScope?: MonthOwnerScope,
     ): Promise<MonthSummaryResponse> {
+      const suffix = ownerScope
+        ? `?owner=${encodeURIComponent(ownerScope)}`
+        : "";
       const payload = await requestJson(
-        `/api/months/${encodeURIComponent(competencia)}`,
+        `/api/months/${encodeURIComponent(competencia)}${suffix}`,
         { method: "GET" },
         token,
       );
       return monthSummaryResponseSchema.parse(payload);
+    },
+
+    async getHousehold(token: string): Promise<HouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household",
+        { method: "GET" },
+        token,
+      );
+      return householdResponseSchema.parse(payload);
+    },
+
+    async createHousehold(
+      token: string,
+      input: CreateHouseholdRequest = {},
+    ): Promise<HouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return householdResponseSchema.parse(payload);
+    },
+
+    async joinHousehold(
+      token: string,
+      input: JoinHouseholdRequest,
+    ): Promise<HouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household/join",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return householdResponseSchema.parse(payload);
+    },
+
+    async leaveHousehold(token: string): Promise<LeaveHouseholdResponse> {
+      const payload = await requestJson(
+        "/api/household/leave",
+        { method: "DELETE" },
+        token,
+      );
+      return leaveHouseholdResponseSchema.parse(payload);
     },
 
     async listCategories(token: string): Promise<CategoriesListResponse> {

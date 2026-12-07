@@ -28,6 +28,7 @@ import {
   type CreateEntryRequest,
   type Entry,
   type MascotFlavorId,
+  type MonthOwnerScope,
   type MonthSummaryResponse,
   type RecurrenceScope,
   type ThemeMode,
@@ -37,6 +38,7 @@ import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
 
 export interface IncomeScreenProps {
   summary: MonthSummaryResponse | null;
@@ -48,6 +50,9 @@ export interface IncomeScreenProps {
   isDemo?: boolean;
   isLoading?: boolean;
   errorMessage?: string | null;
+  ownerScope?: MonthOwnerScope;
+  partnerLabel?: string | null;
+  onChangeOwnerScope?: (scope: MonthOwnerScope) => void;
   onRetry?: () => void;
   onPreviousCompetencia: () => void;
   onNextCompetencia: () => void;
@@ -149,6 +154,9 @@ export function IncomeScreen({
   isDemo = false,
   isLoading = false,
   errorMessage = null,
+  ownerScope = "all",
+  partnerLabel = null,
+  onChangeOwnerScope,
   onRetry,
   onPreviousCompetencia,
   onNextCompetencia,
@@ -201,13 +209,22 @@ export function IncomeScreen({
     return map;
   }, [activeCards]);
 
+  const lookupCategories = useMemo(
+    () => summary?.categoryCatalog ?? summary?.categories ?? [],
+    [summary?.categoryCatalog, summary?.categories],
+  );
+
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
-    for (const cat of summary?.categories ?? []) {
+    for (const cat of lookupCategories) {
       map.set(cat.id, cat);
     }
     return map;
-  }, [summary?.categories]);
+  }, [lookupCategories]);
+
+  const memberLabels = summary?.memberLabels ?? {};
+  const showOwnerBadge =
+    ownerScope === "all" && Object.keys(memberLabels).length > 1;
 
   const incomeEntries = useMemo(
     () => (summary?.entries ?? []).filter((entry) => entry.kind === "income"),
@@ -462,6 +479,14 @@ export function IncomeScreen({
       </header>
 
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-[22px] pt-2 pb-4">
+        {partnerLabel && onChangeOwnerScope && (
+          <OwnerScopeSelector
+            ownerScope={ownerScope}
+            partnerLabel={partnerLabel}
+            onChange={onChangeOwnerScope}
+          />
+        )}
+
         {errorMessage && (
           <div
             role="alert"
@@ -537,38 +562,48 @@ export function IncomeScreen({
                   data-testid="income-sources-list"
                   className="mt-4 flex flex-col gap-1.5 border-t border-white/10 pt-3"
                 >
-                  {incomeEntries.map((entry) => (
-                    <li key={entry.id}>
-                      <button
-                        type="button"
-                        onClick={() => openEditEntryModal(entry)}
-                        className="flex w-full items-center justify-between rounded-[11px] bg-white/6 px-3 py-2 text-left transition-colors hover:bg-white/10"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <p className="truncate text-[13px] font-semibold text-white">
-                              {entry.description}
+                  {incomeEntries.map((entry) => {
+                    const ownerLabel = showOwnerBadge
+                      ? memberLabels[entry.userId]
+                      : undefined;
+                    return (
+                      <li key={entry.id}>
+                        <button
+                          type="button"
+                          onClick={() => openEditEntryModal(entry)}
+                          className="flex w-full items-center justify-between rounded-[11px] bg-white/6 px-3 py-2 text-left transition-colors hover:bg-white/10"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-[13px] font-semibold text-white">
+                                {entry.description}
+                              </p>
+                              {ownerLabel && (
+                                <span className="inline-flex shrink-0 items-center rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-semibold text-white/90">
+                                  {ownerLabel}
+                                </span>
+                              )}
+                              {entry.recurrenceId !== null && (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-semibold text-white/90">
+                                  <Repeat
+                                    className="h-2.5 w-2.5"
+                                    strokeWidth={2.2}
+                                  />
+                                  Fixo
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] font-medium text-white/75">
+                              {formatShortBrDate(entry.occurredOn)}
                             </p>
-                            {entry.recurrenceId !== null && (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-[10px] font-semibold text-white/90">
-                                <Repeat
-                                  className="h-2.5 w-2.5"
-                                  strokeWidth={2.2}
-                                />
-                                Fixo
-                              </span>
-                            )}
                           </div>
-                          <p className="text-[11px] font-medium text-white/75">
-                            {formatShortBrDate(entry.occurredOn)}
-                          </p>
-                        </div>
-                        <span className="ml-3 shrink-0 text-[13px] font-semibold text-[#2CE08B] tabular-nums">
-                          {formatCurrencyBRL(entry.amountCents)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                          <span className="ml-3 shrink-0 text-[13px] font-semibold text-[#2CE08B] tabular-nums">
+                            {formatCurrencyBRL(entry.amountCents)}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <div className="mt-4 flex flex-col gap-2 border-t border-white/10 pt-3">
@@ -923,6 +958,9 @@ export function IncomeScreen({
                     const palette = category
                       ? CATEGORY_FLAVORS[category.flavor][theme]
                       : null;
+                    const ownerLabel = showOwnerBadge
+                      ? memberLabels[entry.userId]
+                      : undefined;
 
                     return (
                       <li key={entry.id}>
@@ -962,6 +1000,11 @@ export function IncomeScreen({
                                 <p className="truncate text-[14px] font-semibold leading-tight text-ink">
                                   {entry.description}
                                 </p>
+                                {ownerLabel && (
+                                  <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                    {ownerLabel}
+                                  </span>
+                                )}
                                 {entry.recurrenceId !== null && (
                                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
                                     <Repeat
@@ -1142,7 +1185,14 @@ export function IncomeScreen({
                           }}
                           className="w-full bg-transparent text-[14px] font-medium text-ink outline-none"
                         >
-                          {(summary?.categories ?? []).map((cat) => (
+                          {(lookupCategories.some(
+                            (c) => c.userId === modal.entry.userId,
+                          )
+                            ? lookupCategories.filter(
+                                (c) => c.userId === modal.entry.userId,
+                              )
+                            : (summary?.categories ?? [])
+                          ).map((cat) => (
                             <option
                               key={cat.id}
                               value={cat.id}

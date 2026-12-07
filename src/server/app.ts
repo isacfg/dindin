@@ -9,6 +9,7 @@ import type {
 import { createCardsRoutes } from "./routes/cards.ts";
 import { createCategoriesRoutes } from "./routes/categories.ts";
 import { createEntriesRoutes } from "./routes/entries.ts";
+import { createHouseholdRoutes } from "./routes/household.ts";
 import { createMonthsRoutes } from "./routes/months.ts";
 import { createProfileRoutes } from "./routes/profile.ts";
 import { createSessionRoutes } from "./routes/session.ts";
@@ -98,6 +99,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
   app.route("/api", createCategoriesRoutes());
   app.route("/api", createCardsRoutes());
   app.route("/api", createEntriesRoutes());
+  app.route("/api", createHouseholdRoutes());
 
   app.all("/api/*", (c) =>
     c.json(

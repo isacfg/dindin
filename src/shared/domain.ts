@@ -554,6 +554,72 @@ export const MONTH_SUMMARY_STATUSES = [
 export type MonthSummaryStatus = (typeof MONTH_SUMMARY_STATUSES)[number];
 export const monthSummaryStatusSchema = z.enum(MONTH_SUMMARY_STATUSES);
 
+export const MONTH_OWNER_SCOPES = ["all", "me", "partner"] as const;
+export type MonthOwnerScope = (typeof MONTH_OWNER_SCOPES)[number];
+export const monthOwnerScopeSchema = z.enum(MONTH_OWNER_SCOPES);
+
+export const HOUSEHOLD_ROLES = ["owner", "member"] as const;
+export type HouseholdRole = (typeof HOUSEHOLD_ROLES)[number];
+export const householdRoleSchema = z.enum(HOUSEHOLD_ROLES);
+
+export const householdMemberSchema = z.object({
+  userId: z.string(),
+  displayName: z.string(),
+  role: householdRoleSchema,
+  mascotFlavor: mascotFlavorSchema,
+  joinedAt: z.string(),
+});
+
+export type HouseholdMember = z.infer<typeof householdMemberSchema>;
+
+export const householdSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  inviteCode: z.string(),
+  members: z.array(householdMemberSchema),
+  createdAt: z.string(),
+});
+
+export type Household = z.infer<typeof householdSchema>;
+
+export const householdResponseSchema = z.object({
+  household: householdSchema.nullable(),
+});
+
+export type HouseholdResponse = z.infer<typeof householdResponseSchema>;
+
+export const createHouseholdRequestSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Informe o nome do espaço.")
+    .max(60, "Nome deve ter no máximo 60 caracteres.")
+    .default("Nosso dindin"),
+});
+
+export type CreateHouseholdRequest = z.input<
+  typeof createHouseholdRequestSchema
+>;
+
+export const joinHouseholdRequestSchema = z.object({
+  inviteCode: z
+    .string()
+    .trim()
+    .min(6, "Código de convite deve ter entre 6 e 12 caracteres.")
+    .max(12, "Código de convite deve ter entre 6 e 12 caracteres.")
+    .transform((value) => value.toUpperCase()),
+});
+
+export type JoinHouseholdRequest = z.input<typeof joinHouseholdRequestSchema>;
+
+export const leaveHouseholdResponseSchema = z.object({
+  left: z.boolean(),
+});
+
+export type LeaveHouseholdResponse = z.infer<
+  typeof leaveHouseholdResponseSchema
+>;
+
 export const tubeSegmentSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -599,6 +665,8 @@ export type ClosingSummary = z.infer<typeof closingSummarySchema>;
 
 export const monthSummaryResponseSchema = z.object({
   competencia: competenciaSchema,
+  ownerScope: monthOwnerScopeSchema.default("all"),
+  memberLabels: z.record(z.string(), z.string()).default({}),
   incomeCents: z.number().int().nonnegative(),
   previousMonthIncomeCents: z.number().int().nonnegative(),
   expenseCents: z.number().int().nonnegative(),
@@ -615,6 +683,7 @@ export const monthSummaryResponseSchema = z.object({
   invoices: z.array(invoiceSummarySchema),
   entries: z.array(entrySchema),
   categories: z.array(categorySchema),
+  categoryCatalog: z.array(categorySchema).optional(),
   cards: z.array(cardSchema),
 });
 

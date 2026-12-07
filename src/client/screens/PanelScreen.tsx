@@ -18,6 +18,7 @@ import {
   formatCurrencyBRL,
   type Competencia,
   type MascotFlavorId,
+  type MonthOwnerScope,
   type MonthSummaryResponse,
   type ThemeMode,
 } from "../../shared/index.ts";
@@ -25,6 +26,7 @@ import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
 import { TuboDeSobra } from "../components/TuboDeSobra.tsx";
 
 export interface PanelScreenProps {
@@ -36,6 +38,9 @@ export interface PanelScreenProps {
   isDemo?: boolean;
   isLoading?: boolean;
   errorMessage?: string | null;
+  ownerScope?: MonthOwnerScope;
+  partnerLabel?: string | null;
+  onChangeOwnerScope?: (scope: MonthOwnerScope) => void;
   onRetry?: () => void;
   onPreviousCompetencia: () => void;
   onNextCompetencia: () => void;
@@ -85,6 +90,9 @@ export function PanelScreen({
   isDemo = false,
   isLoading = false,
   errorMessage = null,
+  ownerScope = "all",
+  partnerLabel = null,
+  onChangeOwnerScope,
   onRetry,
   onPreviousCompetencia,
   onNextCompetencia,
@@ -237,6 +245,14 @@ export function PanelScreen({
 
       {/* Conteúdo principal do Painel */}
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-[22px] pt-2 pb-4">
+        {partnerLabel && onChangeOwnerScope && (
+          <OwnerScopeSelector
+            ownerScope={ownerScope}
+            partnerLabel={partnerLabel}
+            onChange={onChangeOwnerScope}
+          />
+        )}
+
         {errorMessage && (
           <div
             role="alert"
