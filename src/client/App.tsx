@@ -3,7 +3,9 @@ import {
   MASCOT_FLAVOR_IDS,
   getCurrentCompetencia,
   shiftCompetencia,
+  type Card,
   type Competencia,
+  type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
   type DeleteCategoryRequest,
@@ -12,6 +14,7 @@ import {
   type MonthSummaryResponse,
   type RecurrenceScope,
   type ThemeMode,
+  type UpdateCardRequest,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
   type UpdateProfileRequest,
@@ -23,6 +26,7 @@ import {
 } from "./adapters/auth.ts";
 import { createHttpApiClient, type ApiClient } from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
+import { CardsManager } from "./components/CardsManager.tsx";
 import {
   CategoriesManager,
   CategoryFormModal,
@@ -32,14 +36,18 @@ import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
 import {
   addDemoEntry,
   copyPreviousDemoIncome,
+  countDemoEntriesByCard,
   countDemoEntriesByCategory,
+  createDemoCard,
   createDemoCategory,
+  deleteDemoCard,
   deleteDemoCategory,
   deleteDemoEntry,
   loadDemoState,
   resetDemoState,
   setDemoCompetencia,
   summarizeDemoCompetencia,
+  updateDemoCard,
   updateDemoCategory,
   updateDemoEntry,
   updateDemoProfile,
@@ -67,7 +75,11 @@ type AppScreen =
   | { kind: "panel" }
   | { kind: "demo" }
   | { kind: "income"; origin: "panel" | "demo" }
-  | { kind: "quick-add"; origin: "panel" | "demo" }
+  | {
+      kind: "quick-add";
+      origin: "panel" | "demo";
+      returnTo?: "panel" | "demo" | "income";
+    }
   | { kind: "auth"; mode: AuthScreenMode };
 
 function getSafeStorage(explicitStorage?: Storage): Storage | null {
@@ -170,6 +182,16 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   const [quickAddSelectedCategoryId, setQuickAddSelectedCategoryId] = useState<
     string | null
   >(null);
+  const [quickAddSelectedCardId, setQuickAddSelectedCardId] = useState<
+    string | null
+  >(null);
+  const [cardsOpen, setCardsOpen] = useState(false);
+  const [accountCards, setAccountCards] = useState<Card[]>([]);
+  const [cardEntryCounts, setCardEntryCounts] = useState<
+    Record<string, number>
+  >({});
+  const [cardsLoading, setCardsLoading] = useState(false);
+  const [cardsError, setCardsError] = useState<string | null>(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
   const hydratingTokenRef = useRef<string | null>(null);
@@ -267,6 +289,11 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         setCategoriesOpen(false);
         setCategoryEntryCounts({});
         setCategoriesError(null);
+        setCardsOpen(false);
+        setAccountCards([]);
+        setCardEntryCounts({});
+        setCardsError(null);
+        setQuickAddSelectedCardId(null);
         return;
       }
       void hydrateAuthenticatedSession(session).catch(() => {
@@ -290,6 +317,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           competencia,
         );
         setMonthSummary(summary);
+        setAccountCards(summary.cards);
       } catch (error) {
         setSummaryError(
           error instanceof Error
@@ -319,6 +347,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       .then((summary) => {
         if (!cancelled) {
           setMonthSummary(summary);
+          setAccountCards(summary.cards);
         }
       })
       .catch((error) => {
@@ -460,6 +489,11 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
       setCategoriesOpen(false);
       setCategoryEntryCounts({});
       setCategoriesError(null);
+      setCardsOpen(false);
+      setAccountCards([]);
+      setCardEntryCounts({});
+      setCardsError(null);
+      setQuickAddSelectedCardId(null);
       setActiveFlavor("limao");
       setScreen({ kind: "home" });
     } finally {
@@ -467,16 +501,30 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     }
   };
 
-  // Slots limpos para os tickets paralelos #6 (Lançar Gasto), #7 (Categorias), #8 (Renda)
+  // Slots limpos para os tickets paralelos #6 (Lançar Gasto), #7 (Categorias), #8 (Renda), #10 (Cartões)
   const handleOpenQuickAdd = () => {
     setQuickAddSelectedCategoryId(null);
+    setQuickAddSelectedCardId(null);
     setQuickAddCategoryOpen(false);
     if (account && accessToken) {
-      setScreen({ kind: "quick-add", origin: "panel" });
+      setScreen({ kind: "quick-add", origin: "panel", returnTo: "panel" });
       return;
     }
     if (demoState) {
-      setScreen({ kind: "quick-add", origin: "demo" });
+      setScreen({ kind: "quick-add", origin: "demo", returnTo: "demo" });
+    }
+  };
+
+  const handleAddToInvoice = (cardId: string) => {
+    setQuickAddSelectedCategoryId(null);
+    setQuickAddSelectedCardId(cardId);
+    setQuickAddCategoryOpen(false);
+    if (account && accessToken) {
+      setScreen({ kind: "quick-add", origin: "panel", returnTo: "income" });
+      return;
+    }
+    if (demoState) {
+      setScreen({ kind: "quick-add", origin: "demo", returnTo: "income" });
     }
   };
 
@@ -494,8 +542,13 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         targetCompetencia,
       );
       setMonthSummary(summary);
+      setAccountCards(summary.cards);
       setActiveCompetencia(targetCompetencia);
-      setScreen({ kind: "panel" });
+      setScreen(
+        screen.returnTo === "income"
+          ? { kind: "income", origin: "panel" }
+          : { kind: "panel" },
+      );
       return;
     }
 
@@ -507,7 +560,11 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
         DEMO_REFERENCE_DATE,
       );
       setDemoState(nextDemo);
-      setScreen({ kind: "demo" });
+      setScreen(
+        screen.returnTo === "income"
+          ? { kind: "income", origin: "demo" }
+          : { kind: "demo" },
+      );
     }
   };
 
@@ -769,6 +826,119 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
     return result;
   };
 
+  const handleOpenCards = () => {
+    setCardsOpen(true);
+    setCardsError(null);
+
+    if (account && accessToken) {
+      setCardsLoading(true);
+      void resolvedClient
+        .listCards(accessToken)
+        .then((res) => {
+          setAccountCards(res.cards);
+          setCardEntryCounts(res.entryCounts);
+        })
+        .catch((error) => {
+          setCardsError(
+            error instanceof Error
+              ? error.message
+              : "Não foi possível carregar os cartões.",
+          );
+        })
+        .finally(() => {
+          setCardsLoading(false);
+        });
+    }
+  };
+
+  const handleAuthCreateCard = async (input: CreateCardRequest) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.createCard(accessToken, input);
+    setAccountCards((prev) =>
+      [...prev, res.card].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+    );
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res.card;
+  };
+
+  const handleAuthUpdateCard = async (
+    cardId: string,
+    patch: UpdateCardRequest,
+  ) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.updateCard(accessToken, cardId, patch);
+    setAccountCards((prev) =>
+      prev
+        .map((c) => (c.id === cardId ? res.card : c))
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+    );
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res.card;
+  };
+
+  const handleAuthDeleteCard = async (cardId: string) => {
+    if (!accessToken) {
+      throw new Error("Sessão inválida.");
+    }
+    const res = await resolvedClient.deleteCard(accessToken, cardId);
+    setAccountCards(res.cards);
+    const listRes = await resolvedClient.listCards(accessToken);
+    setAccountCards(listRes.cards);
+    setCardEntryCounts(listRes.entryCounts);
+    void refreshMonthSummary(accessToken, activeCompetencia);
+    return res;
+  };
+
+  const handleDemoCreateCard = async (input: CreateCardRequest) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, card } = createDemoCard(
+      resolvedStorage,
+      demoState,
+      input,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return card;
+  };
+
+  const handleDemoUpdateCard = async (
+    cardId: string,
+    patch: UpdateCardRequest,
+  ) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, card } = updateDemoCard(
+      resolvedStorage,
+      demoState,
+      cardId,
+      patch,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return card;
+  };
+
+  const handleDemoDeleteCard = async (cardId: string) => {
+    if (!demoState) {
+      throw new Error("Modo exemplo indisponível.");
+    }
+    const { state: nextState, result } = deleteDemoCard(
+      resolvedStorage,
+      demoState,
+      cardId,
+      getNow(),
+    );
+    setDemoState(nextState);
+    return result;
+  };
+
   const handleDockSelectTab = (tab: DockTab) => {
     if (tab === "home") {
       setScreen({ kind: "home" });
@@ -807,16 +977,26 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
 
   if (account && accessToken && screen.kind === "quick-add") {
     const activeCategories = account.categories;
+    const activeCards =
+      accountCards.length > 0 ? accountCards : (monthSummary?.cards ?? []);
     return (
       <AppShell>
         <QuickAddScreen
           categories={activeCategories}
+          cards={activeCards}
           currentSobraCents={monthSummary?.sobraCents ?? 0}
           theme={theme}
           referenceDate={getNow()}
           initialSelectedCategoryId={quickAddSelectedCategoryId}
+          initialSelectedCardId={quickAddSelectedCardId}
           onCreateCategory={() => setQuickAddCategoryOpen(true)}
-          onBack={() => setScreen({ kind: "panel" })}
+          onBack={() =>
+            setScreen(
+              screen.returnTo === "income"
+                ? { kind: "income", origin: "panel" }
+                : { kind: "panel" },
+            )
+          }
           onSubmit={handleSubmitQuickAdd}
         />
         <CategoryFormModal
@@ -833,11 +1013,14 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
   }
 
   if (account && accessToken && screen.kind !== "home") {
+    const activeAuthCards =
+      accountCards.length > 0 ? accountCards : (monthSummary?.cards ?? []);
     if (screen.kind === "income") {
       return (
         <AppShell>
           <IncomeScreen
             summary={monthSummary}
+            cards={activeAuthCards}
             competencia={activeCompetencia}
             theme={theme}
             mascotFlavor={activeFlavor}
@@ -859,6 +1042,8 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             }}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
+            onOpenCards={handleOpenCards}
+            onAddToInvoice={handleAddToInvoice}
             onSelectTab={handleDockSelectTab}
             onCreateIncome={handleCreateIncome}
             onUpdateEntry={handleUpdateEntry}
@@ -876,6 +1061,18 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             onCreateCategory={handleAuthCreateCategory}
             onUpdateCategory={handleAuthUpdateCategory}
             onDeleteCategory={handleAuthDeleteCategory}
+          />
+          <CardsManager
+            open={cardsOpen}
+            theme={theme}
+            cards={activeAuthCards}
+            entryCounts={cardEntryCounts}
+            isLoading={cardsLoading}
+            errorMessage={cardsError}
+            onClose={() => setCardsOpen(false)}
+            onCreateCard={handleAuthCreateCard}
+            onUpdateCard={handleAuthUpdateCard}
+            onDeleteCard={handleAuthDeleteCard}
           />
           {preferencesSheet}
         </AppShell>
@@ -1023,6 +1220,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
               demoState.activeCompetencia,
               DEMO_REFERENCE_DATE,
             )}
+            cards={demoState.cards}
             competencia={demoState.activeCompetencia}
             theme={theme}
             mascotFlavor={activeFlavor}
@@ -1056,6 +1254,8 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             }}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
+            onOpenCards={handleOpenCards}
+            onAddToInvoice={handleAddToInvoice}
             onSelectTab={(tab) => {
               if (tab === "home") {
                 setScreen({ kind: "home" });
@@ -1083,6 +1283,16 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
             onUpdateCategory={handleDemoUpdateCategory}
             onDeleteCategory={handleDemoDeleteCategory}
           />
+          <CardsManager
+            open={cardsOpen}
+            theme={theme}
+            cards={demoState.cards}
+            entryCounts={countDemoEntriesByCard(demoState)}
+            onClose={() => setCardsOpen(false)}
+            onCreateCard={handleDemoCreateCard}
+            onUpdateCard={handleDemoUpdateCard}
+            onDeleteCard={handleDemoDeleteCard}
+          />
           {preferencesSheet}
         </>
       )}
@@ -1093,6 +1303,7 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
           <>
             <QuickAddScreen
               categories={demoState.categories}
+              cards={demoState.cards}
               currentSobraCents={
                 summarizeDemoCompetencia(
                   demoState,
@@ -1103,8 +1314,15 @@ export function App({ apiClient, authClient, storage, now }: AppProps) {
               theme={theme}
               referenceDate={DEMO_REFERENCE_DATE}
               initialSelectedCategoryId={quickAddSelectedCategoryId}
+              initialSelectedCardId={quickAddSelectedCardId}
               onCreateCategory={() => setQuickAddCategoryOpen(true)}
-              onBack={() => setScreen({ kind: "demo" })}
+              onBack={() =>
+                setScreen(
+                  screen.returnTo === "income"
+                    ? { kind: "income", origin: "demo" }
+                    : { kind: "demo" },
+                )
+              }
               onSubmit={handleSubmitQuickAdd}
             />
             <CategoryFormModal

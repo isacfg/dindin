@@ -6,6 +6,7 @@ import type {
   CategoryFlavorId,
   CategoryIconId,
   Competencia,
+  CreateCardInput,
   CreateCategoryInput,
   CreateEntryInput,
   CreateRecurrenceInput,
@@ -17,6 +18,7 @@ import type {
   RecurrenceException,
   RecurrenceExceptionAction,
   ThemeMode,
+  UpdateCardPatch,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
   UpdateRecurrencePatch,
@@ -466,6 +468,131 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return (data ?? []).map(mapCardRow);
+  }
+
+  async countEntriesByCard(userId: string): Promise<Record<string, number>> {
+    const { data, error } = await this.client
+      .from("entries")
+      .select("card_id")
+      .eq("user_id", userId)
+      .not("card_id", "is", null)
+      .returns<Array<{ card_id: string | null }>>();
+
+    if (error) {
+      throw new Error(`Falha ao contar gastos por cartão: ${error.message}`);
+    }
+
+    const counts: Record<string, number> = {};
+    for (const row of data ?? []) {
+      if (!row.card_id) continue;
+      counts[row.card_id] = (counts[row.card_id] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  async createCard(userId: string, input: CreateCardInput): Promise<Card> {
+    const { data, error } = await this.client
+      .from("cards")
+      .insert({
+        user_id: userId,
+        name: input.name.trim(),
+        color: input.color,
+      })
+      .select("*")
+      .single<CardRow>();
+
+    if (error) {
+      throw new Error(`Falha ao criar cartão: ${error.message}`);
+    }
+
+    return mapCardRow(data);
+  }
+
+  async updateCard(
+    userId: string,
+    cardId: string,
+    patch: UpdateCardPatch,
+  ): Promise<Card | null> {
+    const updatePayload: {
+      name?: string;
+      color?: CardColorId;
+    } = {};
+
+    if (patch.name !== undefined) {
+      updatePayload.name = patch.name.trim();
+    }
+    if (patch.color !== undefined) {
+      updatePayload.color = patch.color;
+    }
+
+    const { data, error } = await this.client
+      .from("cards")
+      .update(updatePayload)
+      .eq("user_id", userId)
+      .eq("id", cardId)
+      .select("*")
+      .maybeSingle<CardRow>();
+
+    if (error) {
+      throw new Error(`Falha ao atualizar cartão: ${error.message}`);
+    }
+
+    return data ? mapCardRow(data) : null;
+  }
+
+  async unlinkAndDeleteCard(
+    userId: string,
+    cardId: string,
+  ): Promise<{ deleted: boolean; unlinkedEntriesCount: number }> {
+    let unlinkedEntriesCount = 0;
+
+    const { data: unlinkedEntries, error: entriesError } = await this.client
+      .from("entries")
+      .update({ card_id: null })
+      .eq("user_id", userId)
+      .eq("card_id", cardId)
+      .select("id")
+      .returns<Array<{ id: string }>>();
+
+    if (entriesError) {
+      throw new Error(
+        `Falha ao desvincular lançamentos do cartão: ${entriesError.message}`,
+      );
+    }
+    unlinkedEntriesCount += unlinkedEntries?.length ?? 0;
+
+    const { data: unlinkedRecurrences, error: recurrencesError } =
+      await this.client
+        .from("recurrences")
+        .update({ card_id: null })
+        .eq("user_id", userId)
+        .eq("card_id", cardId)
+        .select("id")
+        .returns<Array<{ id: string }>>();
+
+    if (recurrencesError) {
+      throw new Error(
+        `Falha ao desvincular recorrências do cartão: ${recurrencesError.message}`,
+      );
+    }
+    unlinkedEntriesCount += unlinkedRecurrences?.length ?? 0;
+
+    const { data: deletedRow, error: deleteError } = await this.client
+      .from("cards")
+      .delete()
+      .eq("user_id", userId)
+      .eq("id", cardId)
+      .select("id")
+      .maybeSingle<{ id: string }>();
+
+    if (deleteError) {
+      throw new Error(`Falha ao excluir cartão: ${deleteError.message}`);
+    }
+
+    return {
+      deleted: Boolean(deletedRow),
+      unlinkedEntriesCount,
+    };
   }
 
   async listEntriesByCompetencia(

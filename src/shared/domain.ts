@@ -362,6 +362,61 @@ export const cardSchema = z.object({
   updatedAt: z.string(),
 });
 
+export interface CreateCardInput {
+  name: string;
+  color: CardColorId;
+}
+
+export interface UpdateCardPatch {
+  name?: string;
+  color?: CardColorId;
+}
+
+const cardNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Informe o nome do cartão.")
+  .max(40, "Nome deve ter no máximo 40 caracteres.");
+
+export const createCardRequestSchema = z.object({
+  name: cardNameSchema,
+  color: cardColorSchema,
+});
+
+export type CreateCardRequest = z.infer<typeof createCardRequestSchema>;
+
+export const updateCardRequestSchema = z
+  .object({
+    name: cardNameSchema.optional(),
+    color: cardColorSchema.optional(),
+  })
+  .refine((data) => data.name !== undefined || data.color !== undefined, {
+    message: "Informe ao menos um campo para atualizar.",
+  });
+
+export type UpdateCardRequest = z.infer<typeof updateCardRequestSchema>;
+
+export const cardsListResponseSchema = z.object({
+  cards: z.array(cardSchema),
+  entryCounts: z.record(z.string(), z.number().int().nonnegative()),
+});
+
+export type CardsListResponse = z.infer<typeof cardsListResponseSchema>;
+
+export const cardResponseSchema = z.object({
+  card: cardSchema,
+});
+
+export type CardResponse = z.infer<typeof cardResponseSchema>;
+
+export const deleteCardResponseSchema = z.object({
+  deletedCardId: z.string(),
+  unlinkedEntriesCount: z.number().int().nonnegative(),
+  cards: z.array(cardSchema),
+});
+
+export type DeleteCardResponse = z.infer<typeof deleteCardResponseSchema>;
+
 export const entrySchema = z.object({
   id: z.string(),
   userId: z.string(),

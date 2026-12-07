@@ -2,6 +2,7 @@ import type {
   Card,
   Category,
   Competencia,
+  CreateCardInput,
   CreateCategoryInput,
   CreateEntryInput,
   CreateRecurrenceInput,
@@ -9,6 +10,7 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  UpdateCardPatch,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
   UpdateRecurrencePatch,
@@ -218,7 +220,120 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   async listCards(userId: string): Promise<Card[]> {
     return Array.from(this.cards.values())
       .filter((card) => card.userId === userId)
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
       .map((card) => ({ ...card }));
+  }
+
+  async countEntriesByCard(userId: string): Promise<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    for (const entry of this.entries.values()) {
+      if (entry.userId !== userId || !entry.cardId) {
+        continue;
+      }
+      counts[entry.cardId] = (counts[entry.cardId] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  async createCard(
+    userId: string,
+    input: CreateCardInput,
+    now: Date = new Date(),
+  ): Promise<Card> {
+    const normalized = input.name.trim().toLowerCase();
+    for (const candidate of this.cards.values()) {
+      if (
+        candidate.userId === userId &&
+        candidate.name.trim().toLowerCase() === normalized
+      ) {
+        throw new Error(`Cartão "${input.name}" já existe para este usuário.`);
+      }
+    }
+
+    const timestamp = now.toISOString();
+    const card: Card = {
+      id: crypto.randomUUID(),
+      userId,
+      name: input.name.trim(),
+      color: input.color,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.cards.set(card.id, card);
+    return { ...card };
+  }
+
+  async updateCard(
+    userId: string,
+    cardId: string,
+    patch: UpdateCardPatch,
+    now: Date = new Date(),
+  ): Promise<Card | null> {
+    const existing = this.cards.get(cardId);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
+
+    const nextName =
+      patch.name !== undefined ? patch.name.trim() : existing.name;
+    const normalized = nextName.toLowerCase();
+    for (const candidate of this.cards.values()) {
+      if (
+        candidate.userId === userId &&
+        candidate.id !== cardId &&
+        candidate.name.trim().toLowerCase() === normalized
+      ) {
+        throw new Error(`Cartão "${nextName}" já existe para este usuário.`);
+      }
+    }
+
+    const updated: Card = {
+      ...existing,
+      name: nextName,
+      color: patch.color ?? existing.color,
+      updatedAt: now.toISOString(),
+    };
+    this.cards.set(cardId, updated);
+    return { ...updated };
+  }
+
+  async unlinkAndDeleteCard(
+    userId: string,
+    cardId: string,
+    now: Date = new Date(),
+  ): Promise<{ deleted: boolean; unlinkedEntriesCount: number }> {
+    const existing = this.cards.get(cardId);
+    if (!existing || existing.userId !== userId) {
+      return { deleted: false, unlinkedEntriesCount: 0 };
+    }
+
+    const timestamp = now.toISOString();
+    let unlinkedEntriesCount = 0;
+
+    for (const [id, entry] of this.entries.entries()) {
+      if (entry.userId === userId && entry.cardId === cardId) {
+        this.entries.set(id, {
+          ...entry,
+          cardId: null,
+          updatedAt: timestamp,
+        });
+        unlinkedEntriesCount += 1;
+      }
+    }
+
+    for (const [id, recurrence] of this.recurrences.entries()) {
+      if (recurrence.userId === userId && recurrence.cardId === cardId) {
+        this.recurrences.set(id, {
+          ...recurrence,
+          cardId: null,
+          updatedAt: timestamp,
+        });
+        unlinkedEntriesCount += 1;
+      }
+    }
+
+    this.cards.delete(cardId);
+    return { deleted: true, unlinkedEntriesCount };
   }
 
   async listEntriesByCompetencia(
