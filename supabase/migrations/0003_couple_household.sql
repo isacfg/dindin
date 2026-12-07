@@ -170,7 +170,15 @@ create policy "household_members_select_same"
 drop policy if exists "household_members_insert_self" on public.household_members;
 create policy "household_members_insert_self"
   on public.household_members for insert
-  with check (user_id = auth.uid());
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1
+        from public.households h
+       where h.id = household_id
+         and h.created_by = auth.uid()
+    )
+  );
 
 drop policy if exists "household_members_delete_self" on public.household_members;
 create policy "household_members_delete_self"
@@ -178,7 +186,7 @@ create policy "household_members_delete_self"
   using (user_id = auth.uid());
 
 -- ---------------------------------------------------------------------------
--- 5. Políticas RLS compartilhadas para leitura do casal e edição conjunta de entries
+-- 5. Políticas RLS compartilhadas para leitura do casal e edição conjunta de entries e recorrências
 -- ---------------------------------------------------------------------------
 drop policy if exists "profiles_select_own" on public.profiles;
 drop policy if exists "profiles_select_household" on public.profiles;
@@ -204,6 +212,12 @@ create policy "entries_select_household"
   on public.entries for select
   using (public.same_household(user_id));
 
+drop policy if exists "entries_insert_own" on public.entries;
+drop policy if exists "entries_insert_household" on public.entries;
+create policy "entries_insert_household"
+  on public.entries for insert
+  with check (public.same_household(user_id));
+
 drop policy if exists "entries_update_own" on public.entries;
 drop policy if exists "entries_update_household" on public.entries;
 create policy "entries_update_household"
@@ -223,8 +237,46 @@ create policy "recurrences_select_household"
   on public.recurrences for select
   using (public.same_household(user_id));
 
+drop policy if exists "recurrences_insert_own" on public.recurrences;
+drop policy if exists "recurrences_insert_household" on public.recurrences;
+create policy "recurrences_insert_household"
+  on public.recurrences for insert
+  with check (public.same_household(user_id));
+
+drop policy if exists "recurrences_update_own" on public.recurrences;
+drop policy if exists "recurrences_update_household" on public.recurrences;
+create policy "recurrences_update_household"
+  on public.recurrences for update
+  using (public.same_household(user_id))
+  with check (public.same_household(user_id));
+
+drop policy if exists "recurrences_delete_own" on public.recurrences;
+drop policy if exists "recurrences_delete_household" on public.recurrences;
+create policy "recurrences_delete_household"
+  on public.recurrences for delete
+  using (public.same_household(user_id));
+
 drop policy if exists "recurrence_exceptions_select_own" on public.recurrence_exceptions;
 drop policy if exists "recurrence_exceptions_select_household" on public.recurrence_exceptions;
 create policy "recurrence_exceptions_select_household"
   on public.recurrence_exceptions for select
+  using (public.same_household(user_id));
+
+drop policy if exists "recurrence_exceptions_insert_own" on public.recurrence_exceptions;
+drop policy if exists "recurrence_exceptions_insert_household" on public.recurrence_exceptions;
+create policy "recurrence_exceptions_insert_household"
+  on public.recurrence_exceptions for insert
+  with check (public.same_household(user_id));
+
+drop policy if exists "recurrence_exceptions_update_own" on public.recurrence_exceptions;
+drop policy if exists "recurrence_exceptions_update_household" on public.recurrence_exceptions;
+create policy "recurrence_exceptions_update_household"
+  on public.recurrence_exceptions for update
+  using (public.same_household(user_id))
+  with check (public.same_household(user_id));
+
+drop policy if exists "recurrence_exceptions_delete_own" on public.recurrence_exceptions;
+drop policy if exists "recurrence_exceptions_delete_household" on public.recurrence_exceptions;
+create policy "recurrence_exceptions_delete_household"
+  on public.recurrence_exceptions for delete
   using (public.same_household(user_id));
