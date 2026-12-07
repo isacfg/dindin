@@ -7,6 +7,7 @@ import type {
   StorageAdapter,
 } from "./adapters/types.ts";
 import { createMonthsRoutes } from "./routes/months.ts";
+import { createProfileRoutes } from "./routes/profile.ts";
 import { createSessionRoutes } from "./routes/session.ts";
 
 export const DEFAULT_CORS_ORIGINS = [
@@ -74,6 +75,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
   });
 
   app.route("/api", createSessionRoutes());
+  app.route("/api", createProfileRoutes());
   app.route("/api", createMonthsRoutes());
 
   app.all("/api/*", (c) =>

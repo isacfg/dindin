@@ -53,6 +53,14 @@ function createSpyApiClient() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");
     },
+    async getProfile() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
+    async updateProfile() {
+      totalCalls += 1;
+      throw new Error("Não esperado no Modo Exemplo");
+    },
     async getMonthSummary() {
       totalCalls += 1;
       throw new Error("Não esperado no Modo Exemplo");

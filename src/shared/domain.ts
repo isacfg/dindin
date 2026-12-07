@@ -195,6 +195,33 @@ export const onboardingRequestSchema = z.object({
 
 export type OnboardingRequest = z.infer<typeof onboardingRequestSchema>;
 
+export const updateProfileRequestSchema = z
+  .object({
+    theme: themeSchema.optional(),
+    mascotFlavor: mascotFlavorSchema.optional(),
+    displayName: z
+      .string()
+      .trim()
+      .min(1, "Nome não pode ficar vazio.")
+      .max(80, "Nome deve ter no máximo 80 caracteres.")
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.theme !== undefined ||
+      data.mascotFlavor !== undefined ||
+      data.displayName !== undefined,
+    { message: "Informe ao menos um campo para atualizar." },
+  );
+
+export type UpdateProfileRequest = z.infer<typeof updateProfileRequestSchema>;
+
+export const profileResponseSchema = z.object({
+  profile: profileSchema,
+});
+
+export type ProfileResponse = z.infer<typeof profileResponseSchema>;
+
 export const meResponseSchema = z.object({
   user: authenticatedSessionUserSchema,
   profile: profileSchema,
