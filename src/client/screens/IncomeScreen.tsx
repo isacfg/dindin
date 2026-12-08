@@ -115,6 +115,9 @@ function getIgnoreReasonLabel(reason: string | null | undefined): string {
   if (reason === "account_yield") {
     return "Rendimento diário";
   }
+  if (reason === "refund") {
+    return "Estorno / Reembolso";
+  }
   return "Ignorado manualmente";
 }
 

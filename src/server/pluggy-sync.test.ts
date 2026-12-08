@@ -1369,4 +1369,146 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(decMonth.invoices[0]?.totalCents).toBe(10000);
     expect(janMonth.invoices[0]?.totalCents).toBe(3390);
   });
+
+  it("ignora Reembolso/Estorno de transferência na Renda e cancela automaticamente o débito correspondente (0 a 15 dias) sem inflar gastos", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+
+    await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+
+    pluggyAdapter.registerCredentials("cid-ref", "sec-ref");
+    pluggyAdapter.seedItem({
+      id: "item-ref",
+      connector: { id: 10, name: "Mercado Pago" },
+    });
+    pluggyAdapter.seedAccounts("item-ref", [
+      {
+        id: "acc-ref-bank",
+        itemId: "item-ref",
+        type: "BANK",
+        subtype: "CHECKING_ACCOUNT",
+        name: "Mercado Pago",
+        number: "0560-5",
+        balance: 31.65,
+        currencyCode: "BRL",
+      },
+    ]);
+
+    pluggyAdapter.seedTransactions("acc-ref-bank", [
+      {
+        id: "tx-ref-sal",
+        accountId: "acc-ref-bank",
+        date: "2026-12-01T08:00:00.000Z",
+        description: "Salário",
+        amount: 1400.0,
+        type: "CREDIT",
+      },
+      // Corrida real mantida (R$ 8,19)
+      {
+        id: "tx-ref-99-real",
+        accountId: "acc-ref-bank",
+        date: "2026-12-03T10:00:00.000Z",
+        description: "Pagamento com Pix 99 TECNOLOGIA LTDA",
+        amount: 8.19,
+        type: "DEBIT",
+      },
+      // Corrida cancelada + reembolso no mesmo dia (R$ 9,36) -> ambos ignorados
+      {
+        id: "tx-ref-99-cancel",
+        accountId: "acc-ref-bank",
+        date: "2026-12-03T10:05:00.000Z",
+        description: "Pagamento com Pix 99 TECNOLOGIA LTDA",
+        amount: 9.36,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-ref-99-refund",
+        accountId: "acc-ref-bank",
+        date: "2026-12-03T10:06:00.000Z",
+        description: "Reembolso de transferência enviada 99 TECNOLOGIA LTDA",
+        amount: 9.36,
+        type: "CREDIT",
+      },
+      // Pedido iFood cancelado com reembolso 2 dias depois (R$ 53,77) -> ambos ignorados
+      {
+        id: "tx-ref-ifood-cancel",
+        accountId: "acc-ref-bank",
+        date: "2026-12-09T20:00:00.000Z",
+        description: "Pagamento com QR Pix IFOOD.COM AGENCIA DE RESTAURANTES ONLINE S.A.",
+        amount: 53.77,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-ref-ifood-refund",
+        accountId: "acc-ref-bank",
+        date: "2026-12-11T11:00:00.000Z",
+        description: "Reembolso de transferência enviada IFOOD.COM AGENCIA DE RESTAURANTES ONLINE S.A.",
+        amount: 53.77,
+        type: "CREDIT",
+      },
+      // Reembolso avulso sem débito correspondente -> não entra como Renda
+      {
+        id: "tx-ref-orphan-refund",
+        accountId: "acc-ref-bank",
+        date: "2026-12-12T15:00:00.000Z",
+        description: "Reembolso de transferência enviada LOJA EXEMPLO",
+        amount: 25.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    const connRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Mercado Pago",
+        pluggyClientId: "cid-ref",
+        pluggyClientSecret: "sec-ref",
+        pluggyItemId: "item-ref",
+      }),
+    });
+    expect(connRes.status).toBe(201);
+
+    const firstSyncRes = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    expect(firstSyncRes.status).toBe(200);
+
+    const month = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+
+    // Renda contém apenas o Salário (nenhum reembolso entra como renda)
+    expect(month.incomeCents).toBe(140000);
+    // Gastos contém apenas a corrida real de R$ 8,19 (os débitos cancelados de R$ 9,36 e R$ 53,77 foram cancelados)
+    expect(month.expenseCents).toBe(819);
+    // Todos os 5 itens de reembolso/cancelamento ficam rastreáveis em Ignorados com motivo "refund"
+    const refundIgnored =
+      month.ignoredEntries?.filter((e) => e.ignoreReason === "refund") ?? [];
+    expect(refundIgnored).toHaveLength(5);
+
+    // Segunda sincronização é 100% idempotente (0 updates espúrios)
+    const secondSyncRes = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    const secondSync = (await secondSyncRes.json()) as PluggySyncResponse;
+    expect(secondSync.createdCount).toBe(0);
+    expect(secondSync.updatedCount).toBe(0);
+  });
 });

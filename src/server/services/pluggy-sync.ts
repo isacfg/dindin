@@ -610,6 +610,25 @@ const SAME_ACCOUNT_RESERVE_INDICATORS = [
   "poupanca",
 ] as const;
 
+const REFUND_INDICATORS = [
+  "reembolso",
+  "estorno",
+  "estornado",
+  "devolucao de",
+  "devolucao pix",
+  "pix devolvido",
+  "transferencia devolvida",
+  "chargeback",
+  "refund",
+] as const;
+
+const REFUND_PAIR_WINDOW_DAYS = 15;
+
+export function isRefundDescription(description: string): boolean {
+  const normalized = normalizeText(description);
+  return REFUND_INDICATORS.some((token) => normalized.includes(token));
+}
+
 function hasTransferIndicator(description: string): boolean {
   const normalized = normalizeText(description);
   return TRANSFER_INDICATORS.some((token) => normalized.includes(token));
@@ -620,6 +639,35 @@ function hasReserveIndicator(description: string): boolean {
   return SAME_ACCOUNT_RESERVE_INDICATORS.some((token) =>
     normalized.includes(token),
   );
+}
+
+function shareMerchantTokens(a: string, b: string): boolean {
+  const stopWords = new Set([
+    "pagamento",
+    "com",
+    "pix",
+    "qr",
+    "reembolso",
+    "de",
+    "da",
+    "do",
+    "transferencia",
+    "enviada",
+    "recebida",
+    "estorno",
+    "devolucao",
+    "ltda",
+    "sa",
+    "s",
+    "a",
+  ]);
+  const tokenize = (value: string) =>
+    normalizeText(value)
+      .split(/[^a-z0-9]+/)
+      .filter((t) => t.length >= 2 && !stopWords.has(t));
+  const tokensA = new Set(tokenize(a));
+  if (tokensA.size === 0) return false;
+  return tokenize(b).some((token) => tokensA.has(token));
 }
 
 function parseIsoDayUtcMs(isoDate: string): number {
@@ -710,6 +758,93 @@ async function detectAndMarkInternalTransfers(params: {
       targetUserId,
       ids,
       "internal_transfer",
+      now,
+    );
+  }
+
+  // 3. Pareamento de Reembolso / Estorno com o débito cancelado original (0 a 15 dias na mesma conta)
+  const bankPluggyEntries = entries.filter(
+    (entry) =>
+      entry.externalSource === "pluggy" &&
+      entry.manualOverride !== true &&
+      entry.pluggyAccountId != null &&
+      bankAccountIds.has(entry.pluggyAccountId),
+  );
+
+  const refundIncomes = bankPluggyEntries.filter(
+    (entry) =>
+      entry.kind === "income" &&
+      (entry.ignoreReason === "refund" || isRefundDescription(entry.description)),
+  );
+  const refundDebitPool = bankPluggyEntries.filter(
+    (entry) =>
+      entry.kind === "expense" &&
+      !matchedIds.has(entry.id) &&
+      (entry.isIgnored !== true || entry.ignoreReason === "refund"),
+  );
+
+  const usedRefundDebitIds = new Set<string>();
+  const refundIdsToMarkByUser = new Map<string, string[]>();
+
+  // Ordena reembolsos mais antigos primeiro para pareamento 1-para-1 determinístico
+  const sortedRefundIncomes = [...refundIncomes].sort((a, b) =>
+    a.occurredOn.localeCompare(b.occurredOn),
+  );
+
+  for (const refund of sortedRefundIncomes) {
+    const refundTime = parseIsoDayUtcMs(refund.occurredOn);
+
+    if (refund.isIgnored !== true) {
+      const bucket = refundIdsToMarkByUser.get(refund.userId) ?? [];
+      bucket.push(refund.id);
+      refundIdsToMarkByUser.set(refund.userId, bucket);
+    }
+
+    const eligibleDebits = refundDebitPool
+      .filter((exp) => {
+        if (usedRefundDebitIds.has(exp.id)) return false;
+        if (exp.userId !== refund.userId) return false;
+        if (exp.pluggyAccountId !== refund.pluggyAccountId) return false;
+        if (exp.amountCents !== refund.amountCents) return false;
+        const diffDays = (refundTime - parseIsoDayUtcMs(exp.occurredOn)) / MS_PER_DAY;
+        return diffDays >= 0 && diffDays <= REFUND_PAIR_WINDOW_DAYS;
+      })
+      .sort((a, b) => {
+        // Prioriza débitos já pareados como refund em syncs anteriores (idempotência 1-para-1)
+        const aAlready = a.ignoreReason === "refund" ? 0 : 1;
+        const bAlready = b.ignoreReason === "refund" ? 0 : 1;
+        if (aAlready !== bAlready) return aAlready - bAlready;
+
+        // Depois prioriza mesmo estabelecimento e data mais próxima do reembolso
+        const aMerchant = shareMerchantTokens(a.description, refund.description)
+          ? 0
+          : 1;
+        const bMerchant = shareMerchantTokens(b.description, refund.description)
+          ? 0
+          : 1;
+        if (aMerchant !== bMerchant) return aMerchant - bMerchant;
+
+        const aDiff = refundTime - parseIsoDayUtcMs(a.occurredOn);
+        const bDiff = refundTime - parseIsoDayUtcMs(b.occurredOn);
+        return aDiff - bDiff;
+      });
+
+    const matchedDebit = eligibleDebits[0];
+    if (!matchedDebit) continue;
+
+    usedRefundDebitIds.add(matchedDebit.id);
+    if (matchedDebit.isIgnored !== true) {
+      const bucket = refundIdsToMarkByUser.get(matchedDebit.userId) ?? [];
+      bucket.push(matchedDebit.id);
+      refundIdsToMarkByUser.set(matchedDebit.userId, bucket);
+    }
+  }
+
+  for (const [targetUserId, ids] of refundIdsToMarkByUser.entries()) {
+    markedCount += await storage.markEntriesIgnoredBulk(
+      targetUserId,
+      ids,
+      "refund",
       now,
     );
   }
@@ -971,7 +1106,10 @@ export async function syncPluggyConnection(
           }
         } else {
           kind = "income";
-          if (
+          if (account.type === "BANK" && isRefundDescription(description)) {
+            isIgnored = true;
+            ignoreReason = "refund";
+          } else if (
             account.type === "BANK" &&
             isMicroAccountYieldDescription(description)
           ) {
@@ -1041,12 +1179,13 @@ export async function syncPluggyConnection(
           continue;
         }
 
-        const effectiveIsIgnored =
-          existing.ignoreReason === "internal_transfer" ? true : isIgnored;
-        const effectiveIgnoreReason =
-          existing.ignoreReason === "internal_transfer"
-            ? "internal_transfer"
-            : ignoreReason;
+        const preservedPairReason =
+          existing.ignoreReason === "internal_transfer" ||
+          existing.ignoreReason === "refund"
+            ? existing.ignoreReason
+            : null;
+        const effectiveIsIgnored = preservedPairReason !== null ? true : isIgnored;
+        const effectiveIgnoreReason = preservedPairReason ?? ignoreReason;
 
         const hasChanges =
           amountCents !== existing.amountCents ||
