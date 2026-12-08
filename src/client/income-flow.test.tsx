@@ -491,7 +491,7 @@ describe("Seam 2 · Renda Mensal, Fechamento e Gestão de Lançamentos (UC-03, U
     await user.click(screen.getByRole("button", { name: "Ver todos" }));
     expect(
       within(screen.getByTestId("recent-entries-list")).getAllByRole("button"),
-    ).toHaveLength(12);
+    ).toHaveLength(13);
 
     // Exclui "Passeio domingo" (R$ 120,00) no Modo Exemplo -> Sobra vai de R$ 1.840,00 para R$ 1.960,00
     await user.click(

@@ -196,8 +196,14 @@ export function summarizeCompetencia({
   );
 
   const incomeEntries = monthEntries.filter((entry) => entry.kind === "income");
-  const expenseEntries = monthEntries.filter(
+  const allExpenseEntries = monthEntries.filter(
     (entry) => entry.kind === "expense",
+  );
+  // Compras vinculadas a uma Fatura (cardId !== null) ficam apenas no detalhamento
+  // de Faturas e não somam no total de gastos, Categorias nem Tubo de Sobra;
+  // quem contabiliza no mês é o pagamento da fatura na conta bancária (cardId === null).
+  const expenseEntries = allExpenseEntries.filter(
+    (entry) => entry.cardId === null,
   );
 
   const previousCompetencia = shiftCompetencia(competencia, -1);
@@ -294,7 +300,7 @@ export function summarizeCompetencia({
 
   const invoices: InvoiceSummary[] = cards
     .map((card) => {
-      const items: InvoiceItem[] = expenseEntries
+      const items: InvoiceItem[] = allExpenseEntries
         .filter((entry) => entry.cardId === card.id)
         .map((entry) => ({
           entry,

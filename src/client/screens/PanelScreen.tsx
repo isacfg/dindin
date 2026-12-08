@@ -186,7 +186,12 @@ export function PanelScreen({
       return grouped;
     }
     for (const entry of summary.entries) {
-      if (entry.kind !== "expense" || entry.isIgnored === true || !entry.categoryId) {
+      if (
+        entry.kind !== "expense" ||
+        entry.isIgnored === true ||
+        entry.cardId !== null ||
+        !entry.categoryId
+      ) {
         continue;
       }
       const key = categoryKeyById.get(entry.categoryId);
@@ -870,7 +875,7 @@ export function PanelScreen({
                     Faturas do mês
                   </h2>
                   <span className="text-[11px] font-medium text-ink-muted">
-                    Somadas nas categorias
+                    Fora do total do mês
                   </span>
                 </div>
 
@@ -1121,7 +1126,7 @@ export function PanelScreen({
                   onChange={(event) => setIgnoreInTotals(event.target.checked)}
                   className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
                 />
-                <span>Ignorar nos totais (transferência ou fatura)</span>
+                <span>Ignorar nos totais (transferência ou estorno)</span>
               </label>
 
               {categorizeError && (

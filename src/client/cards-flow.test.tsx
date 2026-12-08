@@ -321,14 +321,15 @@ describe("Seam 2 · Cartões, Fatura Destrinchada e Zero Dupla Contagem (UC-11)"
     );
     await user.click(screen.getByRole("button", { name: /Salvar gasto/i }));
 
-    // 3. Confirma no Painel que NÃO há dupla contagem (1550 + 59,90 = 1609,90; Sobra = 3390,10)
+    // 3. Confirma no Painel que o item na fatura NÃO soma no total de gastos do mês
+    // (apenas Aluguel 1550,00 entra no total; Sobra = 3450,00; Netflix 59,90 fica na Fatura Nubank)
     await waitFor(() => {
       expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
-        "R$ 3.390,10",
+        "R$ 3.450,00",
       );
     });
     expect(screen.getByText("Você gastou").parentElement).toHaveTextContent(
-      "R$ 1.609,90",
+      "R$ 1.550,00",
     );
 
     // 4. Vai para 04 · Ganho & Fechamento, expande Fatura Nubank e adiciona item direto da fatura
@@ -508,12 +509,14 @@ describe("Seam 2 · Cartões, Fatura Destrinchada e Zero Dupla Contagem (UC-11)"
 
     // Vai para Renda e expande Fatura Nubank exemplo (R$ 630,00; 3 fixos · 5 itens)
     await user.click(screen.getByRole("button", { name: /^Renda$/i }));
-    const nubankToggle = screen.getByRole("button", { name: /Fatura Nubank/i });
+    const invoiceSection = screen.getByTestId("invoices-section");
+    const nubankToggle = within(invoiceSection).getByRole("button", {
+      name: /Fatura Nubank/i,
+    });
     expect(nubankToggle).toHaveTextContent("R$ 630,00");
     expect(nubankToggle).toHaveTextContent("3 fixos · 5 itens");
 
     await user.click(nubankToggle);
-    const invoiceSection = screen.getByTestId("invoices-section");
     expect(within(invoiceSection).getByText("Netflix")).toBeInTheDocument();
     expect(within(invoiceSection).getByText("Uber")).toBeInTheDocument();
 
@@ -586,13 +589,15 @@ describe("Seam 2 · Cartões, Fatura Destrinchada e Zero Dupla Contagem (UC-11)"
       screen.getByRole("button", { name: /Fatura Inter/i }),
     ).toHaveTextContent("R$ 260,00");
 
-    // Confirma no Painel que o total de gastos (R$ 3.360,00) e Sobra (R$ 1.840,00) foram 100% preservados
+    // Confirma no Painel: excluir Nubank converteu os 5 itens (R$ 630) em gastos diretos
+    // e vincular Feira e padaria (R$ 260) ao Inter tirou R$ 260 do total direto:
+    // 3.360 + 630 - 260 = R$ 3.730,00; Sobra = 5.200 - 3.730 = R$ 1.470,00
     await user.click(screen.getByRole("button", { name: /^Painel$/i }));
     expect(screen.getByTestId("demo-sobra-value")).toHaveTextContent(
-      "R$ 1.840,00",
+      "R$ 1.470,00",
     );
     expect(screen.getByText("Você gastou").parentElement).toHaveTextContent(
-      "R$ 3.360,00",
+      "R$ 3.730,00",
     );
     expect(getApiCalls()).toBe(0);
   });

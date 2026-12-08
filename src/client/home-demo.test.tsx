@@ -297,17 +297,17 @@ describe("Seam 2 · Página Inicial (01) e Modo Exemplo Interativo", () => {
     expect(screen.getByText("Você gastou")).toBeInTheDocument();
     expect(screen.getByText("R$ 3.360,00")).toBeInTheDocument();
 
-    // 5 categorias padrão com seus valores exatos
+    // 5 categorias padrão (gastos diretos + pagamento da fatura; itens individuais do cartão ficam só em Faturas)
     expect(screen.getByText("Moradia")).toBeInTheDocument();
     expect(screen.getByText("R$ 1.550,00")).toBeInTheDocument();
     expect(screen.getByText("Mercado")).toBeInTheDocument();
     expect(screen.getByText("R$ 780,00")).toBeInTheDocument();
-    expect(screen.getByText("Transporte")).toBeInTheDocument();
-    expect(screen.getByText("R$ 420,00")).toBeInTheDocument();
-    expect(screen.getByText("Lazer")).toBeInTheDocument();
-    expect(screen.getByText("R$ 360,00")).toBeInTheDocument();
     expect(screen.getByText("Assinaturas")).toBeInTheDocument();
-    expect(screen.getByText("R$ 250,00")).toBeInTheDocument();
+    expect(screen.getAllByText("R$ 630,00").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Transporte")).toBeInTheDocument();
+    expect(screen.getByText("R$ 280,00")).toBeInTheDocument();
+    expect(screen.getByText("Lazer")).toBeInTheDocument();
+    expect(screen.getByText("R$ 120,00")).toBeInTheDocument();
 
     // Prévia expansível da Fatura Nubank sem dupla contagem
     const invoiceToggle = screen.getByRole("button", {

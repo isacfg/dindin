@@ -66,8 +66,8 @@ Escolha a opção que faz mais sentido para você:
 - **Tubo de Sobra e fechamento do mês:** visualize em um olhar quanto entrou, quanto foi gasto por categoria (com expansão direta das transações no Painel), a média diária e quanto realmente sobra na competência.
 - **Visão de Casal (`Casal | Meu | Parceiro(a)`):** compartilhe um *Espaço do Casal (Household)* de até 2 contas vinculadas por código de convite e alterne entre a visão conjunta e a individual sem precisar ter conta conjunta no banco.
 - **Open Finance Brasil (Meu Pluggy):** sincronização automática de contas correntes e cartões de crédito via webhook em tempo real e Cron Trigger periódico (`10h` e `22h` UTC), com paginação em lote na API v2.
-- **Anti-dupla-contagem inteligente:** pagamentos de fatura, transferências internas entre contas do casal, cofrinhos/reservas e estornos são detectados e marcados como ignorados (`is_ignored`). Qualquer categorização ou ajuste manual ativa `manual_override` e nunca é sobrescrito em novas sincronizações.
-- **Fatura destrinchada e recorrências fixas:** compras no cartão entram diretamente em suas respectivas categorias sem duplicar no total; receitas e despesas fixas são projetadas mês a mês preservando o histórico passado.
+- **Anti-dupla-contagem inteligente:** transferências internas entre contas do casal, cofrinhos/reservas, créditos na fatura e estornos são detectados e marcados como ignorados (`is_ignored`). Qualquer categorização ou ajuste manual ativa `manual_override` e nunca é sobrescrito em novas sincronizações.
+- **Fatura destrinchada e recorrências fixas:** compras no cartão ficam agrupadas exclusivamente no detalhamento de **Faturas** (sem inflar `Outros` ou o total de gastos do mês), enquanto o pagamento da fatura na conta bancária entra normalmente nos gastos do mês; receitas e despesas fixas são projetadas mês a mês preservando o histórico passado.
 - **Lançamento manual ultra-rápido e regras:** teclado numérico tátil para registrar gastos ou ganhos avulsos em segundos, além de regras determinísticas de categorização automática por descrição.
 - **Modo Exemplo isolado:** explore todas as telas no navegador usando dados fictícios em `localStorage`, sem criar conta nem conectar banco.
 - **PWA Mobile-First + Android opcional:** desenhado para celular (`390×844`) nos temas claro (*Gelado Fosco*) e escuro (*Companion Noturno*), instalável como PWA e empacotável para Android via Capacitor.
@@ -99,7 +99,7 @@ flowchart LR
 Em cada **Competência** (`YYYY-MM`) e **Escopo de Visualização** (`Casal | Meu | Parceiro(a)`):
 
 - **Entradas (`totalGanhos`):** soma de todos os lançamentos de entrada com `is_ignored = false`.
-- **Gastos (`totalGastos`):** soma de todos os lançamentos de gasto com `is_ignored = false` (compras no cartão entram nas suas categorias; o pagamento da fatura em si é ignorado).
+- **Gastos (`totalGastos`):** soma de todos os lançamentos de gasto diretos (`cardId = null`) com `is_ignored = false` — incluindo o pagamento da fatura na conta bancária. Os itens individuais vinculados a uma fatura (`cardId !== null`) aparecem apenas no detalhamento de **Faturas**, evitando dupla contagem.
 - **Sobra (`sobra`):** `totalGanhos - totalGastos` — exibida em **Limão** quando positiva ou alerta **Goiaba** quando os gastos superam os ganhos.
 
 ---

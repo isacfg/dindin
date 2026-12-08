@@ -339,16 +339,18 @@ describe("Seam 1 · Cartões e Fatura Destrinchada sem Dupla Contagem (UC-11)", 
     });
     expect(patchUberRes.status).toBe(200);
 
-    // Reconsulta Dezembro: totais, ranking e Tubo de Sobra DEVEM ser idênticos ao baseline (zero dupla contagem)
+    // Reconsulta Dezembro: itens vinculados ao cartão saem do total de gastos/categorias
+    // e passam a aparecer exclusivamente na Fatura Nubank (apenas Cinema R$ 120,00 fica nos gastos diretos)
     const withCardRes = await app.request("/api/months/2026-12", {
       headers: { Authorization: "Bearer token-ana" },
     });
     const withCard = await readJson<MonthSummaryResponse>(withCardRes);
 
-    expect(withCard.expenseCents).toBe(baseline.expenseCents);
-    expect(withCard.sobraCents).toBe(baseline.sobraCents);
-    expect(withCard.categoryBreakdown).toEqual(baseline.categoryBreakdown);
-    expect(withCard.tubeSegments).toEqual(baseline.tubeSegments);
+    expect(withCard.expenseCents).toBe(12000);
+    expect(withCard.sobraCents).toBe(500000 - 12000);
+    expect(withCard.categoryBreakdown.map((c) => [c.category.name, c.amountCents])).toEqual([
+      ["Lazer", 12000],
+    ]);
 
     // Fatura Nubank em Dezembro tem total exato = soma dos 3 itens, sendo 2 fixos
     expect(withCard.invoices).toHaveLength(1);
@@ -376,7 +378,7 @@ describe("Seam 1 · Cartões e Fatura Destrinchada sem Dupla Contagem (UC-11)", 
       expect(futureRes.status).toBe(200);
       const futureSummary = await readJson<MonthSummaryResponse>(futureRes);
 
-      expect(futureSummary.expenseCents).toBe(5990 + 9990);
+      expect(futureSummary.expenseCents).toBe(0);
       expect(futureSummary.invoices).toHaveLength(1);
       const futureInvoice = futureSummary.invoices[0]!;
       expect(futureInvoice.card.id).toBe(nubank.id);

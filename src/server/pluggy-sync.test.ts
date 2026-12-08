@@ -204,7 +204,9 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(syncBody1.syncedConnections).toBe(1);
     expect(syncBody1.createdCount).toBe(5);
     expect(syncBody1.updatedCount).toBe(0);
-    expect(syncBody1.ignoredCount).toBe(2);
+    // Apenas o crédito "Pagamento recebido" na conta CREDIT é ignorado; o débito
+    // do pagamento da fatura na conta BANK conta normalmente nos gastos do mês.
+    expect(syncBody1.ignoredCount).toBe(1);
     expect(syncBody1.results[0]?.skippedCount).toBe(1);
 
     // 2ª sincronização imediata -> idempotente (zero duplicidade, zero updates)
@@ -217,39 +219,37 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(syncBody2.createdCount).toBe(0);
     expect(syncBody2.updatedCount).toBe(0);
 
-    // Competência 2026-12: apenas Salário (5000,00) + 2 transações ignoradas em ignoredEntries
+    // Competência 2026-12: Salário (5000,00) + Pagamento Fatura Cartão Nubank (1000,00) na conta BANK;
+    // crédito "Pagamento recebido" na conta CREDIT permanece ignorado em ignoredEntries
     const decRes = await app.request("/api/months/2026-12", {
       headers: { Authorization: "Bearer token-ryan" },
     });
     expect(decRes.status).toBe(200);
     const decSummary = (await decRes.json()) as MonthSummaryResponse;
     expect(decSummary.incomeCents).toBe(500000);
-    expect(decSummary.expenseCents).toBe(0);
+    expect(decSummary.expenseCents).toBe(100000);
     expect(decSummary.incomeCount).toBe(1);
-    expect(decSummary.expenseCount).toBe(0);
-    expect(decSummary.entries).toHaveLength(1);
-    expect(decSummary.ignoredEntries).toHaveLength(2);
+    expect(decSummary.expenseCount).toBe(1);
+    expect(decSummary.entries).toHaveLength(2);
+    expect(decSummary.ignoredEntries).toHaveLength(1);
     expect(
       decSummary.ignoredEntries.every(
         (e) => e.isIgnored === true && e.ignoreReason === "credit_card_payment",
       ),
     ).toBe(true);
 
-    // Competência 2027-01 (vencimento da fatura): compras do cartão caem aqui!
+    // Competência 2027-01 (vencimento da fatura): compras do cartão ficam só na Fatura (não somam em expenseCents)
     const janRes = await app.request("/api/months/2027-01", {
       headers: { Authorization: "Bearer token-ryan" },
     });
     expect(janRes.status).toBe(200);
     const janSummary = (await janRes.json()) as MonthSummaryResponse;
-    expect(janSummary.expenseCents).toBe(29500);
-    expect(janSummary.expenseCount).toBe(2);
+    expect(janSummary.expenseCents).toBe(0);
+    expect(janSummary.expenseCount).toBe(0);
     expect(janSummary.invoices).toHaveLength(1);
     expect(janSummary.invoices[0]?.totalCents).toBe(29500);
     expect(janSummary.invoices[0]?.items).toHaveLength(2);
-    expect(janSummary.categoryBreakdown.map((c) => c.category.name)).toEqual([
-      "Mercado",
-      "Transporte",
-    ]);
+    expect(janSummary.categoryBreakdown).toEqual([]);
   });
 
   it("detecta transferência interna (Pix ±1 dia entre contas BANK do casal), usa fallback Outros (Cupuaçu) e trata conexão inexistente/erro", async () => {
@@ -446,12 +446,12 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
         type: "DEBIT",
       },
       {
-        id: "tx-fatura-false-pos",
+        id: "tx-yield-false-pos",
         accountId: "acc-ryan-bank",
         date: "2026-12-09T10:00:00.000Z",
-        description: "Pagamento Fatura Loja",
+        description: "Rendimentos Conta",
         amount: 120.0,
-        type: "DEBIT",
+        type: "CREDIT",
       },
     ]);
 
@@ -469,11 +469,11 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     const drogasilEntry = month1.entries.find((e) =>
       e.description.includes("Drogasil"),
     )!;
-    const faturaEntry = month1.ignoredEntries.find((e) =>
-      e.description.includes("Pagamento Fatura"),
+    const yieldEntry = month1.ignoredEntries.find((e) =>
+      e.description.includes("Rendimentos Conta"),
     )!;
     expect(drogasilEntry).toBeDefined();
-    expect(faturaEntry).toBeDefined();
+    expect(yieldEntry).toBeDefined();
 
     const mercado = month1.categories.find((c) => c.name === "Mercado")!;
     const lazer = month1.categories.find((c) => c.name === "Lazer")!;
@@ -499,7 +499,7 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(patchedCat.manualOverride).toBe(true);
 
     // Desmarca isIgnored manualmente no outro lançamento
-    const patchIgnoreRes = await app.request(`/api/entries/${faturaEntry.id}`, {
+    const patchIgnoreRes = await app.request(`/api/entries/${yieldEntry.id}`, {
       method: "PATCH",
       headers: {
         Authorization: "Bearer token-ryan",
@@ -535,12 +535,12 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
         type: "DEBIT",
       },
       {
-        id: "tx-fatura-false-pos",
+        id: "tx-yield-false-pos",
         accountId: "acc-ryan-bank",
         date: "2026-12-09T10:00:00.000Z",
-        description: "Pagamento Fatura Loja",
+        description: "Rendimentos Conta",
         amount: 120.0,
-        type: "DEBIT",
+        type: "CREDIT",
       },
       {
         id: "tx-drogasil-2",
@@ -568,7 +568,7 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
       (e) => e.id === drogasilEntry.id,
     )!;
     const preservedUnignored = month2.entries.find(
-      (e) => e.id === faturaEntry.id,
+      (e) => e.id === yieldEntry.id,
     )!;
     const autoCategorizedDrogasil2 = month2.entries.find((e) =>
       e.description.includes("DROGASIL FILIAL 42"),
@@ -1355,7 +1355,8 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
       decMonth.ignoredEntries?.filter((e) => e.ignoreReason === "account_yield"),
     ).toHaveLength(2);
 
-    // 2. MERCADOLIVRE não cai em Mercado (vai para Outros)
+    // 2. MERCADOLIVRE no cartão não cai em Mercado (fica classificado como Outros na fatura)
+    //    e NÃO infla o categoryBreakdown / total de gastos do mês
     const decByCat = new Map(
       decMonth.categoryBreakdown.map((item) => [
         item.category.name,
@@ -1363,11 +1364,14 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
       ]),
     );
     expect(decByCat.get("Mercado")).toBeUndefined();
-    expect(decByCat.get("Outros")).toBe(10000);
+    expect(decByCat.get("Outros")).toBeUndefined();
+    expect(decMonth.expenseCents).toBe(0);
+    expect(decMonth.invoices[0]?.items[0]?.category?.name).toBe("Outros");
 
     // 3. Fatura fechada de Dezembro = R$ 100,00; compra pós-fechamento (billId null) = Janeiro R$ 33,90
     expect(decMonth.invoices[0]?.totalCents).toBe(10000);
     expect(janMonth.invoices[0]?.totalCents).toBe(3390);
+    expect(janMonth.expenseCents).toBe(0);
   });
 
   it("ignora Reembolso/Estorno de transferência na Renda e cancela automaticamente o débito correspondente (0 a 15 dias) sem inflar gastos", async () => {

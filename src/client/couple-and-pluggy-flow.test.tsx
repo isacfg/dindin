@@ -136,6 +136,15 @@ function setupPluggyE2EHarness() {
       type: "DEBIT",
       creditCardMetadata: { billId: "bill-dec-2026" },
     },
+    {
+      id: "tx-credit-pagto-recebido",
+      accountId: "pluggy-acc-credit",
+      date: "2026-12-10T10:05:00.000Z",
+      description: "Pagamento fatura recebido",
+      amount: 1200.0,
+      type: "CREDIT",
+      creditCardMetadata: { billId: "bill-dec-2026" },
+    },
   ]);
 
   const honoApp = createApp({
@@ -295,12 +304,13 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
     await waitFor(() => {
       expect(
         within(openFinanceDialog).getByText(
-          /Sincronizado · \+4 lançamentos, 1 ignorado/i,
+          /Sincronizado · \+5 lançamentos, 1 ignorado/i,
         ),
       ).toBeInTheDocument();
     });
 
-    // 4. Fechar Open Finance e confirmar no Painel do Mês sem dupla contagem do pagamento de fatura
+    // 4. Fechar Open Finance e confirmar no Painel do Mês que o pagamento da fatura (R$ 1.200)
+    //    conta nos gastos e os itens individuais da fatura (R$ 600) ficam só em Faturas (sem dupla contagem)
     await user.click(
       within(openFinanceDialog).getByRole("button", {
         name: /Fechar Open Finance/i,
@@ -309,17 +319,17 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
 
     await waitFor(() => {
       expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
-        "R$ 4.400,00",
+        "R$ 3.800,00",
       );
     });
     const spentWell = screen.getByText("Você gastou").closest("div")!;
-    expect(within(spentWell).getByText("R$ 600,00")).toBeInTheDocument();
+    expect(within(spentWell).getByText("R$ 1.200,00")).toBeInTheDocument();
     expect(screen.getByTestId("tubo-de-sobra")).toHaveAttribute(
       "aria-label",
       expect.stringContaining("Sobra"),
     );
 
-    // 5. Abrir 04 · Ganho & Fechamento, expandir Ignorados / Transferências e confirmar Pagamento de fatura
+    // 5. Abrir 04 · Ganho & Fechamento, expandir Ignorados / Transferências e confirmar crédito ignorado na fatura
     await user.click(screen.getByRole("button", { name: /Renda/i }));
 
     const ignoredToggle = await screen.findByRole("button", {
@@ -331,7 +341,7 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
 
     const ignoredList = screen.getByTestId("ignored-entries-list");
     expect(
-      within(ignoredList).getByText("Pagamento fatura Nubank"),
+      within(ignoredList).getByText("Pagamento fatura recebido"),
     ).toBeInTheDocument();
     expect(
       within(ignoredList).getByText("Pagamento de fatura"),
@@ -406,18 +416,22 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
     });
     await user.click(quickSyncBtn);
 
-    // 150 (preservado por manualOverride) + 450 + 80 (novo em Lazer pela regra) = 680 -> Sobra 4.320,00
+    // Nova compra na fatura (R$ 80) entra na Fatura Cartão Nubank (150 + 450 + 80 = 680)
+    // sem alterar a Sobra (3.800,00) nem inflar as categorias do Painel
     await waitFor(() => {
-      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
-        "R$ 4.320,00",
-      );
+      expect(
+        screen.getByRole("button", { name: /Fatura Cartão Nubank/i }),
+      ).toHaveTextContent("R$ 680,00");
     });
-    const breakdownRows = screen.getAllByTestId("category-breakdown-row");
-    const lazerRow = breakdownRows.find(
-      (row) => row.getAttribute("data-category-name") === "Lazer",
+    expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+      "R$ 3.800,00",
     );
-    expect(lazerRow).toBeDefined();
-    expect(lazerRow).toHaveTextContent("R$ 230,00");
+    const breakdownRows = screen.getAllByTestId("category-breakdown-row");
+    expect(
+      breakdownRows.find(
+        (row) => row.getAttribute("data-category-name") === "Lazer",
+      ),
+    ).toBeUndefined();
 
     // 8. Abrir Open Finance pelo atalho em 04 · Ganho & Fechamento, alternar Sincronizar conta e remover regra
     await user.click(screen.getByRole("button", { name: /Renda/i }));
@@ -562,7 +576,7 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
     const recentList = screen.getByTestId("recent-entries-list");
     await user.click(
       within(recentList).getByRole("button", {
-        name: /Pagamento fatura Nubank/i,
+        name: /Pagamento fatura recebido/i,
       }),
     );
     const editDialog = await screen.findByRole("dialog", {

@@ -395,7 +395,7 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
       "Jan 2027",
     );
     expect(screen.getByTestId("demo-sobra-value")).toHaveTextContent(
-      "R$ 2.800,00",
+      "R$ 3.050,00",
     );
     await user.click(screen.getByRole("button", { name: /Mês anterior/i }));
     await user.click(screen.getByRole("button", { name: /Mês anterior/i }));

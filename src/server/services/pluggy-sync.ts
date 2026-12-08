@@ -1099,11 +1099,10 @@ export async function syncPluggyConnection(
             ? "credit_card_payment"
             : "credit_card_credit";
         } else if (account.type === "BANK" && tx.type === "DEBIT") {
+          // Débitos na conta bancária (inclusive pagamento da fatura do cartão)
+          // contabilizam nos gastos do mês; os itens individuais da fatura (cardId !== null)
+          // ficam apenas no detalhamento de Faturas, sem dupla contagem.
           kind = "expense";
-          if (isCreditCardPaymentDescription(description)) {
-            isIgnored = true;
-            ignoreReason = "credit_card_payment";
-          }
         } else {
           kind = "income";
           if (account.type === "BANK" && isRefundDescription(description)) {

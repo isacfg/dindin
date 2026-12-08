@@ -1542,7 +1542,7 @@ export function IncomeScreen({
                         Ignorar nos totais
                       </span>
                       <span className="mt-0.5 block text-[11px] font-medium text-ink-muted">
-                        Transferência própria ou pagamento de fatura
+                        Transferência própria ou estorno
                       </span>
                     </span>
                   </span>

@@ -212,7 +212,7 @@ describe("Domínio compartilhado (src/shared)", () => {
         updatedAt: "2026-12-05T10:00:00.000Z",
       },
       {
-        id: "ent-expense",
+        id: "ent-expense-cash",
         userId: "user-1",
         kind: "expense",
         amountCents: 150000,
@@ -220,11 +220,26 @@ describe("Domínio compartilhado (src/shared)", () => {
         competencia: "2026-12",
         description: "Supermercado",
         categoryId: mercado.id,
-        cardId: card.id,
+        cardId: null,
         recurrenceId: null,
         recurrenceMonth: null,
         createdAt: "2026-12-08T10:00:00.000Z",
         updatedAt: "2026-12-08T10:00:00.000Z",
+      },
+      {
+        id: "ent-expense-card",
+        userId: "user-1",
+        kind: "expense",
+        amountCents: 90000,
+        occurredOn: "2026-12-09",
+        competencia: "2026-12",
+        description: "Compra no cartão (só na fatura)",
+        categoryId: mercado.id,
+        cardId: card.id,
+        recurrenceId: null,
+        recurrenceMonth: null,
+        createdAt: "2026-12-09T10:00:00.000Z",
+        updatedAt: "2026-12-09T10:00:00.000Z",
       },
       {
         id: "ent-ignored-old",
@@ -233,13 +248,13 @@ describe("Domínio compartilhado (src/shared)", () => {
         amountCents: 150000,
         occurredOn: "2026-12-10",
         competencia: "2026-12",
-        description: "Pagamento Fatura Nubank",
+        description: "Pix interno",
         categoryId: mercado.id,
-        cardId: card.id,
+        cardId: null,
         recurrenceId: null,
         recurrenceMonth: null,
         isIgnored: true,
-        ignoreReason: "credit_card_payment",
+        ignoreReason: "internal_transfer",
         createdAt: "2026-12-10T10:00:00.000Z",
         updatedAt: "2026-12-10T10:00:00.000Z",
       },
@@ -272,17 +287,22 @@ describe("Domínio compartilhado (src/shared)", () => {
 
     expect(summary.incomeCents).toBe(600000);
     expect(summary.previousMonthIncomeCents).toBe(500000);
+    // Apenas o gasto direto (1500,00) entra no total; compra do cartão (900,00) fica só na Fatura
     expect(summary.expenseCents).toBe(150000);
     expect(summary.sobraCents).toBe(450000);
     expect(summary.incomeCount).toBe(1);
     expect(summary.expenseCount).toBe(1);
-    expect(summary.entries.map((e) => e.id)).toEqual(["ent-expense", "ent-income"]);
+    expect(summary.entries.map((e) => e.id)).toEqual([
+      "ent-expense-card",
+      "ent-expense-cash",
+      "ent-income",
+    ]);
     expect(summary.ignoredEntries.map((e) => e.id)).toEqual([
       "ent-ignored-new",
       "ent-ignored-old",
     ]);
     expect(summary.invoices).toHaveLength(1);
-    expect(summary.invoices[0]?.totalCents).toBe(150000);
+    expect(summary.invoices[0]?.totalCents).toBe(90000);
     expect(summary.categoryBreakdown).toHaveLength(1);
     expect(summary.categoryBreakdown[0]?.amountCents).toBe(150000);
   });
