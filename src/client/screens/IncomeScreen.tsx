@@ -28,13 +28,16 @@ import {
   type Category,
   type Competencia,
   type CreateEntryRequest,
+  type CreateReserveRequest,
   type Entry,
   type MascotFlavorId,
   type MonthOwnerScope,
   type MonthSummaryResponse,
   type RecurrenceScope,
+  type ReservesListResponse,
   type ThemeMode,
   type UpdateEntryRequest,
+  type UpdateReserveRequest,
 } from "../../shared/index.ts";
 import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
@@ -42,6 +45,7 @@ import { DindinBot } from "../components/DindinBot.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
 import { InvoiceCategoryBreakdown } from "../components/InvoiceCategoryBreakdown.tsx";
 import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
+import { ReservesSection } from "../components/ReservesSection.tsx";
 
 export interface IncomeScreenProps {
   summary: MonthSummaryResponse | null;
@@ -75,6 +79,13 @@ export interface IncomeScreenProps {
   onUpdateEntry: (entryId: string, patch: UpdateEntryRequest) => Promise<void>;
   onDeleteEntry: (entryId: string, scope?: RecurrenceScope) => Promise<void>;
   onCopyPreviousIncome: () => Promise<void>;
+  reservesSummary?: ReservesListResponse | null;
+  onCreateReserve?: (input: CreateReserveRequest) => Promise<void>;
+  onUpdateReserve?: (
+    reserveId: string,
+    patch: UpdateReserveRequest,
+  ) => Promise<void>;
+  onDeleteReserve?: (reserveId: string) => Promise<void>;
 }
 
 const RECENT_ENTRIES_LIMIT = 5;
@@ -200,6 +211,10 @@ export function IncomeScreen({
   onUpdateEntry,
   onDeleteEntry,
   onCopyPreviousIncome,
+  reservesSummary = null,
+  onCreateReserve,
+  onUpdateReserve,
+  onDeleteReserve,
 }: IncomeScreenProps) {
   const [showAllEntries, setShowAllEntries] = useState(false);
   const [showIgnoredEntries, setShowIgnoredEntries] = useState(false);
@@ -1034,6 +1049,18 @@ export function IncomeScreen({
                 </div>
               )}
             </section>
+
+            {/* Reservas & Cofrinhos (Pluggy /investments + manuais) */}
+            {(reservesSummary !== null || onCreateReserve) && (
+              <ReservesSection
+                reservesSummary={reservesSummary}
+                theme={theme}
+                ownerScope={ownerScope}
+                onCreateReserve={onCreateReserve}
+                onUpdateReserve={onUpdateReserve}
+                onDeleteReserve={onDeleteReserve}
+              />
+            )}
 
             {/* Últimos lançamentos */}
             <section>

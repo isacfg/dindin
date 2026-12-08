@@ -1,10 +1,12 @@
 import {
   CARD_COLOR_IDS,
   COMPETENCIA_REGEX,
+  RESERVE_INVESTMENT_TYPES,
   shiftCompetencia,
   type Card,
   type CardColorId,
   type Category,
+  type CategoryFlavorId,
   type Competencia,
   type CreateEntryInput,
   type Entry,
@@ -12,15 +14,21 @@ import {
   type PluggyCategoryRule,
   type PluggyConnectionRecord,
   type PluggySyncConnectionResult,
+  type ReserveInvestmentType,
   type UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 import {
   PluggyAdapterError,
   type PluggyAdapter,
+  type PluggyCredentials,
   type PluggyRemoteAccount,
+  type PluggyRemoteInvestment,
   type PluggyRemoteTransaction,
 } from "../adapters/pluggy.ts";
-import type { StorageAdapter } from "../adapters/types.ts";
+import type {
+  StorageAdapter,
+  UpsertPluggyReserveStorageInput,
+} from "../adapters/types.ts";
 import { decryptSecret } from "./crypto.ts";
 
 const DEFAULT_SYNC_WINDOW_DAYS = 90;
@@ -852,6 +860,163 @@ async function detectAndMarkInternalTransfers(params: {
   return markedCount;
 }
 
+function normalizeReserveInvestmentType(
+  raw?: string,
+): ReserveInvestmentType {
+  const upper = (raw ?? "").trim().toUpperCase();
+  if (
+    (RESERVE_INVESTMENT_TYPES as readonly string[]).includes(upper) &&
+    upper !== "MANUAL"
+  ) {
+    return upper as ReserveInvestmentType;
+  }
+  return "OTHER";
+}
+
+function pickReserveFlavor(
+  institutionName: string,
+  index: number,
+): CategoryFlavorId {
+  const normalized = normalizeText(institutionName);
+  if (normalized.includes("nubank") || normalized.includes("nuinvest")) {
+    return "acai";
+  }
+  if (normalized.includes("itau")) {
+    return "maracuja";
+  }
+  if (
+    normalized.includes("inter") ||
+    normalized.includes("santander") ||
+    normalized.includes("bradesco")
+  ) {
+    return "goiaba";
+  }
+  if (
+    normalized.includes("mercado pago") ||
+    normalized.includes("mercadopago") ||
+    normalized.includes("caixa") ||
+    normalized.includes("brasil")
+  ) {
+    return "ceu";
+  }
+  const fallback: readonly CategoryFlavorId[] = [
+    "pistache",
+    "ceu",
+    "acai",
+    "maracuja",
+    "coco_queimado",
+  ];
+  return fallback[index % fallback.length]!;
+}
+
+function formatInvestmentRateLabel(inv: PluggyRemoteInvestment): string {
+  const rate =
+    typeof inv.rate === "number" && Number.isFinite(inv.rate)
+      ? inv.rate
+      : null;
+  const rateType = (inv.rateType ?? "").trim().toUpperCase();
+
+  if (rate !== null && rate > 0) {
+    const formattedRate = Number.isInteger(rate)
+      ? String(rate)
+      : rate.toFixed(1).replace(".", ",");
+    if (rateType === "CDI" || rateType === "SELIC" || rateType === "IPCA") {
+      return `${formattedRate}% ${rateType}`;
+    }
+    return `${formattedRate}% a.a.`;
+  }
+
+  if (
+    typeof inv.annualRate === "number" &&
+    Number.isFinite(inv.annualRate) &&
+    inv.annualRate > 0
+  ) {
+    const pct = inv.annualRate <= 1 ? inv.annualRate * 100 : inv.annualRate;
+    return `${pct.toFixed(1).replace(".", ",")}% a.a.`;
+  }
+
+  return "";
+}
+
+async function syncConnectionInvestments(params: {
+  storage: StorageAdapter;
+  pluggyAdapter: PluggyAdapter;
+  credentials: PluggyCredentials;
+  userId: string;
+  connection: PluggyConnectionRecord;
+  now: Date;
+}): Promise<number> {
+  const { storage, pluggyAdapter, credentials, userId, connection, now } =
+    params;
+
+  if (!pluggyAdapter.listInvestments) {
+    return 0;
+  }
+
+  let remoteInvestments: PluggyRemoteInvestment[];
+  try {
+    remoteInvestments = await pluggyAdapter.listInvestments(
+      credentials,
+      connection.pluggyItemId,
+    );
+  } catch (invError) {
+    if (
+      invError instanceof PluggyAdapterError &&
+      invError.code === "PLUGGY_AUTH_FAILED"
+    ) {
+      throw invError;
+    }
+    // Nem todo conector/consentimento Open Finance expõe /investments; segue sem falhar a sync.
+    return 0;
+  }
+
+  const syncedAt = now.toISOString();
+  const upsertInputs: UpsertPluggyReserveStorageInput[] = [];
+
+  for (const [index, inv] of remoteInvestments.entries()) {
+    const rawBalance = inv.balance ?? inv.amount ?? 0;
+    const balanceCents = Math.round(Math.max(0, rawBalance) * 100);
+    const status = (inv.status ?? "").trim().toUpperCase();
+    if (status === "TOTAL_WITHDRAWAL" && balanceCents === 0) {
+      continue;
+    }
+
+    const name = (inv.name || "Reserva Open Finance").trim().slice(0, 80);
+    const institutionName = (
+      inv.institution?.name ||
+      connection.institutionName ||
+      connection.label ||
+      ""
+    )
+      .trim()
+      .slice(0, 80);
+
+    upsertInputs.push({
+      connectionId: connection.id,
+      externalId: inv.id,
+      name,
+      institutionName,
+      investmentType: normalizeReserveInvestmentType(inv.type),
+      investmentSubtype: (inv.subtype ?? "").trim().slice(0, 60),
+      rateLabel: formatInvestmentRateLabel(inv).slice(0, 60),
+      balanceCents,
+      flavor: pickReserveFlavor(institutionName || name, index),
+      syncedAt,
+    });
+  }
+
+  if (upsertInputs.length === 0) {
+    return 0;
+  }
+
+  const synced = await storage.upsertPluggyReservesBulk(
+    userId,
+    upsertInputs,
+    now,
+  );
+  return synced.length;
+}
+
 export interface SyncPluggyConnectionParams {
   storage: StorageAdapter;
   pluggyAdapter: PluggyAdapter;
@@ -1238,6 +1403,15 @@ export async function syncPluggyConnection(
       now,
     });
     ignoredCount += transferIgnoredCount;
+
+    await syncConnectionInvestments({
+      storage,
+      pluggyAdapter,
+      credentials,
+      userId,
+      connection,
+      now,
+    });
 
     await storage.updatePluggyConnection(
       userId,

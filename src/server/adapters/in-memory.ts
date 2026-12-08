@@ -16,6 +16,7 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  Reserve,
   UpdateCardPatch,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
@@ -26,11 +27,14 @@ import type {
   AuthAdapter,
   AuthenticatedUser,
   CreatePluggyConnectionStorageInput,
+  CreateReserveStorageInput,
   JoinHouseholdResult,
   StorageAdapter,
   UpdatePluggyAccountStoragePatch,
   UpdatePluggyConnectionStoragePatch,
+  UpdateReserveStoragePatch,
   UpsertPluggyAccountStorageInput,
+  UpsertPluggyReserveStorageInput,
 } from "./types.ts";
 
 function tallyByCategory(
@@ -91,6 +95,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   readonly pluggyConnections = new Map<string, PluggyConnectionRecord>();
   readonly pluggyAccounts = new Map<string, PluggyAccount>();
   readonly pluggyCategoryRules = new Map<string, PluggyCategoryRule>();
+  readonly reserves = new Map<string, Reserve>();
 
   private buildHousehold(householdId: string): Household | null {
     const stored = this.households.get(householdId);
@@ -1295,6 +1300,164 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return true;
   }
 
+  async listReservesForUsers(userIds: readonly string[]): Promise<Reserve[]> {
+    const allowed = new Set(userIds);
+    return Array.from(this.reserves.values())
+      .filter((r) => allowed.has(r.userId))
+      .sort(
+        (a, b) =>
+          b.balanceCents - a.balanceCents ||
+          a.name.localeCompare(b.name, "pt-BR"),
+      )
+      .map((r) => ({ ...r }));
+  }
+
+  async getReserveByIdForUsers(
+    userIds: readonly string[],
+    reserveId: string,
+  ): Promise<Reserve | null> {
+    const allowed = new Set(userIds);
+    const found = this.reserves.get(reserveId);
+    if (!found || !allowed.has(found.userId)) {
+      return null;
+    }
+    return { ...found };
+  }
+
+  async createReserve(
+    userId: string,
+    input: CreateReserveStorageInput,
+    now: Date = new Date(),
+  ): Promise<Reserve> {
+    const timestamp = now.toISOString();
+    const created: Reserve = {
+      id: crypto.randomUUID(),
+      userId,
+      connectionId: input.connectionId ?? null,
+      externalSource: input.externalSource ?? null,
+      externalId: input.externalId ?? null,
+      name: input.name.trim(),
+      customName: input.customName?.trim() || null,
+      institutionName: (input.institutionName ?? "").trim(),
+      investmentType: input.investmentType ?? "MANUAL",
+      investmentSubtype: (input.investmentSubtype ?? "").trim(),
+      rateLabel: (input.rateLabel ?? "").trim(),
+      balanceCents: input.balanceCents,
+      goalCents: input.goalCents ?? null,
+      flavor: input.flavor ?? "ceu",
+      isHidden: input.isHidden ?? false,
+      syncedAt: input.syncedAt ?? null,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    this.reserves.set(created.id, created);
+    return { ...created };
+  }
+
+  async upsertPluggyReservesBulk(
+    userId: string,
+    inputs: readonly UpsertPluggyReserveStorageInput[],
+    now: Date = new Date(),
+  ): Promise<Reserve[]> {
+    const timestamp = now.toISOString();
+    const results: Reserve[] = [];
+
+    for (const input of inputs) {
+      let existing: Reserve | undefined;
+      for (const candidate of this.reserves.values()) {
+        if (
+          candidate.userId === userId &&
+          candidate.externalSource === "pluggy" &&
+          candidate.externalId === input.externalId
+        ) {
+          existing = candidate;
+          break;
+        }
+      }
+
+      if (existing) {
+        const updated: Reserve = {
+          ...existing,
+          connectionId: input.connectionId,
+          name: input.name.trim(),
+          institutionName: input.institutionName.trim(),
+          investmentType: input.investmentType,
+          investmentSubtype: input.investmentSubtype.trim(),
+          rateLabel: input.rateLabel.trim(),
+          balanceCents: input.balanceCents,
+          syncedAt: input.syncedAt,
+          updatedAt: timestamp,
+        };
+        this.reserves.set(updated.id, updated);
+        results.push({ ...updated });
+      } else {
+        const created: Reserve = {
+          id: crypto.randomUUID(),
+          userId,
+          connectionId: input.connectionId,
+          externalSource: "pluggy",
+          externalId: input.externalId,
+          name: input.name.trim(),
+          customName: null,
+          institutionName: input.institutionName.trim(),
+          investmentType: input.investmentType,
+          investmentSubtype: input.investmentSubtype.trim(),
+          rateLabel: input.rateLabel.trim(),
+          balanceCents: input.balanceCents,
+          goalCents: null,
+          flavor: input.flavor,
+          isHidden: false,
+          syncedAt: input.syncedAt,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+        this.reserves.set(created.id, created);
+        results.push({ ...created });
+      }
+    }
+
+    return results;
+  }
+
+  async updateReserve(
+    userId: string,
+    reserveId: string,
+    patch: UpdateReserveStoragePatch,
+    now: Date = new Date(),
+  ): Promise<Reserve | null> {
+    const existing = this.reserves.get(reserveId);
+    if (!existing || existing.userId !== userId) {
+      return null;
+    }
+    const updated: Reserve = {
+      ...existing,
+      ...(patch.customName !== undefined
+        ? { customName: patch.customName?.trim() || null }
+        : {}),
+      ...(patch.balanceCents !== undefined
+        ? { balanceCents: patch.balanceCents }
+        : {}),
+      ...(patch.goalCents !== undefined ? { goalCents: patch.goalCents } : {}),
+      ...(patch.flavor !== undefined ? { flavor: patch.flavor } : {}),
+      ...(patch.institutionName !== undefined
+        ? { institutionName: patch.institutionName.trim() }
+        : {}),
+      ...(patch.isHidden !== undefined ? { isHidden: patch.isHidden } : {}),
+      updatedAt: now.toISOString(),
+    };
+    this.reserves.set(reserveId, updated);
+    return { ...updated };
+  }
+
+  async deleteReserve(userId: string, reserveId: string): Promise<boolean> {
+    const existing = this.reserves.get(reserveId);
+    if (!existing || existing.userId !== userId) {
+      return false;
+    }
+    this.reserves.delete(reserveId);
+    return true;
+  }
+
   seedCards(cards: readonly Card[]): void {
     for (const card of cards) {
       this.cards.set(card.id, { ...card });
@@ -1325,5 +1488,6 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     this.pluggyConnections.clear();
     this.pluggyAccounts.clear();
     this.pluggyCategoryRules.clear();
+    this.reserves.clear();
   }
 }

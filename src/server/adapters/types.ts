@@ -1,6 +1,7 @@
 import type {
   Card,
   Category,
+  CategoryFlavorId,
   Competencia,
   CreateCardInput,
   CreateCategoryInput,
@@ -16,6 +17,8 @@ import type {
   Profile,
   Recurrence,
   RecurrenceException,
+  Reserve,
+  ReserveInvestmentType,
   UpdateCardPatch,
   UpdateCategoryPatch,
   UpdateEntryStoragePatch,
@@ -76,6 +79,45 @@ export interface UpsertPluggyAccountStorageInput {
 export interface UpdatePluggyAccountStoragePatch {
   syncEnabled?: boolean;
   cardId?: string | null;
+}
+
+export interface CreateReserveStorageInput {
+  connectionId?: string | null;
+  externalSource?: "pluggy" | null;
+  externalId?: string | null;
+  name: string;
+  customName?: string | null;
+  institutionName?: string;
+  investmentType?: ReserveInvestmentType;
+  investmentSubtype?: string;
+  rateLabel?: string;
+  balanceCents: number;
+  goalCents?: number | null;
+  flavor?: CategoryFlavorId;
+  isHidden?: boolean;
+  syncedAt?: string | null;
+}
+
+export interface UpsertPluggyReserveStorageInput {
+  connectionId: string;
+  externalId: string;
+  name: string;
+  institutionName: string;
+  investmentType: ReserveInvestmentType;
+  investmentSubtype: string;
+  rateLabel: string;
+  balanceCents: number;
+  flavor: CategoryFlavorId;
+  syncedAt: string;
+}
+
+export interface UpdateReserveStoragePatch {
+  customName?: string | null;
+  balanceCents?: number;
+  goalCents?: number | null;
+  flavor?: CategoryFlavorId;
+  institutionName?: string;
+  isHidden?: boolean;
 }
 
 export interface StorageAdapter {
@@ -275,4 +317,26 @@ export interface StorageAdapter {
     now?: Date,
   ): Promise<PluggyCategoryRule>;
   deletePluggyCategoryRule(userId: string, ruleId: string): Promise<boolean>;
+  listReservesForUsers(userIds: readonly string[]): Promise<Reserve[]>;
+  getReserveByIdForUsers(
+    userIds: readonly string[],
+    reserveId: string,
+  ): Promise<Reserve | null>;
+  createReserve(
+    userId: string,
+    input: CreateReserveStorageInput,
+    now?: Date,
+  ): Promise<Reserve>;
+  upsertPluggyReservesBulk(
+    userId: string,
+    inputs: readonly UpsertPluggyReserveStorageInput[],
+    now?: Date,
+  ): Promise<Reserve[]>;
+  updateReserve(
+    userId: string,
+    reserveId: string,
+    patch: UpdateReserveStoragePatch,
+    now?: Date,
+  ): Promise<Reserve | null>;
+  deleteReserve(userId: string, reserveId: string): Promise<boolean>;
 }

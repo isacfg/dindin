@@ -25,6 +25,8 @@ import type {
   Recurrence,
   RecurrenceException,
   RecurrenceExceptionAction,
+  Reserve,
+  ReserveInvestmentType,
   ThemeMode,
   UpdateCardPatch,
   UpdateCategoryPatch,
@@ -36,11 +38,14 @@ import type {
   AuthAdapter,
   AuthenticatedUser,
   CreatePluggyConnectionStorageInput,
+  CreateReserveStorageInput,
   JoinHouseholdResult,
   StorageAdapter,
   UpdatePluggyAccountStoragePatch,
   UpdatePluggyConnectionStoragePatch,
+  UpdateReserveStoragePatch,
   UpsertPluggyAccountStorageInput,
+  UpsertPluggyReserveStorageInput,
 } from "./types.ts";
 
 export interface SupabaseConfig {
@@ -2008,4 +2013,277 @@ export class SupabaseStorageAdapter implements StorageAdapter {
 
     return data !== null;
   }
+
+  async listReservesForUsers(userIds: readonly string[]): Promise<Reserve[]> {
+    if (userIds.length === 0) {
+      return [];
+    }
+    const { data, error } = await this.client
+      .from("reserves")
+      .select("*")
+      .in("user_id", [...userIds])
+      .order("balance_cents", { ascending: false })
+      .order("name", { ascending: true })
+      .returns<ReserveRow[]>();
+
+    if (error) {
+      throw new Error(`Falha ao listar reservas: ${error.message}`);
+    }
+
+    return (data ?? []).map(mapReserveRow);
+  }
+
+  async getReserveByIdForUsers(
+    userIds: readonly string[],
+    reserveId: string,
+  ): Promise<Reserve | null> {
+    if (userIds.length === 0) {
+      return null;
+    }
+    const { data, error } = await this.client
+      .from("reserves")
+      .select("*")
+      .eq("id", reserveId)
+      .in("user_id", [...userIds])
+      .maybeSingle<ReserveRow>();
+
+    if (error) {
+      throw new Error(`Falha ao consultar reserva: ${error.message}`);
+    }
+
+    return data ? mapReserveRow(data) : null;
+  }
+
+  async createReserve(
+    userId: string,
+    input: CreateReserveStorageInput,
+  ): Promise<Reserve> {
+    const { data, error } = await this.client
+      .from("reserves")
+      .insert({
+        user_id: userId,
+        connection_id: input.connectionId ?? null,
+        external_source: input.externalSource ?? null,
+        external_id: input.externalId ?? null,
+        name: input.name.trim(),
+        custom_name: input.customName?.trim() || null,
+        institution_name: (input.institutionName ?? "").trim(),
+        investment_type: input.investmentType ?? "MANUAL",
+        investment_subtype: (input.investmentSubtype ?? "").trim(),
+        rate_label: (input.rateLabel ?? "").trim(),
+        balance_cents: input.balanceCents,
+        goal_cents: input.goalCents ?? null,
+        flavor: input.flavor ?? "ceu",
+        is_hidden: input.isHidden ?? false,
+        synced_at: input.syncedAt ?? null,
+      })
+      .select("*")
+      .single<ReserveRow>();
+
+    if (error) {
+      throw new Error(`Falha ao criar reserva: ${error.message}`);
+    }
+
+    return mapReserveRow(data);
+  }
+
+  async upsertPluggyReservesBulk(
+    userId: string,
+    inputs: readonly UpsertPluggyReserveStorageInput[],
+  ): Promise<Reserve[]> {
+    if (inputs.length === 0) {
+      return [];
+    }
+
+    const externalIds = inputs.map((item) => item.externalId);
+    const { data: existingRows, error: lookupError } = await this.client
+      .from("reserves")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("external_source", "pluggy")
+      .in("external_id", externalIds)
+      .returns<ReserveRow[]>();
+
+    if (lookupError) {
+      throw new Error(
+        `Falha ao consultar reservas Pluggy existentes: ${lookupError.message}`,
+      );
+    }
+
+    const existingByExternalId = new Map<string, ReserveRow>();
+    for (const row of existingRows ?? []) {
+      if (row.external_id) {
+        existingByExternalId.set(row.external_id, row);
+      }
+    }
+
+    const results: Reserve[] = [];
+    const toInsert: Array<Record<string, unknown>> = [];
+
+    for (const input of inputs) {
+      const existing = existingByExternalId.get(input.externalId);
+      if (existing) {
+        const { data: updated, error: updateError } = await this.client
+          .from("reserves")
+          .update({
+            connection_id: input.connectionId,
+            name: input.name.trim(),
+            institution_name: input.institutionName.trim(),
+            investment_type: input.investmentType,
+            investment_subtype: input.investmentSubtype.trim(),
+            rate_label: input.rateLabel.trim(),
+            balance_cents: input.balanceCents,
+            synced_at: input.syncedAt,
+          })
+          .eq("id", existing.id)
+          .eq("user_id", userId)
+          .select("*")
+          .single<ReserveRow>();
+
+        if (updateError) {
+          throw new Error(
+            `Falha ao atualizar reserva Pluggy: ${updateError.message}`,
+          );
+        }
+        results.push(mapReserveRow(updated));
+      } else {
+        toInsert.push({
+          user_id: userId,
+          connection_id: input.connectionId,
+          external_source: "pluggy",
+          external_id: input.externalId,
+          name: input.name.trim(),
+          custom_name: null,
+          institution_name: input.institutionName.trim(),
+          investment_type: input.investmentType,
+          investment_subtype: input.investmentSubtype.trim(),
+          rate_label: input.rateLabel.trim(),
+          balance_cents: input.balanceCents,
+          goal_cents: null,
+          flavor: input.flavor,
+          is_hidden: false,
+          synced_at: input.syncedAt,
+        });
+      }
+    }
+
+    if (toInsert.length > 0) {
+      const { data: insertedRows, error: insertError } = await this.client
+        .from("reserves")
+        .insert(toInsert)
+        .select("*")
+        .returns<ReserveRow[]>();
+
+      if (insertError) {
+        throw new Error(
+          `Falha ao inserir reservas Pluggy: ${insertError.message}`,
+        );
+      }
+      for (const row of insertedRows ?? []) {
+        results.push(mapReserveRow(row));
+      }
+    }
+
+    return results;
+  }
+
+  async updateReserve(
+    userId: string,
+    reserveId: string,
+    patch: UpdateReserveStoragePatch,
+  ): Promise<Reserve | null> {
+    const updatePayload: Record<string, unknown> = {};
+    if (patch.customName !== undefined) {
+      updatePayload["custom_name"] = patch.customName?.trim() || null;
+    }
+    if (patch.balanceCents !== undefined) {
+      updatePayload["balance_cents"] = patch.balanceCents;
+    }
+    if (patch.goalCents !== undefined) {
+      updatePayload["goal_cents"] = patch.goalCents;
+    }
+    if (patch.flavor !== undefined) {
+      updatePayload["flavor"] = patch.flavor;
+    }
+    if (patch.institutionName !== undefined) {
+      updatePayload["institution_name"] = patch.institutionName.trim();
+    }
+    if (patch.isHidden !== undefined) {
+      updatePayload["is_hidden"] = patch.isHidden;
+    }
+
+    const { data, error } = await this.client
+      .from("reserves")
+      .update(updatePayload)
+      .eq("id", reserveId)
+      .eq("user_id", userId)
+      .select("*")
+      .maybeSingle<ReserveRow>();
+
+    if (error) {
+      throw new Error(`Falha ao atualizar reserva: ${error.message}`);
+    }
+
+    return data ? mapReserveRow(data) : null;
+  }
+
+  async deleteReserve(userId: string, reserveId: string): Promise<boolean> {
+    const { data, error } = await this.client
+      .from("reserves")
+      .delete()
+      .eq("id", reserveId)
+      .eq("user_id", userId)
+      .select("id")
+      .maybeSingle<{ id: string }>();
+
+    if (error) {
+      throw new Error(`Falha ao excluir reserva: ${error.message}`);
+    }
+
+    return data !== null;
+  }
+}
+
+interface ReserveRow {
+  id: string;
+  user_id: string;
+  connection_id: string | null;
+  external_source: "pluggy" | null;
+  external_id: string | null;
+  name: string;
+  custom_name: string | null;
+  institution_name: string;
+  investment_type: ReserveInvestmentType;
+  investment_subtype: string;
+  rate_label: string;
+  balance_cents: number;
+  goal_cents: number | null;
+  flavor: CategoryFlavorId;
+  is_hidden: boolean;
+  synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapReserveRow(row: ReserveRow): Reserve {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    connectionId: row.connection_id,
+    externalSource: row.external_source,
+    externalId: row.external_id,
+    name: row.name,
+    customName: row.custom_name,
+    institutionName: row.institution_name,
+    investmentType: row.investment_type,
+    investmentSubtype: row.investment_subtype,
+    rateLabel: row.rate_label,
+    balanceCents: row.balance_cents,
+    goalCents: row.goal_cents,
+    flavor: row.flavor,
+    isHidden: row.is_hidden,
+    syncedAt: row.synced_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
