@@ -13,7 +13,10 @@ import {
 import { InMemoryPluggyAdapter } from "./adapters/pluggy.ts";
 import { createApp } from "./app.ts";
 import { signPluggyWebhookPayload } from "./services/crypto.ts";
-import { syncAllActivePluggyConnections } from "./services/pluggy-sync.ts";
+import {
+  syncAllActivePluggyConnections,
+  syncPluggyConnection,
+} from "./services/pluggy-sync.ts";
 
 const FIXED_NOW = new Date("2026-12-15T14:00:00.000Z");
 
@@ -972,5 +975,247 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(juliaRulesRes.status).toBe(200);
     const juliaRules = (await juliaRulesRes.json()) as PluggyRulesListResponse;
     expect(juliaRules.rules[0]?.categoryName).toBe("Mercado");
+  });
+
+  it("executa sincronização em lote mantendo subrequests O(1) abaixo do limite de 50 do Cloudflare Workers", async () => {
+    const { app, storageAdapter, pluggyAdapter } = setupSyncTestHarness();
+
+    await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+
+    pluggyAdapter.registerCredentials("cid-bulk", "sec-bulk");
+    pluggyAdapter.seedItem({
+      id: "item-bulk",
+      connector: { id: 10, name: "Mercado Pago" },
+    });
+    pluggyAdapter.seedAccounts("item-bulk", [
+        {
+          id: "acc-bulk-bank",
+          itemId: "item-bulk",
+          type: "BANK",
+          subtype: "CHECKING_ACCOUNT",
+          name: "Mercado Pago",
+          number: "1234",
+          balance: 31.65,
+          currencyCode: "BRL",
+        },
+        {
+          id: "acc-bulk-credit",
+          itemId: "item-bulk",
+          type: "CREDIT",
+          subtype: "CREDIT_CARD",
+          name: "Mercado Pago",
+          number: "2465",
+          balance: 1070.5,
+          currencyCode: "BRL",
+        },
+      ],
+    );
+
+    const connRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Mercado Pago",
+        pluggyClientId: "cid-bulk",
+        pluggyClientSecret: "sec-bulk",
+        pluggyItemId: "item-bulk",
+      }),
+    });
+    expect(connRes.status).toBe(201);
+    const { connection } = (await connRes.json()) as {
+      connection: { id: string };
+    };
+
+    // 60 transações (35 conta + 25 cartão) — sem batching excederia 120 chamadas ao storage
+    const bankTxs = Array.from({ length: 35 }, (_, i) => ({
+      id: `tx-bulk-bank-${i + 1}`,
+      accountId: "acc-bulk-bank",
+      date: `2026-12-${String((i % 14) + 1).padStart(2, "0")}T12:00:00.000Z`,
+      description: `Compra Mercado ${i + 1}`,
+      amount: 10 + i,
+      type: "DEBIT" as const,
+    }));
+    const creditTxs = Array.from({ length: 25 }, (_, i) => ({
+      id: `tx-bulk-cc-${i + 1}`,
+      accountId: "acc-bulk-credit",
+      date: `2026-12-${String((i % 14) + 1).padStart(2, "0")}T14:00:00.000Z`,
+      description: `Uber Viagem ${i + 1}`,
+      amount: 15 + i,
+      type: "DEBIT" as const,
+    }));
+    pluggyAdapter.seedTransactions("acc-bulk-bank", bankTxs);
+    pluggyAdapter.seedTransactions("acc-bulk-credit", creditTxs);
+
+    let storageCalls = 0;
+    const countedStorage = new Proxy(storageAdapter, {
+      get(target, prop, receiver) {
+        const value = Reflect.get(target, prop, receiver);
+        if (typeof value === "function") {
+          return (...args: unknown[]) => {
+            storageCalls += 1;
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+        }
+        return value;
+      },
+    });
+
+    const firstSync = await syncPluggyConnection({
+      storage: countedStorage,
+      pluggyAdapter,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      userId: "user-ryan",
+      connectionId: connection.id,
+      now: FIXED_NOW,
+    });
+    expect(firstSync.status).toBe("ok");
+    expect(firstSync.createdCount).toBe(60);
+    // Com batching, 60 novas transações usam <= 18 chamadas totais ao storage (antes: ~135+)
+    expect(storageCalls).toBeLessThanOrEqual(18);
+
+    // Re-sync idempotente: 0 alterações e <= 16 chamadas ao storage
+    storageCalls = 0;
+    const secondSync = await syncPluggyConnection({
+      storage: countedStorage,
+      pluggyAdapter,
+      encryptionKey: TEST_ENCRYPTION_KEY,
+      userId: "user-ryan",
+      connectionId: connection.id,
+      now: FIXED_NOW,
+    });
+    expect(secondSync.status).toBe("ok");
+    expect(secondSync.createdCount).toBe(0);
+    expect(secondSync.skippedCount).toBe(60);
+    expect(storageCalls).toBeLessThanOrEqual(16);
+  });
+
+  it("ignora automaticamente pares de Cofrinho/Reserva na mesma conta (Mercado Pago) e categoriza estabelecimentos brasileiros reais", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+
+    await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+
+    pluggyAdapter.registerCredentials("cid-mp", "sec-mp");
+    pluggyAdapter.seedItem({
+      id: "item-mp",
+      connector: { id: 10, name: "Mercado Pago" },
+    });
+    pluggyAdapter.seedAccounts("item-mp", [
+        {
+          id: "acc-mp-bank",
+          itemId: "item-mp",
+          type: "BANK",
+          subtype: "CHECKING_ACCOUNT",
+          name: "Mercado Pago",
+          number: "0560-5",
+          balance: 31.65,
+          currencyCode: "BRL",
+        },
+      ],
+    );
+    pluggyAdapter.seedTransactions("acc-mp-bank", [
+      // Par espelhado de Cofrinho/Reserva na mesma conta Mercado Pago
+      {
+        id: "tx-mp-res-debit",
+        accountId: "acc-mp-bank",
+        date: "2026-12-07T10:00:00.000Z",
+        description: "Dinheiro retirado",
+        amount: 686.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-mp-res-credit",
+        accountId: "acc-mp-bank",
+        date: "2026-12-07T10:00:01.000Z",
+        description: "Dinheiro retirado Férias",
+        amount: 686.0,
+        type: "CREDIT",
+      },
+      // Estabelecimentos brasileiros reais observados no extrato
+      {
+        id: "tx-mp-99",
+        accountId: "acc-mp-bank",
+        date: "2026-12-04T18:00:00.000Z",
+        description: "Pagamento com Pix 99 TECNOLOGIA LTDA",
+        amount: 5.44,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-mp-mercado",
+        accountId: "acc-mp-bank",
+        date: "2026-12-04T19:00:00.000Z",
+        description: "Pagamento Supermercado nordestao",
+        amount: 34.71,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-mp-lazer",
+        accountId: "acc-mp-bank",
+        date: "2026-12-04T21:00:00.000Z",
+        description: "Pagamento Hamburgueria Central",
+        amount: 42.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-mp-salario",
+        accountId: "acc-mp-bank",
+        date: "2026-12-01T08:00:00.000Z",
+        description: "Salário",
+        amount: 1400.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    const connRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Mercado Pago",
+        pluggyClientId: "cid-mp",
+        pluggyClientSecret: "sec-mp",
+        pluggyItemId: "item-mp",
+      }),
+    });
+    expect(connRes.status).toBe(201);
+
+    const syncRes = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    expect(syncRes.status).toBe(200);
+
+    const monthRes = await app.request("/api/months/2026-12", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    const month = (await monthRes.json()) as MonthSummaryResponse;
+
+    // Os dois lados do Cofrinho (R$ 686,00) são ignorados e não inflam renda nem gastos
+    expect(month.incomeCents).toBe(140000);
+    expect(month.expenseCents).toBe(544 + 3471 + 4200);
+    expect(month.ignoredEntries).toHaveLength(2);
+    expect(
+      month.ignoredEntries?.every((e) => e.ignoreReason === "internal_transfer"),
+    ).toBe(true);
+
+    // Categorização automática correta (sem cair tudo em Outros)
+    const byCategoryName = new Map(
+      month.categoryBreakdown.map((item) => [item.category.name, item.amountCents]),
+    );
+    expect(byCategoryName.get("Transporte")).toBe(544);
+    expect(byCategoryName.get("Mercado")).toBe(3471);
+    expect(byCategoryName.get("Lazer")).toBe(4200);
   });
 });

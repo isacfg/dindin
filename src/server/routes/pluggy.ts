@@ -490,7 +490,7 @@ export function createPluggyRoutes(): Hono<AppBindings> {
     const pluggyAdapter = c.get("pluggyAdapter");
     const now = c.get("now")();
 
-    await ensureUserOnboarding(storage, user, { now });
+    const onboarding = await ensureUserOnboarding(storage, user, { now });
 
     const connections = await storage.listPluggyConnections(user.id);
     let targets = connections;
@@ -516,6 +516,8 @@ export function createPluggyRoutes(): Hono<AppBindings> {
         encryptionKey,
         userId: user.id,
         connectionId: conn.id,
+        preloadedConnection: conn,
+        preloadedCategories: onboarding.categories,
         from: parsed.data.from,
         to: parsed.data.to,
         now,

@@ -979,6 +979,42 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return data ? mapEntryRow(data) : null;
   }
 
+  async listEntriesByExternalIds(
+    userId: string,
+    externalSource: string,
+    externalIds: readonly string[],
+  ): Promise<Entry[]> {
+    const uniqueIds = Array.from(new Set(externalIds.filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      return [];
+    }
+
+    const CHUNK_SIZE = 200;
+    const results: Entry[] = [];
+    for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+      const { data, error } = await this.client
+        .from("entries")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("external_source", externalSource)
+        .in("external_id", chunk)
+        .returns<EntryRow[]>();
+
+      if (error) {
+        throw new Error(
+          `Falha ao consultar lançamentos externos em lote: ${error.message}`,
+        );
+      }
+
+      for (const row of data ?? []) {
+        results.push(mapEntryRow(row));
+      }
+    }
+
+    return results;
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -1061,6 +1097,65 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return mapEntryRow(data);
+  }
+
+  async createEntriesBulk(
+    userId: string,
+    inputs: readonly CreateEntryInput[],
+  ): Promise<Entry[]> {
+    if (inputs.length === 0) {
+      return [];
+    }
+
+    const CHUNK_SIZE = 200;
+    const created: Entry[] = [];
+
+    for (let i = 0; i < inputs.length; i += CHUNK_SIZE) {
+      const chunk = inputs.slice(i, i + CHUNK_SIZE);
+      const rows = chunk.map((input) => ({
+        user_id: userId,
+        kind: input.kind,
+        amount_cents: input.amountCents,
+        occurred_on: input.occurredOn,
+        competencia: input.competencia,
+        description: input.description.trim(),
+        category_id: input.categoryId,
+        card_id: input.cardId,
+        recurrence_id: input.recurrenceId ?? null,
+        recurrence_month: input.recurrenceMonth ?? null,
+        external_source: input.externalSource ?? null,
+        external_id: input.externalId ?? null,
+        is_ignored: input.isIgnored ?? false,
+        ignore_reason: input.ignoreReason ?? null,
+        manual_override: input.manualOverride ?? false,
+        pluggy_account_id: input.pluggyAccountId ?? null,
+        pluggy_bill_id: input.pluggyBillId ?? null,
+      }));
+
+      const { data, error } = await this.client
+        .from("entries")
+        .insert(rows)
+        .select("*")
+        .returns<EntryRow[]>();
+
+      if (error) {
+        if (error.code === "23505") {
+          for (const input of chunk) {
+            created.push(await this.createEntry(userId, input));
+          }
+          continue;
+        }
+        throw new Error(
+          `Falha ao criar lançamentos em lote: ${error.message}`,
+        );
+      }
+
+      for (const row of data ?? []) {
+        created.push(mapEntryRow(row));
+      }
+    }
+
+    return created;
   }
 
   async getEntryById(userId: string, entryId: string): Promise<Entry | null> {
@@ -1147,6 +1242,121 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     }
 
     return data ? mapEntryRow(data) : null;
+  }
+
+  async updateEntriesBulk(
+    userId: string,
+    updates: ReadonlyArray<{ existing: Entry; patch: UpdateEntryStoragePatch }>,
+  ): Promise<Entry[]> {
+    const ownUpdates = updates.filter((item) => item.existing.userId === userId);
+    if (ownUpdates.length === 0) {
+      return [];
+    }
+
+    const CHUNK_SIZE = 200;
+    const updated: Entry[] = [];
+
+    for (let i = 0; i < ownUpdates.length; i += CHUNK_SIZE) {
+      const chunk = ownUpdates.slice(i, i + CHUNK_SIZE);
+      const rows = chunk.map(({ existing, patch }) => ({
+        id: existing.id,
+        user_id: userId,
+        kind: existing.kind,
+        amount_cents: patch.amountCents ?? existing.amountCents,
+        occurred_on: patch.occurredOn ?? existing.occurredOn,
+        competencia: patch.competencia ?? existing.competencia,
+        description: (patch.description ?? existing.description).trim(),
+        category_id:
+          patch.categoryId !== undefined ? patch.categoryId : existing.categoryId,
+        card_id: patch.cardId !== undefined ? patch.cardId : existing.cardId,
+        recurrence_id:
+          patch.recurrenceId !== undefined
+            ? patch.recurrenceId
+            : existing.recurrenceId,
+        recurrence_month:
+          patch.recurrenceMonth !== undefined
+            ? patch.recurrenceMonth
+            : existing.recurrenceMonth,
+        external_source: existing.externalSource ?? null,
+        external_id: existing.externalId ?? null,
+        is_ignored:
+          patch.isIgnored !== undefined
+            ? patch.isIgnored
+            : Boolean(existing.isIgnored),
+        ignore_reason:
+          patch.ignoreReason !== undefined
+            ? patch.ignoreReason
+            : (existing.ignoreReason ?? null),
+        manual_override:
+          patch.manualOverride !== undefined
+            ? patch.manualOverride
+            : Boolean(existing.manualOverride),
+        pluggy_account_id:
+          patch.pluggyAccountId !== undefined
+            ? patch.pluggyAccountId
+            : (existing.pluggyAccountId ?? null),
+        pluggy_bill_id:
+          patch.pluggyBillId !== undefined
+            ? patch.pluggyBillId
+            : (existing.pluggyBillId ?? null),
+      }));
+
+      const { data, error } = await this.client
+        .from("entries")
+        .upsert(rows, { onConflict: "id" })
+        .select("*")
+        .returns<EntryRow[]>();
+
+      if (error) {
+        throw new Error(
+          `Falha ao atualizar lançamentos em lote: ${error.message}`,
+        );
+      }
+
+      for (const row of data ?? []) {
+        updated.push(mapEntryRow(row));
+      }
+    }
+
+    return updated;
+  }
+
+  async markEntriesIgnoredBulk(
+    userId: string,
+    entryIds: readonly string[],
+    ignoreReason: string,
+  ): Promise<number> {
+    const uniqueIds = Array.from(new Set(entryIds.filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      return 0;
+    }
+
+    const CHUNK_SIZE = 200;
+    let totalMarked = 0;
+
+    for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+      const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+      const { data, error } = await this.client
+        .from("entries")
+        .update({
+          is_ignored: true,
+          ignore_reason: ignoreReason,
+        })
+        .eq("user_id", userId)
+        .in("id", chunk)
+        .select("id")
+        .returns<Array<{ id: string }>>();
+
+      if (error) {
+        throw new Error(
+          `Falha ao ignorar lançamentos em lote: ${error.message}`,
+        );
+      }
+
+      totalMarked += (data ?? []).length;
+    }
+
+    return totalMarked;
   }
 
   async deleteEntry(userId: string, entryId: string): Promise<boolean> {

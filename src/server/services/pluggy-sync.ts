@@ -5,11 +5,13 @@ import {
   type CardColorId,
   type Category,
   type Competencia,
+  type CreateEntryInput,
   type Entry,
   type PluggyAccount,
   type PluggyCategoryRule,
   type PluggyConnectionRecord,
   type PluggySyncConnectionResult,
+  type UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 import {
   PluggyAdapterError,
@@ -69,18 +71,44 @@ export async function syncDiscoveredAccounts(
   remoteAccounts: readonly PluggyRemoteAccount[],
   now: Date,
 ): Promise<PluggyAccount[]> {
-  const [existingAccounts, existingCards] = await Promise.all([
-    storage.listPluggyAccountsByConnection(userId, connectionId),
-    storage.listCards(userId),
-  ]);
+  const existingAccounts = await storage.listPluggyAccountsByConnection(
+    userId,
+    connectionId,
+  );
 
   const existingByPluggyId = new Map(
     existingAccounts.map((account) => [account.pluggyAccountId, account]),
   );
-  const cards: Card[] = [...existingCards];
+  const needsCardLookup = remoteAccounts.some(
+    (remote) =>
+      remote.type === "CREDIT" && !existingByPluggyId.has(remote.id),
+  );
+  const cards: Card[] = needsCardLookup
+    ? [...(await storage.listCards(userId))]
+    : [];
+
+  const resultByPluggyId = new Map<string, PluggyAccount>(existingByPluggyId);
 
   for (const remote of remoteAccounts) {
     const existing = existingByPluggyId.get(remote.id);
+    const normalizedSubtype = (remote.subtype ?? "").trim();
+    const normalizedName = remote.name.trim().slice(0, 80) || "Conta Pluggy";
+    const normalizedMask = (remote.number ?? "").trim();
+    const balanceCents = Math.round(remote.balance * 100);
+    const currencyCode = (remote.currencyCode || "BRL").trim();
+
+    if (
+      existing &&
+      existing.type === remote.type &&
+      existing.subtype === normalizedSubtype &&
+      existing.name === normalizedName &&
+      existing.numberMask === normalizedMask &&
+      existing.balanceCents === balanceCents &&
+      existing.currencyCode === currencyCode
+    ) {
+      continue;
+    }
+
     let cardIdToAssign: string | null | undefined;
 
     if (!existing && remote.type === "CREDIT") {
@@ -103,24 +131,25 @@ export async function syncDiscoveredAccounts(
       cardIdToAssign = matchedCard.id;
     }
 
-    await storage.upsertPluggyAccount(
+    const upserted = await storage.upsertPluggyAccount(
       userId,
       {
         connectionId,
         pluggyAccountId: remote.id,
         type: remote.type,
-        subtype: (remote.subtype ?? "").trim(),
-        name: remote.name.trim().slice(0, 80) || "Conta Pluggy",
-        numberMask: (remote.number ?? "").trim(),
-        balanceCents: Math.round(remote.balance * 100),
-        currencyCode: (remote.currencyCode || "BRL").trim(),
+        subtype: normalizedSubtype,
+        name: normalizedName,
+        numberMask: normalizedMask,
+        balanceCents,
+        currencyCode,
         ...(cardIdToAssign !== undefined ? { cardId: cardIdToAssign } : {}),
       },
       now,
     );
+    resultByPluggyId.set(upserted.pluggyAccountId, upserted);
   }
 
-  return storage.listPluggyAccountsByConnection(userId, connectionId);
+  return Array.from(resultByPluggyId.values());
 }
 
 const CREDIT_CARD_PAYMENT_PATTERNS = [
@@ -160,35 +189,64 @@ const CATEGORY_HEURISTIC_RULES: ReadonlyArray<{
 }> = [
   {
     categoryName: "moradia",
-    pluggyCategories: ["housing", "rent", "utilities"],
+    pluggyCategories: ["housing", "rent", "utilities", "moradia", "casa"],
     keywords: [
       "aluguel",
       "condominio",
       "energia",
       "enel",
       "light",
+      "cosern",
+      "neoenergia",
+      "cemig",
+      "copel",
+      "cpfl",
+      "equatorial",
       "sabesp",
+      "caern",
+      "sanepar",
       "agua",
       "comgas",
       "iptu",
       "moradia",
       "imobiliaria",
+      "leroy",
+      "ferreira costa",
     ],
   },
   {
     categoryName: "mercado",
-    pluggyCategories: ["groceries", "supermarket", "food and beverage"],
-    keywords: [
+    pluggyCategories: [
+      "groceries",
+      "supermarket",
+      "supermarkets",
+      "food and beverage",
       "supermercado",
       "mercado",
+    ],
+    keywords: [
+      "supermercado",
+      "hipermercado",
+      "mercado",
       "hortifruti",
+      "sacolao",
+      "acougue",
       "carrefour",
       "pao de acucar",
       "atacadao",
+      "atacarejo",
       "assai",
       "zaffari",
+      "nordestao",
+      "mateus",
+      "guanabara",
+      "bistek",
+      "angeloni",
+      "sonda",
       "extra",
       "padaria",
+      "panificadora",
+      "mercearia",
     ],
   },
   {
@@ -196,43 +254,77 @@ const CATEGORY_HEURISTIC_RULES: ReadonlyArray<{
     pluggyCategories: [
       "transportation",
       "transport",
+      "public transportation",
+      "rideshare",
       "taxi",
       "ride",
       "gas station",
       "fuel",
+      "transporte",
     ],
     keywords: [
       "uber",
       "99app",
       "99pop",
+      "99 tecnologia",
+      "taxi",
       "transporte",
       "combustivel",
+      "gasolina",
+      "etanol",
       "posto",
+      "shell",
+      "ipiranga",
       "estacionamento",
       "pedagio",
       "sem parar",
       "metro",
       "bilhete unico",
+      "azul linhas",
+      "gol linhas",
+      "latam",
+      "rodoviaria",
     ],
   },
   {
     categoryName: "assinaturas",
-    pluggyCategories: ["subscriptions", "software", "streaming"],
+    pluggyCategories: [
+      "subscriptions",
+      "digital services",
+      "telecommunications",
+      "software",
+      "streaming",
+      "assinaturas",
+    ],
     keywords: [
       "netflix",
       "spotify",
       "amazon prime",
+      "prime video",
       "disney",
       "hbo",
+      "globoplay",
       "apple.com",
       "google one",
+      "google storage",
       "icloud",
       "youtube",
       "chatgpt",
+      "openai",
+      "claude",
+      "anthropic",
+      "github",
       "assinatura",
+      "mensalidade",
+      "smartfit",
+      "wellhub",
+      "gympass",
+      "academia",
       "claro",
       "vivo",
       "tim",
+      "internet",
+      "fibra",
     ],
   },
   {
@@ -242,18 +334,40 @@ const CATEGORY_HEURISTIC_RULES: ReadonlyArray<{
       "leisure",
       "restaurants",
       "eating out",
+      "food delivery",
       "bars",
       "travel",
+      "lazer",
+      "restaurantes",
+      "alimentacao",
     ],
     keywords: [
       "ifood",
       "rappi",
+      "aiqfome",
+      "ze delivery",
       "restaurante",
+      "lanchonete",
+      "hamburgueria",
+      "pizzaria",
+      "choperia",
+      "sorveteria",
+      "acaiteria",
+      "doceria",
+      "confeitaria",
+      "cafeteria",
+      "burger",
+      "mcdonalds",
+      "subway",
+      "starbucks",
+      "cookitos",
+      "zumbibare",
       "cinema",
       "ingresso",
+      "teatro",
       "lazer",
-      "lanchonete",
       "airbnb",
+      "booking",
       "hotel",
       "viagem",
     ],
@@ -408,9 +522,30 @@ const TRANSFER_INDICATORS = [
   "transfer",
 ] as const;
 
+const SAME_ACCOUNT_RESERVE_INDICATORS = [
+  "dinheiro retirado",
+  "dinheiro guardado",
+  "dinheiro reservado",
+  "cofrinho",
+  "caixinha",
+  "reserva",
+  "resgate",
+  "aplicacao",
+  "rdb",
+  "cdb",
+  "poupanca",
+] as const;
+
 function hasTransferIndicator(description: string): boolean {
   const normalized = normalizeText(description);
   return TRANSFER_INDICATORS.some((token) => normalized.includes(token));
+}
+
+function hasReserveIndicator(description: string): boolean {
+  const normalized = normalizeText(description);
+  return SAME_ACCOUNT_RESERVE_INDICATORS.some((token) =>
+    normalized.includes(token),
+  );
 }
 
 function parseIsoDayUtcMs(isoDate: string): number {
@@ -450,7 +585,7 @@ async function detectAndMarkInternalTransfers(params: {
   const incomes = candidates.filter((entry) => entry.kind === "income");
 
   const matchedIds = new Set<string>();
-  let markedCount = 0;
+  const idsToMarkByUser = new Map<string, string[]>();
 
   for (const exp of expenses) {
     if (matchedIds.has(exp.id)) continue;
@@ -458,14 +593,27 @@ async function detectAndMarkInternalTransfers(params: {
 
     const matchingIncome = incomes.find((inc) => {
       if (matchedIds.has(inc.id)) return false;
-      if (inc.pluggyAccountId === exp.pluggyAccountId) return false;
       if (inc.amountCents !== exp.amountCents) return false;
       const diffDays = Math.abs(parseIsoDayUtcMs(inc.occurredOn) - expTime) / MS_PER_DAY;
       if (diffDays > 1) return false;
-      return (
-        hasTransferIndicator(exp.description) ||
-        hasTransferIndicator(inc.description)
-      );
+
+      // 1. Transferência interna entre duas contas BANK diferentes (ex.: Pix entre bancos do casal)
+      if (inc.pluggyAccountId !== exp.pluggyAccountId) {
+        return (
+          hasTransferIndicator(exp.description) ||
+          hasTransferIndicator(inc.description)
+        );
+      }
+
+      // 2. Movimentação espelhada de Cofrinho/Reserva na mesma conta (ex.: Mercado Pago "Dinheiro retirado")
+      if (inc.userId === exp.userId) {
+        return (
+          hasReserveIndicator(exp.description) &&
+          hasReserveIndicator(inc.description)
+        );
+      }
+
+      return false;
     });
 
     if (!matchingIncome) continue;
@@ -473,22 +621,23 @@ async function detectAndMarkInternalTransfers(params: {
     matchedIds.add(exp.id);
     matchedIds.add(matchingIncome.id);
 
-    await Promise.all([
-      storage.updateEntry(
-        exp.userId,
-        exp.id,
-        { isIgnored: true, ignoreReason: "internal_transfer" },
-        now,
-      ),
-      storage.updateEntry(
-        matchingIncome.userId,
-        matchingIncome.id,
-        { isIgnored: true, ignoreReason: "internal_transfer" },
-        now,
-      ),
-    ]);
+    const expBucket = idsToMarkByUser.get(exp.userId) ?? [];
+    expBucket.push(exp.id);
+    idsToMarkByUser.set(exp.userId, expBucket);
 
-    markedCount += 2;
+    const incBucket = idsToMarkByUser.get(matchingIncome.userId) ?? [];
+    incBucket.push(matchingIncome.id);
+    idsToMarkByUser.set(matchingIncome.userId, incBucket);
+  }
+
+  let markedCount = 0;
+  for (const [targetUserId, ids] of idsToMarkByUser.entries()) {
+    markedCount += await storage.markEntriesIgnoredBulk(
+      targetUserId,
+      ids,
+      "internal_transfer",
+      now,
+    );
   }
 
   return markedCount;
@@ -500,15 +649,18 @@ export interface SyncPluggyConnectionParams {
   encryptionKey: string;
   userId: string;
   connectionId: string;
+  preloadedConnection?: PluggyConnectionRecord;
+  preloadedCategories?: readonly Category[];
   from?: string;
   to?: string;
   now?: Date;
 }
 
 /**
- * Executa sincronização idempotente de uma Conexão Open Finance (Meu Pluggy),
+ * Executa sincronização idempotente em lote de uma Conexão Open Finance (Meu Pluggy),
  * mapeando faturas, aplicando regras de categorização, respeitando manualOverride
- * e detectando transferências internas / pagamentos de fatura.
+ * e detectando transferências internas / reservas / pagamentos de fatura com
+ * número constante O(1) de subrequests ao storage.
  */
 export async function syncPluggyConnection(
   params: SyncPluggyConnectionParams,
@@ -519,12 +671,16 @@ export async function syncPluggyConnection(
     encryptionKey,
     userId,
     connectionId,
+    preloadedConnection,
+    preloadedCategories,
     from,
     to,
     now = new Date(),
   } = params;
 
-  const connection = await storage.getPluggyConnectionById(userId, connectionId);
+  const connection =
+    preloadedConnection ??
+    (await storage.getPluggyConnectionById(userId, connectionId));
   if (!connection) {
     return {
       connectionId,
@@ -567,7 +723,9 @@ export async function syncPluggyConnection(
     );
 
     const [userCategoriesRaw, household] = await Promise.all([
-      storage.listCategories(userId),
+      preloadedCategories
+        ? Promise.resolve(preloadedCategories)
+        : storage.listCategories(userId),
       storage.getHouseholdForUser(userId),
     ]);
     const userCategories = [...userCategoriesRaw];
@@ -603,6 +761,12 @@ export async function syncPluggyConnection(
     const defaultTo = now.toISOString().slice(0, 10);
     const effectiveFrom = from ?? defaultFrom;
     const effectiveTo = to ?? defaultTo;
+
+    const accountPayloads: Array<{
+      account: PluggyAccount;
+      billCompetenciaById: Map<string, Competencia>;
+      transactions: PluggyRemoteTransaction[];
+    }> = [];
 
     for (const account of accounts) {
       if (!account.syncEnabled) {
@@ -640,6 +804,39 @@ export async function syncPluggyConnection(
         { from: effectiveFrom, to: effectiveTo },
       );
 
+      accountPayloads.push({
+        account,
+        billCompetenciaById,
+        transactions,
+      });
+    }
+
+    const allExternalIds = accountPayloads.flatMap((item) =>
+      item.transactions.map((tx) => tx.id),
+    );
+    const existingEntries =
+      allExternalIds.length > 0
+        ? await storage.listEntriesByExternalIds(
+            userId,
+            "pluggy",
+            allExternalIds,
+          )
+        : [];
+    const existingByExternalId = new Map<string, Entry>();
+    for (const entry of existingEntries) {
+      if (entry.externalId) {
+        existingByExternalId.set(entry.externalId, entry);
+      }
+    }
+
+    const entriesToCreate: CreateEntryInput[] = [];
+    const queuedCreateIds = new Set<string>();
+    const entriesToUpdate: Array<{
+      existing: Entry;
+      patch: UpdateEntryStoragePatch;
+    }> = [];
+
+    for (const { account, billCompetenciaById, transactions } of accountPayloads) {
       for (const tx of transactions) {
         const amountCents = Math.round(Math.abs(tx.amount) * 100);
         if (amountCents <= 0) {
@@ -701,34 +898,30 @@ export async function syncPluggyConnection(
               })
             : null;
 
-        const existing = await storage.findEntryByExternalId(
-          userId,
-          "pluggy",
-          tx.id,
-        );
+        const existing = existingByExternalId.get(tx.id);
 
         if (!existing) {
-          await storage.createEntry(
-            userId,
-            {
-              kind,
-              amountCents,
-              occurredOn,
-              competencia,
-              description,
-              categoryId,
-              cardId,
-              externalSource: "pluggy",
-              externalId: tx.id,
-              isIgnored,
-              ignoreReason,
-              manualOverride: false,
-              pluggyAccountId: account.id,
-              pluggyBillId,
-            },
-            now,
-          );
-          createdCount += 1;
+          if (queuedCreateIds.has(tx.id)) {
+            skippedCount += 1;
+            continue;
+          }
+          queuedCreateIds.add(tx.id);
+          entriesToCreate.push({
+            kind,
+            amountCents,
+            occurredOn,
+            competencia,
+            description,
+            categoryId,
+            cardId,
+            externalSource: "pluggy",
+            externalId: tx.id,
+            isIgnored,
+            ignoreReason,
+            manualOverride: false,
+            pluggyAccountId: account.id,
+            pluggyBillId,
+          });
           if (isIgnored) {
             ignoredCount += 1;
           }
@@ -737,16 +930,13 @@ export async function syncPluggyConnection(
 
         if (existing.manualOverride === true) {
           if (existing.pluggyBillId == null && pluggyBillId !== null) {
-            await storage.updateEntry(
-              userId,
-              existing.id,
-              {
+            entriesToUpdate.push({
+              existing,
+              patch: {
                 pluggyBillId,
                 ...(competencia !== existing.competencia ? { competencia } : {}),
               },
-              now,
-            );
-            updatedCount += 1;
+            });
           } else {
             skippedCount += 1;
           }
@@ -769,10 +959,9 @@ export async function syncPluggyConnection(
           (effectiveIgnoreReason ?? null) !== (existing.ignoreReason ?? null);
 
         if (hasChanges) {
-          await storage.updateEntry(
-            userId,
-            existing.id,
-            {
+          entriesToUpdate.push({
+            existing,
+            patch: {
               amountCents,
               competencia,
               pluggyBillId,
@@ -780,13 +969,29 @@ export async function syncPluggyConnection(
               isIgnored: effectiveIsIgnored,
               ignoreReason: effectiveIgnoreReason,
             },
-            now,
-          );
-          updatedCount += 1;
+          });
         } else {
           skippedCount += 1;
         }
       }
+    }
+
+    if (entriesToCreate.length > 0) {
+      const createdEntries = await storage.createEntriesBulk(
+        userId,
+        entriesToCreate,
+        now,
+      );
+      createdCount += createdEntries.length;
+    }
+
+    if (entriesToUpdate.length > 0) {
+      const updatedEntries = await storage.updateEntriesBulk(
+        userId,
+        entriesToUpdate,
+        now,
+      );
+      updatedCount += updatedEntries.length;
     }
 
     const transferIgnoredCount = await detectAndMarkInternalTransfers({

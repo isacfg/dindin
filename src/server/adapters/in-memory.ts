@@ -571,6 +571,29 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return null;
   }
 
+  async listEntriesByExternalIds(
+    userId: string,
+    externalSource: string,
+    externalIds: readonly string[],
+  ): Promise<Entry[]> {
+    if (externalIds.length === 0) {
+      return [];
+    }
+    const idSet = new Set(externalIds);
+    const results: Entry[] = [];
+    for (const entry of this.entries.values()) {
+      if (
+        entry.userId === userId &&
+        entry.externalSource === externalSource &&
+        entry.externalId != null &&
+        idSet.has(entry.externalId)
+      ) {
+        results.push({ ...entry });
+      }
+    }
+    return results;
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -636,6 +659,21 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     };
     this.entries.set(entry.id, entry);
     return { ...entry };
+  }
+
+  async createEntriesBulk(
+    userId: string,
+    inputs: readonly CreateEntryInput[],
+    now: Date = new Date(),
+  ): Promise<Entry[]> {
+    if (inputs.length === 0) {
+      return [];
+    }
+    const created: Entry[] = [];
+    for (const input of inputs) {
+      created.push(await this.createEntry(userId, input, now));
+    }
+    return created;
   }
 
   async getEntryById(userId: string, entryId: string): Promise<Entry | null> {
@@ -708,6 +746,51 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     };
     this.entries.set(entryId, updated);
     return { ...updated };
+  }
+
+  async updateEntriesBulk(
+    userId: string,
+    updates: ReadonlyArray<{ existing: Entry; patch: UpdateEntryStoragePatch }>,
+    now: Date = new Date(),
+  ): Promise<Entry[]> {
+    if (updates.length === 0) {
+      return [];
+    }
+    const updatedList: Entry[] = [];
+    for (const { existing, patch } of updates) {
+      const updated = await this.updateEntry(userId, existing.id, patch, now);
+      if (updated) {
+        updatedList.push(updated);
+      }
+    }
+    return updatedList;
+  }
+
+  async markEntriesIgnoredBulk(
+    userId: string,
+    entryIds: readonly string[],
+    ignoreReason: string,
+    now: Date = new Date(),
+  ): Promise<number> {
+    if (entryIds.length === 0) {
+      return 0;
+    }
+    const timestamp = now.toISOString();
+    let count = 0;
+    for (const id of entryIds) {
+      const existing = this.entries.get(id);
+      if (!existing || existing.userId !== userId) {
+        continue;
+      }
+      this.entries.set(id, {
+        ...existing,
+        isIgnored: true,
+        ignoreReason,
+        updatedAt: timestamp,
+      });
+      count += 1;
+    }
+    return count;
   }
 
   async deleteEntry(userId: string, entryId: string): Promise<boolean> {
