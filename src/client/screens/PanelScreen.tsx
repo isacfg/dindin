@@ -723,13 +723,13 @@ export function PanelScreen({
                                         </p>
                                       </div>
 
-                                      <div className="flex shrink-0 items-center gap-2">
-                                        <span className="text-[13px] font-semibold text-ink tabular-nums">
+                                      <div className="flex shrink-0 flex-col items-end gap-0.5">
+                                        <span className="text-[13px] font-semibold leading-tight text-ink tabular-nums">
                                           {formatCurrencyBRL(entry.amountCents)}
                                         </span>
                                         {onUpdateEntry &&
                                           (isOutros ? (
-                                            <span className="inline-flex items-center gap-1 rounded-full bg-accent-limao-soft px-2 py-0.5 text-[10px] font-semibold text-accent-limao-text">
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-accent-limao-soft px-2 py-0.5 text-[10px] font-semibold leading-none text-accent-limao-text">
                                               <Tag
                                                 className="h-2.5 w-2.5"
                                                 strokeWidth={2.2}
@@ -737,10 +737,13 @@ export function PanelScreen({
                                               Categorizar
                                             </span>
                                           ) : (
-                                            <ChevronRight
-                                              className="h-3.5 w-3.5 text-ink-soft"
-                                              strokeWidth={2}
-                                            />
+                                            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-ink-soft">
+                                              Trocar
+                                              <ChevronRight
+                                                className="h-3 w-3"
+                                                strokeWidth={2}
+                                              />
+                                            </span>
                                           ))}
                                       </div>
                                     </>
