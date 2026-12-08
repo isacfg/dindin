@@ -8,21 +8,22 @@
   <br />
 
   <p>
-    <strong>Aplicativo mobile-first, open-source e self-hosted para finanças pessoais e do casal.</strong><br />
-    Sincronização automática via <strong>Open Finance Brasil (Meu Pluggy)</strong>, lançamento manual rápido e clareza imediata do mês com o <strong>Tubo de Sobra</strong>.
+    <strong>Aplicativo mobile-first e open-source para finanças pessoais e do casal.</strong><br />
+    Use diretamente na <a href="https://dindin.ryanpaulista2610.workers.dev/"><strong>versão hospedada</strong></a> ou faça <strong>self-hosting</strong> da sua própria instância privada com <strong>Open Finance Brasil (Meu Pluggy)</strong> e o <strong>Tubo de Sobra</strong>.
   </p>
 
   <p>
+    <a href="https://dindin.ryanpaulista2610.workers.dev/"><img src="https://img.shields.io/badge/Acessar_App-dindin.workers.dev-1FB874?style=flat-square&logo=cloudflareworkers&logoColor=white" alt="Acessar versão hospedada" /></a>
     <img src="https://img.shields.io/badge/React_19_+_Vite-11151C?style=flat-square&logo=react&logoColor=2CE08B" alt="React 19 + Vite" />
     <img src="https://img.shields.io/badge/Hono_+_Cloudflare_Workers-11151C?style=flat-square&logo=cloudflareworkers&logoColor=FFB020" alt="Hono + Cloudflare Workers" />
     <img src="https://img.shields.io/badge/Supabase_Postgres_+_RLS-11151C?style=flat-square&logo=supabase&logoColor=2CE08B" alt="Supabase Postgres + RLS" />
-    <img src="https://img.shields.io/badge/Open_Finance_Brasil-Meu_Pluggy-1FB874?style=flat-square" alt="Open Finance Brasil · Meu Pluggy" />
     <img src="https://img.shields.io/badge/Criptografia-AES--256--GCM-0D7044?style=flat-square" alt="AES-256-GCM" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/Licen%C3%A7a-MIT-1FB874?style=flat-square" alt="Licença MIT" /></a>
   </p>
 
   <p>
     <a href="#sobre-o-dindin">Sobre</a> ·
+    <a href="#como-usar-hospedado-ou-self-hosted">Hospedado vs Self-Hosted</a> ·
     <a href="#principais-recursos">Recursos</a> ·
     <a href="#como-funciona">Como funciona</a> ·
     <a href="#segurança-e-criptografia">Segurança e criptografia</a> ·
@@ -36,12 +37,27 @@
 
 ## Sobre o dindin
 
-O **dindin** nasceu como uma plataforma privada para organizar as finanças de um casal sem planilhas complexas, sem mensalidades e sem entregar dados financeiros para terceiros. Agora é um projeto **open-source e self-hosted** para qualquer pessoa ou casal publicar sua própria instância fechada — rodando com custo mínimo na faixa gratuita da **Cloudflare Workers** + **Supabase** e conectado aos bancos brasileiros pelo **Meu Pluggy**.
+O **dindin** nasceu como uma plataforma privada para organizar as finanças de um casal sem planilhas complexas e sem mensalidades. Hoje é um projeto **open-source** que pode ser utilizado de duas formas: acessando diretamente a **versão hospedada** ou subindo sua própria instância **self-hosted** com privacidade total na faixa gratuita da **Cloudflare Workers** + **Supabase**, conectado aos bancos brasileiros pelo **Meu Pluggy**.
 
 A identidade brinca com o duplo sentido brasileiro de *dindin* (o doce gelado e o apelido para dinheiro), guiada por dois elementos centrais:
 
 - **Tubo de Sobra:** uma barra horizontal segmentada proporcional aos ganhos do mês, onde cada categoria tem seu próprio *Sabor* (cor) e o verde **Limão** fica reservado exclusivamente para a sobra livre.
 - **Dindin Bot:** o mascote silencioso personalizável em 10 sabores — apenas assinatura visual, sem chatbot ou notificações invasivas.
+
+---
+
+## Como usar: Hospedado ou Self-Hosted
+
+Escolha a opção que faz mais sentido para você:
+
+| | ☁️ Versão Hospedada | 🏠 Self-Hosted (Sua instância) |
+| :--- | :--- | :--- |
+| **Acesso** | [**dindin.ryanpaulista2610.workers.dev**](https://dindin.ryanpaulista2610.workers.dev/) | Seu próprio domínio ou `*.workers.dev` |
+| **Configuração** | Zero instalação — abra no navegador ou instale como PWA | Deploy em minutos na Cloudflare Workers + Supabase |
+| **Controle dos dados** | Infraestrutura mantida pelo projeto (inclui **Modo Exemplo** imediato sem cadastro) | 100% no seu banco Supabase, com sua própria chave `PLUGGY_ENCRYPTION_KEY` e `ALLOWED_EMAILS` |
+| **Ideal para** | Testar o dindin agora ou usar sem gerenciar infraestrutura | Máxima privacidade e autonomia total sobre banco e credenciais Open Finance |
+
+> **Quer testar agora em 10 segundos?** Abra [**dindin.ryanpaulista2610.workers.dev**](https://dindin.ryanpaulista2610.workers.dev/) e toque em **Ver painel com exemplo** para explorar todas as telas com dados fictícios salvos apenas no seu navegador.
 
 ---
 
