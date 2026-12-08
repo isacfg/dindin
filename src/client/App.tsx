@@ -236,6 +236,10 @@ export function App({
   const [pluggyError, setPluggyError] = useState<string | null>(null);
   const [pluggyLastSyncResult, setPluggyLastSyncResult] =
     useState<PluggySyncResponse | null>(null);
+  const [syncToast, setSyncToast] = useState<{
+    tone: "ok" | "error";
+    message: string;
+  } | null>(null);
 
   const hydratedTokenRef = useRef<string | null>(null);
   const hydratingRef = useRef<{ token: string; promise: Promise<void> } | null>(
@@ -248,6 +252,14 @@ export function App({
   themeRef.current = theme;
   activeFlavorRef.current = activeFlavor;
   screenRef.current = screen;
+
+  useEffect(() => {
+    if (!syncToast || syncToast.tone !== "ok") {
+      return;
+    }
+    const timer = window.setTimeout(() => setSyncToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [syncToast]);
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -1278,6 +1290,7 @@ export function App({
     }
     setPluggySyncing(true);
     setPluggyError(null);
+    setSyncToast(null);
     try {
       const syncResult = await resolvedClient.syncPluggy(
         accessToken,
@@ -1291,13 +1304,36 @@ export function App({
       setPluggyConnections(connRes.connections);
       setPluggyRules(rulesRes.rules);
       await refreshMonthSummary(accessToken, activeCompetencia);
+
+      if (!openFinanceOpen) {
+        const failed = syncResult.results.find((r) => r.status === "error");
+        if (failed) {
+          setSyncToast({
+            tone: "error",
+            message: failed.errorMessage ?? "Falha ao sincronizar banco.",
+          });
+        } else if (syncResult.createdCount > 0 || syncResult.updatedCount > 0) {
+          setSyncToast({
+            tone: "ok",
+            message: `Sincronizado: ${syncResult.createdCount} novos · ${syncResult.updatedCount} atualizados`,
+          });
+        } else {
+          setSyncToast({
+            tone: "ok",
+            message: "Tudo em dia com seus bancos.",
+          });
+        }
+      }
       return syncResult;
     } catch (error) {
-      setPluggyError(
+      const message =
         error instanceof Error
           ? error.message
-          : "Não foi possível sincronizar suas contas agora.",
-      );
+          : "Não foi possível sincronizar suas contas agora.";
+      setPluggyError(message);
+      if (!openFinanceOpen) {
+        setSyncToast({ tone: "error", message });
+      }
     } finally {
       setPluggySyncing(false);
     }
@@ -1489,7 +1525,32 @@ export function App({
             onSync={handleSyncPluggy}
             onDeleteRule={handleDeletePluggyRule}
           />
-          {preferencesSheet}
+          {syncToast && !openFinanceOpen && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto absolute inset-x-4 bottom-[90px] z-20 flex items-center justify-between gap-2 rounded-[14px] border border-border bg-surface/95 px-3.5 py-2.5 text-[12px] font-medium shadow-sm backdrop-blur-md"
+          >
+            <span
+              className={
+                syncToast.tone === "error"
+                  ? "text-danger"
+                  : "text-accent-limao-text"
+              }
+            >
+              {syncToast.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSyncToast(null)}
+              aria-label="Fechar aviso de sincronização"
+              className="text-[11px] font-semibold text-ink-muted"
+            >
+              OK
+            </button>
+          </div>
+        )}
+        {preferencesSheet}
         </AppShell>
       );
     }
@@ -1555,6 +1616,31 @@ export function App({
           onSync={handleSyncPluggy}
           onDeleteRule={handleDeletePluggyRule}
         />
+        {syncToast && !openFinanceOpen && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto absolute inset-x-4 bottom-[90px] z-20 flex items-center justify-between gap-2 rounded-[14px] border border-border bg-surface/95 px-3.5 py-2.5 text-[12px] font-medium shadow-sm backdrop-blur-md"
+          >
+            <span
+              className={
+                syncToast.tone === "error"
+                  ? "text-danger"
+                  : "text-accent-limao-text"
+              }
+            >
+              {syncToast.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSyncToast(null)}
+              aria-label="Fechar aviso de sincronização"
+              className="text-[11px] font-semibold text-ink-muted"
+            >
+              OK
+            </button>
+          </div>
+        )}
         {preferencesSheet}
       </AppShell>
     );
@@ -1655,7 +1741,32 @@ export function App({
             onUpdateCategory={handleDemoUpdateCategory}
             onDeleteCategory={handleDemoDeleteCategory}
           />
-          {preferencesSheet}
+          {syncToast && !openFinanceOpen && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto absolute inset-x-4 bottom-[90px] z-20 flex items-center justify-between gap-2 rounded-[14px] border border-border bg-surface/95 px-3.5 py-2.5 text-[12px] font-medium shadow-sm backdrop-blur-md"
+          >
+            <span
+              className={
+                syncToast.tone === "error"
+                  ? "text-danger"
+                  : "text-accent-limao-text"
+              }
+            >
+              {syncToast.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSyncToast(null)}
+              aria-label="Fechar aviso de sincronização"
+              className="text-[11px] font-semibold text-ink-muted"
+            >
+              OK
+            </button>
+          </div>
+        )}
+        {preferencesSheet}
         </>
       )}
 
@@ -1746,7 +1857,32 @@ export function App({
             onUpdateCard={handleDemoUpdateCard}
             onDeleteCard={handleDemoDeleteCard}
           />
-          {preferencesSheet}
+          {syncToast && !openFinanceOpen && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-auto absolute inset-x-4 bottom-[90px] z-20 flex items-center justify-between gap-2 rounded-[14px] border border-border bg-surface/95 px-3.5 py-2.5 text-[12px] font-medium shadow-sm backdrop-blur-md"
+          >
+            <span
+              className={
+                syncToast.tone === "error"
+                  ? "text-danger"
+                  : "text-accent-limao-text"
+              }
+            >
+              {syncToast.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSyncToast(null)}
+              aria-label="Fechar aviso de sincronização"
+              className="text-[11px] font-semibold text-ink-muted"
+            >
+              OK
+            </button>
+          </div>
+        )}
+        {preferencesSheet}
         </>
       )}
 

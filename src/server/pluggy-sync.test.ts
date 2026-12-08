@@ -1218,4 +1218,155 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(byCategoryName.get("Mercado")).toBe(3471);
     expect(byCategoryName.get("Lazer")).toBe(4200);
   });
+
+  it("não categoriza MercadoLivre como Mercado, aloca compras pós-fechamento (billId null) na próxima fatura e ignora Rendimentos diários", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+
+    await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+
+    pluggyAdapter.registerCredentials("cid-mp2", "sec-mp2");
+    pluggyAdapter.seedItem({
+      id: "item-mp2",
+      connector: { id: 10, name: "Mercado Pago" },
+    });
+    pluggyAdapter.seedAccounts("item-mp2", [
+      {
+        id: "acc-mp2-bank",
+        itemId: "item-mp2",
+        type: "BANK",
+        subtype: "CHECKING_ACCOUNT",
+        name: "Mercado Pago",
+        number: "0560-5",
+        balance: 31.65,
+        currencyCode: "BRL",
+      },
+      {
+        id: "acc-mp2-credit",
+        itemId: "item-mp2",
+        type: "CREDIT",
+        subtype: "CREDIT_CARD",
+        name: "Mercado Pago",
+        number: "2465",
+        balance: 754.64,
+        currencyCode: "BRL",
+      },
+    ]);
+
+    pluggyAdapter.seedBills("acc-mp2-credit", [
+      {
+        id: "bill-dec-closed",
+        dueDate: "2026-12-07T00:00:00.000Z",
+        totalAmount: 100.0,
+      },
+    ]);
+
+    pluggyAdapter.seedTransactions("acc-mp2-bank", [
+      {
+        id: "tx-mp2-sal",
+        accountId: "acc-mp2-bank",
+        date: "2026-12-01T08:00:00.000Z",
+        description: "Salário",
+        amount: 1400.0,
+        type: "CREDIT",
+      },
+      {
+        id: "tx-mp2-rend-1",
+        accountId: "acc-mp2-bank",
+        date: "2026-12-04T06:00:00.000Z",
+        description: "Rendimentos",
+        amount: 0.15,
+        type: "CREDIT",
+      },
+      {
+        id: "tx-mp2-rend-2",
+        accountId: "acc-mp2-bank",
+        date: "2026-12-05T06:00:00.000Z",
+        description: "Rendimentos",
+        amount: 0.42,
+        type: "CREDIT",
+      },
+    ]);
+
+    pluggyAdapter.seedTransactions("acc-mp2-credit", [
+      // Compra na fatura fechada de Dezembro (com billId)
+      {
+        id: "tx-mp2-cc-ml",
+        accountId: "acc-mp2-credit",
+        date: "2026-12-02T10:00:00.000Z",
+        description: "MERCADOLIVRE*MERCADOLIVRE",
+        amount: 100.0,
+        type: "DEBIT",
+        creditCardMetadata: { billId: "bill-dec-closed" },
+      },
+      // Compra pós-fechamento em Dezembro (billId null -> fatura aberta de Janeiro 2027)
+      {
+        id: "tx-mp2-cc-open",
+        accountId: "acc-mp2-credit",
+        date: "2026-12-06T20:00:00.000Z",
+        description: "Burger King App",
+        amount: 33.9,
+        type: "DEBIT",
+        creditCardMetadata: { billId: null },
+      },
+    ]);
+
+    const connRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Mercado Pago",
+        pluggyClientId: "cid-mp2",
+        pluggyClientSecret: "sec-mp2",
+        pluggyItemId: "item-mp2",
+      }),
+    });
+    expect(connRes.status).toBe(201);
+
+    const syncRes = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    expect(syncRes.status).toBe(200);
+
+    const decMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+
+    const janMonth = (await (
+      await app.request("/api/months/2027-01", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+
+    // 1. Rendimentos diários ignorados automaticamente (não poluem Renda)
+    expect(decMonth.incomeCents).toBe(140000);
+    expect(
+      decMonth.ignoredEntries?.filter((e) => e.ignoreReason === "account_yield"),
+    ).toHaveLength(2);
+
+    // 2. MERCADOLIVRE não cai em Mercado (vai para Outros)
+    const decByCat = new Map(
+      decMonth.categoryBreakdown.map((item) => [
+        item.category.name,
+        item.amountCents,
+      ]),
+    );
+    expect(decByCat.get("Mercado")).toBeUndefined();
+    expect(decByCat.get("Outros")).toBe(10000);
+
+    // 3. Fatura fechada de Dezembro = R$ 100,00; compra pós-fechamento (billId null) = Janeiro R$ 33,90
+    expect(decMonth.invoices[0]?.totalCents).toBe(10000);
+    expect(janMonth.invoices[0]?.totalCents).toBe(3390);
+  });
 });

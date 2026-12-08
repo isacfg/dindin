@@ -1,6 +1,7 @@
 import {
   CARD_COLOR_IDS,
   COMPETENCIA_REGEX,
+  shiftCompetencia,
   type Card,
   type CardColorId,
   type Category,
@@ -182,10 +183,30 @@ export function isCreditCardPaymentDescription(description: string): boolean {
   return /\b(pag(?:amento|to)|pgto)\b.*\b(fatura|cartao)\b/.test(normalized);
 }
 
+const MICRO_ACCOUNT_YIELD_EXACT = new Set([
+  "rendimentos",
+  "rendimento",
+  "rendimento automatico",
+  "rendimento da conta",
+  "rendimento cdi",
+  "rendimento diario",
+  "juros sobre saldo",
+  "cashback rendimento",
+]);
+
+export function isMicroAccountYieldDescription(description: string): boolean {
+  const normalized = normalizeText(description);
+  if (MICRO_ACCOUNT_YIELD_EXACT.has(normalized)) {
+    return true;
+  }
+  return /^rendimentos?\b/.test(normalized);
+}
+
 const CATEGORY_HEURISTIC_RULES: ReadonlyArray<{
   categoryName: string;
   pluggyCategories: readonly string[];
   keywords: readonly string[];
+  excludeKeywords?: readonly string[];
 }> = [
   {
     categoryName: "moradia",
@@ -224,9 +245,18 @@ const CATEGORY_HEURISTIC_RULES: ReadonlyArray<{
       "supermercado",
       "mercado",
     ],
+    excludeKeywords: [
+      "mercadolivre",
+      "mercado livre",
+      "mercadoli",
+      "mercadopago",
+      "mercado pago",
+    ],
     keywords: [
       "supermercado",
       "hipermercado",
+      "minimercado",
+      "mercadinho",
       "mercado",
       "hortifruti",
       "sacolao",
@@ -304,6 +334,9 @@ const CATEGORY_HEURISTIC_RULES: ReadonlyArray<{
       "disney",
       "hbo",
       "globoplay",
+      "melimais",
+      "meli mais",
+      "meli+",
       "apple.com",
       "google one",
       "google storage",
@@ -370,6 +403,40 @@ const CATEGORY_HEURISTIC_RULES: ReadonlyArray<{
       "booking",
       "hotel",
       "viagem",
+    ],
+  },
+  {
+    categoryName: "saude",
+    pluggyCategories: ["healthcare", "pharmacy", "health", "saude", "farmacia"],
+    keywords: [
+      "farmacia",
+      "drogaria",
+      "drugstore",
+      "farma",
+      "drogasil",
+      "raia",
+      "pague menos",
+      "clinica",
+      "hospital",
+      "laboratorio",
+      "dentista",
+    ],
+  },
+  {
+    categoryName: "compras",
+    pluggyCategories: ["shopping", "clothing", "online shopping", "compras"],
+    keywords: [
+      "mercadolivre",
+      "mercado livre",
+      "shopee",
+      "shein",
+      "lojas renner",
+      "renner",
+      "cea ",
+      "riachuelo",
+      "americanas",
+      "magalu",
+      "amazon",
     ],
   },
 ];
@@ -485,6 +552,13 @@ async function resolveExpenseCategoryId(params: {
   for (const heuristic of CATEGORY_HEURISTIC_RULES) {
     const targetCategory = userCategoryByName.get(heuristic.categoryName);
     if (!targetCategory) continue;
+
+    const isExcluded =
+      heuristic.excludeKeywords !== undefined &&
+      haystacks.some((text) =>
+        heuristic.excludeKeywords!.some((ex) => text.includes(ex)),
+      );
+    if (isExcluded) continue;
 
     const categoryMatch =
       normalizedPluggyCategory.length > 0 &&
@@ -837,6 +911,19 @@ export async function syncPluggyConnection(
     }> = [];
 
     for (const { account, billCompetenciaById, transactions } of accountPayloads) {
+      const closedMonthsWithLinkedBills = new Set<Competencia>();
+      if (account.type === "CREDIT" && billCompetenciaById.size > 0) {
+        for (const tx of transactions) {
+          const linkedBillId = tx.creditCardMetadata?.billId ?? null;
+          if (linkedBillId) {
+            const billMonth = billCompetenciaById.get(linkedBillId);
+            if (billMonth) {
+              closedMonthsWithLinkedBills.add(billMonth);
+            }
+          }
+        }
+      }
+
       for (const tx of transactions) {
         const amountCents = Math.round(Math.abs(tx.amount) * 100);
         if (amountCents <= 0) {
@@ -853,7 +940,8 @@ export async function syncPluggyConnection(
         let kind: Entry["kind"];
         let cardId: string | null = null;
         let pluggyBillId: string | null = null;
-        let competencia = occurredOn.slice(0, 7) as Competencia;
+        const occurredMonth = occurredOn.slice(0, 7) as Competencia;
+        let competencia: Competencia = occurredMonth;
         let isIgnored = false;
         let ignoreReason: string | null = null;
 
@@ -864,6 +952,9 @@ export async function syncPluggyConnection(
           if (pluggyBillId) {
             competencia =
               billCompetenciaById.get(pluggyBillId) ?? competencia;
+          } else if (closedMonthsWithLinkedBills.has(occurredMonth)) {
+            // Compra pós-fechamento sem billId enquanto já existe fatura fechada neste mês -> próxima fatura aberta
+            competencia = shiftCompetencia(occurredMonth, 1);
           }
         } else if (account.type === "CREDIT" && tx.type === "CREDIT") {
           kind = "income";
@@ -880,6 +971,13 @@ export async function syncPluggyConnection(
           }
         } else {
           kind = "income";
+          if (
+            account.type === "BANK" &&
+            isMicroAccountYieldDescription(description)
+          ) {
+            isIgnored = true;
+            ignoreReason = "account_yield";
+          }
         }
 
         const categoryId =

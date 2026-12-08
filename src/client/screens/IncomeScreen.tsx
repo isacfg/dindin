@@ -112,6 +112,9 @@ function getIgnoreReasonLabel(reason: string | null | undefined): string {
   if (reason === "credit_card_credit") {
     return "Crédito no cartão";
   }
+  if (reason === "account_yield") {
+    return "Rendimento diário";
+  }
   return "Ignorado manualmente";
 }
 
