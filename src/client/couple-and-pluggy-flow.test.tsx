@@ -193,10 +193,9 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
         authClient={authClient}
         storage={storage}
         now={() => FIXED_NOW}
+        allowSignUp={false}
       />,
     );
-
-    // 1. Login privado (sem botão público de cadastro)
     expect(
       screen.queryByRole("button", { name: /Começar meu mês/i }),
     ).not.toBeInTheDocument();
@@ -468,9 +467,7 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
       />,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: /Entrar no dindin/i }),
-    );
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
     await user.type(screen.getByLabelText(/^E-mail/i), "ryan@dindin.app");
     await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
     await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));

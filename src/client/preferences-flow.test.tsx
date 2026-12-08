@@ -549,7 +549,7 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
       screen.queryByTestId("panel-sobra-value"),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Entrar no dindin/i }),
+      screen.getByRole("button", { name: /Começar meu mês/i }),
     ).toBeInTheDocument();
 
     // Tocar em Painel após logout leva à tela de Login (sem estado autenticado residual)

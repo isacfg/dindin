@@ -121,7 +121,7 @@ export function AuthScreen({
   mode,
   theme,
   mascotFlavor = "limao",
-  allowSignUp = false,
+  allowSignUp = true,
   authClient,
   onModeChange,
   onBack,

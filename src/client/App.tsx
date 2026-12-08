@@ -159,12 +159,20 @@ function applyThemeToDocument(theme: ThemeMode): void {
   }
 }
 
+export function resolveAllowSignUp(rawValue?: string): boolean {
+  if (typeof rawValue !== "string") {
+    return true;
+  }
+  const normalized = rawValue.trim().toLowerCase();
+  return !["false", "0", "no", "off"].includes(normalized);
+}
+
 export function App({
   apiClient,
   authClient,
   storage,
   now,
-  allowSignUp = false,
+  allowSignUp = resolveAllowSignUp(import.meta.env.VITE_ALLOW_SIGNUP),
 }: AppProps) {
   const resolvedStorage = useMemo(() => getSafeStorage(storage), [storage]);
   const resolvedClient = useMemo(

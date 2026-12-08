@@ -434,7 +434,7 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
     await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /Entrar no dindin/i }),
+        screen.getByRole("button", { name: /Começar meu mês/i }),
       ).toBeInTheDocument();
     });
   });

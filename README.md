@@ -54,7 +54,7 @@ Escolha a opção que faz mais sentido para você:
 | :--- | :--- | :--- |
 | **Acesso** | [**dindin.ryanpaulista2610.workers.dev**](https://dindin.ryanpaulista2610.workers.dev/) | Seu próprio domínio ou `*.workers.dev` |
 | **Configuração** | Zero instalação — abra no navegador ou instale como PWA | Deploy em minutos na Cloudflare Workers + Supabase |
-| **Controle dos dados** | Infraestrutura mantida pelo projeto (inclui **Modo Exemplo** imediato sem cadastro) | 100% no seu banco Supabase, com sua própria chave `PLUGGY_ENCRYPTION_KEY` e `ALLOWED_EMAILS` |
+| **Controle dos dados** | Infraestrutura mantida pelo projeto — crie sua conta grátis ou teste no **Modo Exemplo** (com isolamento RLS por conta/casal) | 100% no seu banco Supabase, com sua própria chave `PLUGGY_ENCRYPTION_KEY` e modo privado opcional (`VITE_ALLOW_SIGNUP=false` + `ALLOWED_EMAILS`) |
 | **Ideal para** | Testar o dindin agora ou usar sem gerenciar infraestrutura | Máxima privacidade e autonomia total sobre banco e credenciais Open Finance |
 
 > **Quer testar agora em 10 segundos?** Abra [**dindin.ryanpaulista2610.workers.dev**](https://dindin.ryanpaulista2610.workers.dev/) e toque em **Ver painel com exemplo** para explorar todas as telas com dados fictícios salvos apenas no seu navegador.
@@ -88,7 +88,7 @@ flowchart LR
         Cron["Cron Trigger (10h / 22h UTC)"] -->|"Sync periódico"| API
     end
 
-    Client -->|"Login (E-mail / Google)"| Auth["Supabase Auth (Signups OFF)"]
+    Client -->|"Login / Cadastro (E-mail / Google)"| Auth["Supabase Auth"]
     API -->|"JWT + RLS same_household"| DB["Supabase Postgres"]
     API <-->|"API v2 + clientSecret AES-256-GCM"| Pluggy["Meu Pluggy (api.pluggy.ai)"]
     Pluggy -->|"Webhook HMAC-SHA256"| API
@@ -113,7 +113,7 @@ Como o dindin lida com dados bancários reais via Open Finance, a arquitetura fo
 | **Credenciais Open Finance em repouso** | **AES-256-GCM** (Web Crypto API) com chave de 32 bytes (`PLUGGY_ENCRYPTION_KEY`) e **IV aleatório de 12 bytes por registro** + tag de autenticação GCM. O `clientSecret` nunca retorna em respostas da API nem entra no bundle do cliente. | [`src/server/services/crypto.ts`](src/server/services/crypto.ts) |
 | **Autenticidade de webhooks** | Assinatura **HMAC-SHA256** no cabeçalho `X-Pluggy-Signature` (`t=<unix>,v1=<hex>`), validada com comparação em **tempo constante** e janela **anti-replay de 300 segundos**. | [`src/server/services/crypto.ts`](src/server/services/crypto.ts) |
 | **Isolamento no banco (RLS)** | **Row Level Security** ativo em todas as tabelas do Postgres. Dados compartilhados do casal usam `same_household(user_id)` (com *trigger* travando no máximo 2 membros por *household*). A tabela `pluggy_connections` usa RLS estrito `auth.uid() = user_id` — nem o(a) parceiro(a) lê as credenciais cifradas da sua conexão. | [`supabase/migrations/0003_couple_household.sql`](supabase/migrations/0003_couple_household.sql) e [`0004_pluggy_open_finance.sql`](supabase/migrations/0004_pluggy_open_finance.sql) |
-| **Acesso privado em 2 camadas** | **Camada 1:** cadastro público desativado no Supabase Auth. **Camada 2:** middleware da API Hono valida o JWT e verifica a allowlist `ALLOWED_EMAILS`. Qualquer conta fora da lista (inclusive via Google OAuth) recebe `HTTP 403 ACCESS_RESTRICTED` e tem a sessão encerrada imediatamente. | [`src/server/middleware/auth.ts`](src/server/middleware/auth.ts) |
+| **Modo privado opcional (self-hosting)** | O cadastro público vem liberado por padrão (`VITE_ALLOW_SIGNUP=true`). Para rodar uma instância privada fechada apenas para você ou seu casal, basta ativar 2 camadas: definir `VITE_ALLOW_SIGNUP=false` + desativar *Signups* no Supabase Auth e configurar `ALLOWED_EMAILS` na API Hono (contas fora da lista recebem `HTTP 403 ACCESS_RESTRICTED` e têm a sessão encerrada). | [`src/server/middleware/auth.ts`](src/server/middleware/auth.ts) e [`src/client/App.tsx`](src/client/App.tsx) |
 | **Fronteira de segredos** | `SUPABASE_SERVICE_ROLE_KEY`, `PLUGGY_ENCRYPTION_KEY`, `PLUGGY_WEBHOOK_SECRET` e `ALLOWED_EMAILS` existem apenas em `wrangler secret` (produção) ou `.dev.vars` (local, ignorado no Git). Nenhuma chave sensível usa prefixo `VITE_*`. | [`.env.example`](.env.example) e [`src/server/index.ts`](src/server/index.ts) |
 
 > **Dica de self-hosting:** como você hospeda sua própria instância no seu Supabase e na sua conta Cloudflare, **somente você controla a chave `PLUGGY_ENCRYPTION_KEY` e o banco de dados**.
