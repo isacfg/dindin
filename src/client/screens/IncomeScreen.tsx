@@ -40,6 +40,7 @@ import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { InvoiceCategoryBreakdown } from "../components/InvoiceCategoryBreakdown.tsx";
 import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
 
 export interface IncomeScreenProps {
@@ -205,6 +206,8 @@ export function IncomeScreen({
   const [expandedCardIds, setExpandedCardIds] = useState<
     Record<string, boolean>
   >({});
+  const [invoiceCategoryFilterByCard, setInvoiceCategoryFilterByCard] =
+    useState<Record<string, string | null>>({});
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
   const [isCopyingPrevious, setIsCopyingPrevious] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -847,83 +850,126 @@ export function IncomeScreen({
                           </div>
                         </button>
 
-                        {isExpanded && (
-                          <div className="border-t border-border bg-ground/60 px-[14px] py-2">
-                            <ul className="flex flex-col divide-y divide-border">
-                              {invoice.items.map(
-                                ({ entry, category, isFixed }) => {
-                                  const dotColor = category
-                                    ? CATEGORY_FLAVORS[category.flavor][theme]
-                                        .color
-                                    : "var(--dindin-ink-soft)";
-                                  const ownerLabel = showOwnerBadge
-                                    ? memberLabels[entry.userId]
-                                    : undefined;
-                                  return (
-                                    <li key={entry.id}>
-                                      <button
-                                        type="button"
-                                        onClick={() => openEditEntryModal(entry)}
-                                        className="flex w-full items-center justify-between py-2 text-left transition-opacity hover:opacity-80"
-                                      >
-                                        <div className="min-w-0 pr-3">
-                                          <div className="flex items-center gap-2">
-                                            <span
-                                              className="h-2 w-2 shrink-0 rounded-full"
-                                              style={{
-                                                backgroundColor: dotColor,
-                                              }}
-                                              aria-hidden="true"
-                                            />
-                                            <span className="truncate text-[13px] font-semibold text-ink">
-                                              {entry.description}
-                                            </span>
-                                            {ownerLabel && (
-                                              <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                                {ownerLabel}
-                                              </span>
-                                            )}
-                                            {isFixed && (
-                                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                                <Repeat
-                                                  className="h-2.5 w-2.5"
-                                                  strokeWidth={2.2}
-                                                />
-                                                Fixo
-                                              </span>
-                                            )}
-                                          </div>
-                                          <p className="mt-0.5 pl-4 text-[11px] font-medium text-ink-muted">
-                                            {category?.name ?? "Gasto"} ·{" "}
-                                            {formatShortBrDate(entry.occurredOn)}
-                                          </p>
-                                        </div>
-                                        <span className="shrink-0 text-[13px] font-semibold text-ink tabular-nums">
-                                          {formatCurrencyBRL(entry.amountCents)}
-                                        </span>
-                                      </button>
-                                    </li>
-                                  );
-                                },
-                              )}
-                            </ul>
+                        {isExpanded && (() => {
+                          const rawFilter =
+                            invoiceCategoryFilterByCard[invoice.card.id] ?? null;
+                          const hasFilterMatch =
+                            rawFilter !== null &&
+                            invoice.items.some(
+                              ({ category }) =>
+                                category !== null &&
+                                category.name.trim().toLowerCase() === rawFilter,
+                            );
+                          const activeCategoryFilter = hasFilterMatch
+                            ? rawFilter
+                            : null;
+                          const visibleItems = activeCategoryFilter
+                            ? invoice.items.filter(
+                                ({ category }) =>
+                                  category !== null &&
+                                  category.name.trim().toLowerCase() ===
+                                    activeCategoryFilter,
+                              )
+                            : invoice.items;
 
-                            {onAddToInvoice && (
-                              <div className="mt-2 border-t border-border pt-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onAddToInvoice(invoice.card.id)
-                                  }
-                                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-accent-limao-soft px-3 py-2 text-[12px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
-                                >
-                                  <Plus className="h-3.5 w-3.5" strokeWidth={2.4} />
-                                  <span>Adicionar na fatura</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                          return (
+                            <div className="border-t border-border bg-ground/60 px-[14px] py-2">
+                              <InvoiceCategoryBreakdown
+                                breakdown={invoice.categoryBreakdown}
+                                totalCents={invoice.totalCents}
+                                theme={theme}
+                                selectedCategoryKey={activeCategoryFilter}
+                                onSelectCategoryKey={(nextKey) =>
+                                  setInvoiceCategoryFilterByCard((prev) => ({
+                                    ...prev,
+                                    [invoice.card.id]: nextKey,
+                                  }))
+                                }
+                              />
+
+                              <ul className="flex flex-col divide-y divide-border">
+                                {visibleItems.map(
+                                  ({ entry, category, isFixed }) => {
+                                    const dotColor = category
+                                      ? CATEGORY_FLAVORS[category.flavor][theme]
+                                          .color
+                                      : "var(--dindin-ink-soft)";
+                                    const ownerLabel = showOwnerBadge
+                                      ? memberLabels[entry.userId]
+                                      : undefined;
+                                    return (
+                                      <li key={entry.id}>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            openEditEntryModal(entry)
+                                          }
+                                          className="flex w-full items-center justify-between py-2 text-left transition-opacity hover:opacity-80"
+                                        >
+                                          <div className="min-w-0 pr-3">
+                                            <div className="flex items-center gap-2">
+                                              <span
+                                                className="h-2 w-2 shrink-0 rounded-full"
+                                                style={{
+                                                  backgroundColor: dotColor,
+                                                }}
+                                                aria-hidden="true"
+                                              />
+                                              <span className="truncate text-[13px] font-semibold text-ink">
+                                                {entry.description}
+                                              </span>
+                                              {ownerLabel && (
+                                                <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                  {ownerLabel}
+                                                </span>
+                                              )}
+                                              {isFixed && (
+                                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                  <Repeat
+                                                    className="h-2.5 w-2.5"
+                                                    strokeWidth={2.2}
+                                                  />
+                                                  Fixo
+                                                </span>
+                                              )}
+                                            </div>
+                                            <p className="mt-0.5 pl-4 text-[11px] font-medium text-ink-muted">
+                                              {category?.name ?? "Gasto"} ·{" "}
+                                              {formatShortBrDate(
+                                                entry.occurredOn,
+                                              )}
+                                            </p>
+                                          </div>
+                                          <span className="shrink-0 text-[13px] font-semibold text-ink tabular-nums">
+                                            {formatCurrencyBRL(entry.amountCents)}
+                                          </span>
+                                        </button>
+                                      </li>
+                                    );
+                                  },
+                                )}
+                              </ul>
+
+                              {onAddToInvoice && (
+                                <div className="mt-2 border-t border-border pt-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onAddToInvoice(invoice.card.id)
+                                    }
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-accent-limao-soft px-3 py-2 text-[12px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
+                                  >
+                                    <Plus
+                                      className="h-3.5 w-3.5"
+                                      strokeWidth={2.4}
+                                    />
+                                    <span>Adicionar na fatura</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}

@@ -771,4 +771,137 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
     await user.click(within(lazerRow!).getByRole("button", { name: /Lazer/i }));
     expect(within(lazerRow!).getByText("PG *NUVEM ZAIN")).toBeInTheDocument();
   });
+
+  it("exibe gastos por categoria dentro da Fatura expandida no Painel, filtra por categoria e permite categorizar itens direto da fatura sem alterar o total do mês", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storageAdapter, storage } =
+      await createSeededHarness();
+
+    const [outrosCat] = await storageAdapter.createCategories(
+      "user-ana",
+      [
+        {
+          name: "Outros",
+          icon: "tag",
+          flavor: "cupuacu",
+          isDefault: false,
+          sortOrder: 99,
+        },
+      ],
+      FIXED_NOW,
+    );
+    const existingCats = await storageAdapter.listCategories("user-ana");
+    const catByName = new Map(existingCats.map((c) => [c.name, c.id]));
+
+    const card = await storageAdapter.createCard(
+      "user-ana",
+      { name: "Nubank", color: "acai" },
+      FIXED_NOW,
+    );
+
+    // 2 compras na Fatura Nubank: 1 em Outros (R$ 120) e 1 em Mercado (R$ 180) -> total fatura R$ 300
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 12000,
+        occurredOn: "2026-12-10",
+        competencia: "2026-12",
+        description: "MERCADOLIVRE*LOJA",
+        categoryId: outrosCat!.id,
+        cardId: card.id,
+        externalSource: "pluggy",
+        externalId: "ext-ml-fatura-1",
+      },
+      FIXED_NOW,
+    );
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 18000,
+        occurredOn: "2026-12-11",
+        competencia: "2026-12",
+        description: "SUPERMERCADO EXTRA",
+        categoryId: catByName.get("Mercado")!,
+        cardId: card.id,
+        externalSource: "pluggy",
+        externalId: "ext-extra-fatura-1",
+      },
+      FIXED_NOW,
+    );
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    // Sobra inicial do seeded harness (5.200 - 3.360 = 1.840,00) permanece intocada pelas compras na fatura
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 1.840,00",
+      );
+    });
+
+    // Expande Fatura Nubank (R$ 300,00) e confere breakdown por categoria dentro da fatura
+    const invoiceToggle = screen.getByRole("button", {
+      name: /Fatura Nubank/i,
+    });
+    expect(invoiceToggle).toHaveTextContent("R$ 300,00");
+    await user.click(invoiceToggle);
+
+    const breakdown = screen.getByTestId("invoice-category-breakdown");
+    expect(within(breakdown).getByText("Por categoria na fatura")).toBeInTheDocument();
+    const invoiceCatRows = within(breakdown).getAllByTestId("invoice-category-row");
+    expect(invoiceCatRows.map((r) => r.getAttribute("data-category-name"))).toEqual([
+      "Mercado",
+      "Outros",
+    ]);
+    expect(invoiceCatRows[0]).toHaveTextContent("60%");
+    expect(invoiceCatRows[0]).toHaveTextContent("R$ 180,00");
+    expect(invoiceCatRows[1]).toHaveTextContent("40%");
+    expect(invoiceCatRows[1]).toHaveTextContent("R$ 120,00");
+
+    // Filtra itens da fatura clicando em "Outros" -> mostra apenas MERCADOLIVRE*LOJA
+    await user.click(invoiceCatRows[1]!);
+    expect(screen.getByText("MERCADOLIVRE*LOJA")).toBeInTheDocument();
+    expect(screen.queryByText("SUPERMERCADO EXTRA")).not.toBeInTheDocument();
+
+    // Clica em MERCADOLIVRE*LOJA dentro da fatura e categoriza para Lazer
+    await user.click(
+      screen.getByRole("button", { name: /MERCADOLIVRE\*LOJA/i }),
+    );
+    const dialog = screen.getByRole("dialog", { name: /Categorizar gasto/i });
+    await user.click(within(dialog).getByRole("button", { name: /^Lazer$/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Salvar/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Categorizar gasto/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    // Breakdown da fatura atualiza para Mercado (60%) e Lazer (40%), sem Outros,
+    // e a Sobra do mês permanece intacta em R$ 1.840,00
+    await waitFor(() => {
+      const updatedRows = within(
+        screen.getByTestId("invoice-category-breakdown"),
+      ).getAllByTestId("invoice-category-row");
+      expect(
+        updatedRows.map((r) => r.getAttribute("data-category-name")),
+      ).toEqual(["Mercado", "Lazer"]);
+    });
+    expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+      "R$ 1.840,00",
+    );
+  });
 });

@@ -685,6 +685,7 @@ export const invoiceSummarySchema = z.object({
   card: cardSchema,
   totalCents: z.number().int().nonnegative(),
   fixedCount: z.number().int().nonnegative(),
+  categoryBreakdown: z.array(categoryBreakdownItemSchema).default([]),
   items: z.array(invoiceItemSchema),
 });
 

@@ -33,6 +33,7 @@ import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { InvoiceCategoryBreakdown } from "../components/InvoiceCategoryBreakdown.tsx";
 import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
 import { TuboDeSobra } from "../components/TuboDeSobra.tsx";
 
@@ -143,6 +144,8 @@ export function PanelScreen({
   const [expandedCardIds, setExpandedCardIds] = useState<
     Record<string, boolean>
   >({});
+  const [invoiceCategoryFilterByCard, setInvoiceCategoryFilterByCard] =
+    useState<Record<string, string | null>>({});
   const [categorizingEntry, setCategorizingEntry] = useState<Entry | null>(
     null,
   );
@@ -157,6 +160,7 @@ export function PanelScreen({
   useEffect(() => {
     setCopyError(null);
     setCategorizingEntry(null);
+    setInvoiceCategoryFilterByCard({});
   }, [competencia]);
 
   const allCategories = useMemo<readonly Category[]>(
@@ -935,53 +939,137 @@ export function PanelScreen({
                           </div>
                         </button>
 
-                        {isExpanded && (
-                          <div className="border-t border-border bg-ground/60 px-[14px] py-2">
-                            <ul className="flex flex-col divide-y divide-border">
-                                {invoice.items.map(
-                                ({ entry, category, isFixed }) => {
-                                  const dotColor = category
-                                    ? CATEGORY_FLAVORS[category.flavor][theme]
-                                        .color
-                                    : "var(--dindin-ink-soft)";
-                                  const ownerLabel = showOwnerBadge
-                                    ? memberLabels[entry.userId]
-                                    : undefined;
-                                  return (
-                                    <li
-                                      key={entry.id}
-                                      className="flex items-center justify-between gap-2 py-2 text-[13px]"
-                                    >
-                                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                                        <span
-                                          className="h-2 w-2 shrink-0 rounded-full"
-                                          style={{ backgroundColor: dotColor }}
-                                          aria-hidden="true"
-                                        />
-                                        <span className="truncate font-medium text-ink">
-                                          {entry.description}
-                                        </span>
-                                        {ownerLabel && (
-                                          <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                            {ownerLabel}
+                        {isExpanded && (() => {
+                          const rawFilter =
+                            invoiceCategoryFilterByCard[invoice.card.id] ?? null;
+                          const hasFilterMatch =
+                            rawFilter !== null &&
+                            invoice.items.some(
+                              ({ category }) =>
+                                category !== null &&
+                                normalizeCategoryKey(category.name) ===
+                                  rawFilter,
+                            );
+                          const activeCategoryFilter = hasFilterMatch
+                            ? rawFilter
+                            : null;
+                          const visibleItems = activeCategoryFilter
+                            ? invoice.items.filter(
+                                ({ category }) =>
+                                  category !== null &&
+                                  normalizeCategoryKey(category.name) ===
+                                    activeCategoryFilter,
+                              )
+                            : invoice.items;
+
+                          return (
+                            <div className="border-t border-border bg-ground/60 px-[14px] py-2">
+                              <InvoiceCategoryBreakdown
+                                breakdown={invoice.categoryBreakdown}
+                                totalCents={invoice.totalCents}
+                                theme={theme}
+                                selectedCategoryKey={activeCategoryFilter}
+                                onSelectCategoryKey={(nextKey) =>
+                                  setInvoiceCategoryFilterByCard((prev) => ({
+                                    ...prev,
+                                    [invoice.card.id]: nextKey,
+                                  }))
+                                }
+                              />
+
+                              <ul className="flex flex-col divide-y divide-border">
+                                {visibleItems.map(
+                                  ({ entry, category, isFixed }) => {
+                                    const dotColor = category
+                                      ? CATEGORY_FLAVORS[category.flavor][theme]
+                                          .color
+                                      : "var(--dindin-ink-soft)";
+                                    const ownerLabel = showOwnerBadge
+                                      ? memberLabels[entry.userId]
+                                      : undefined;
+                                    const isOutrosItem =
+                                      category !== null &&
+                                      normalizeCategoryKey(category.name) ===
+                                        "outros";
+                                    const canCategorize = Boolean(onUpdateEntry);
+                                    const rowInner = (
+                                      <>
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex items-center gap-2">
+                                            <span
+                                              className="h-2 w-2 shrink-0 rounded-full"
+                                              style={{
+                                                backgroundColor: dotColor,
+                                              }}
+                                              aria-hidden="true"
+                                            />
+                                            <span className="truncate font-medium text-ink">
+                                              {entry.description}
+                                            </span>
+                                            {ownerLabel && (
+                                              <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                {ownerLabel}
+                                              </span>
+                                            )}
+                                            {isFixed && (
+                                              <span className="shrink-0 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                Fixo
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p className="mt-0.5 pl-4 text-[11px] font-medium text-ink-muted">
+                                            {category?.name ?? "Gasto"} ·{" "}
+                                            {formatDayMonth(entry.occurredOn)}
+                                          </p>
+                                        </div>
+                                        <div className="flex shrink-0 flex-col items-end gap-1">
+                                          <span className="font-semibold text-ink tabular-nums">
+                                            {formatCurrencyBRL(entry.amountCents)}
                                           </span>
+                                          {canCategorize && isOutrosItem && (
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-accent-limao-soft px-2 py-0.5 text-[10px] font-semibold text-accent-limao-text">
+                                              <Tag
+                                                className="h-2.5 w-2.5"
+                                                strokeWidth={2.3}
+                                              />
+                                              Categorizar
+                                            </span>
+                                          )}
+                                        </div>
+                                      </>
+                                    );
+                                    return (
+                                      <li key={entry.id}>
+                                        {canCategorize ? (
+                                          <button
+                                            type="button"
+                                            data-testid="invoice-entry-row"
+                                            onClick={() =>
+                                              openCategorizeSheet(
+                                                entry,
+                                                isOutrosItem,
+                                              )
+                                            }
+                                            className="flex w-full items-center justify-between gap-2 py-2 text-left text-[13px] transition-opacity hover:opacity-80"
+                                          >
+                                            {rowInner}
+                                          </button>
+                                        ) : (
+                                          <div
+                                            data-testid="invoice-entry-row"
+                                            className="flex items-center justify-between gap-2 py-2 text-[13px]"
+                                          >
+                                            {rowInner}
+                                          </div>
                                         )}
-                                        {isFixed && (
-                                          <span className="shrink-0 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                            Fixo
-                                          </span>
-                                        )}
-                                      </div>
-                                      <span className="shrink-0 font-semibold text-ink tabular-nums">
-                                        {formatCurrencyBRL(entry.amountCents)}
-                                      </span>
-                                    </li>
-                                  );
-                                },
-                              )}
-                            </ul>
-                          </div>
-                        )}
+                                      </li>
+                                    );
+                                  },
+                                )}
+                              </ul>
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}

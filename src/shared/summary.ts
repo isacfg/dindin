@@ -322,7 +322,39 @@ export function summarizeCompetencia({
       );
       const fixedCount = items.filter((item) => item.isFixed).length;
 
-      return { card, totalCents, fixedCount, items };
+      const invoiceGroupTotals = new Map<string, number>();
+      for (const item of items) {
+        if (!item.category) continue;
+        const key = item.category.name.trim().toLowerCase();
+        invoiceGroupTotals.set(
+          key,
+          (invoiceGroupTotals.get(key) ?? 0) + item.entry.amountCents,
+        );
+      }
+
+      const invoiceCategoryBreakdown: CategoryBreakdownItem[] =
+        deduplicatedCategories
+          .map((category) => {
+            const key = category.name.trim().toLowerCase();
+            const amountCents = invoiceGroupTotals.get(key) ?? 0;
+            const percentOfExpenses =
+              totalCents > 0 ? Math.round((amountCents / totalCents) * 100) : 0;
+            return { category, amountCents, percentOfExpenses };
+          })
+          .filter((item) => item.amountCents > 0)
+          .sort(
+            (a, b) =>
+              b.amountCents - a.amountCents ||
+              a.category.sortOrder - b.category.sortOrder,
+          );
+
+      return {
+        card,
+        totalCents,
+        fixedCount,
+        categoryBreakdown: invoiceCategoryBreakdown,
+        items,
+      };
     })
     .filter((invoice) => invoice.items.length > 0);
 

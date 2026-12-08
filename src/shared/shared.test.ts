@@ -303,6 +303,9 @@ describe("Domínio compartilhado (src/shared)", () => {
     ]);
     expect(summary.invoices).toHaveLength(1);
     expect(summary.invoices[0]?.totalCents).toBe(90000);
+    expect(summary.invoices[0]?.categoryBreakdown).toEqual([
+      { category: mercado, amountCents: 90000, percentOfExpenses: 100 },
+    ]);
     expect(summary.categoryBreakdown).toHaveLength(1);
     expect(summary.categoryBreakdown[0]?.amountCents).toBe(150000);
   });
