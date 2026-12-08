@@ -640,4 +640,135 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
       "R$ 5.200,00",
     );
   });
+
+  it("expande categorias no Painel para ver transações e permite categorizar itens de Outros (com regra aprendida e opção de ignorar)", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage, storageAdapter } =
+      await createSeededHarness();
+
+    // Cria categoria Outros com dois lançamentos importados via Pluggy em Dezembro
+    const [outrosCat] = await storageAdapter.createCategories(
+      "user-ana",
+      [
+        {
+          name: "Outros",
+          icon: "tag",
+          flavor: "cupuacu",
+          isDefault: false,
+          sortOrder: 99,
+        },
+      ],
+      FIXED_NOW,
+    );
+
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 9052,
+        occurredOn: "2026-12-06",
+        competencia: "2026-12",
+        description: "PG *NUVEM ZAIN",
+        categoryId: outrosCat!.id,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "ext-zain-1",
+      },
+      FIXED_NOW,
+    );
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 5995,
+        occurredOn: "2026-12-02",
+        competencia: "2026-12",
+        description: "LOJAS RENNER FL 141",
+        categoryId: outrosCat!.id,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "ext-renner-1",
+      },
+      FIXED_NOW,
+    );
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("category-breakdown-list")).toBeInTheDocument();
+    });
+
+    // Inicialmente transações não estão visíveis (categoria colapsada)
+    expect(screen.queryByText("PG *NUVEM ZAIN")).not.toBeInTheDocument();
+
+    // Clica na categoria Outros para expandir e visualizar cada transação
+    const list = screen.getByTestId("category-breakdown-list");
+    const outrosRow = within(list)
+      .getAllByTestId("category-breakdown-row")
+      .find((el) => el.getAttribute("data-category-name") === "Outros");
+    expect(outrosRow).toBeDefined();
+
+    await user.click(within(outrosRow!).getByRole("button", { name: /Outros/i }));
+
+    expect(screen.getByText("PG *NUVEM ZAIN")).toBeInTheDocument();
+    expect(screen.getByText("LOJAS RENNER FL 141")).toBeInTheDocument();
+
+    // Clica em PG *NUVEM ZAIN para categorizar para Lazer com regra lembrada
+    await user.click(
+      within(outrosRow!).getByRole("button", { name: /PG \*NUVEM ZAIN/i }),
+    );
+
+    const dialog = screen.getByRole("dialog", { name: /Categorizar gasto/i });
+    const rememberCheckbox = within(dialog).getByRole("checkbox", {
+      name: /Lembrar esta categoria para este estabelecimento/i,
+    });
+    // Marcado por padrão ao categorizar item importado de Outros
+    expect(rememberCheckbox).toBeChecked();
+
+    await user.click(within(dialog).getByRole("button", { name: /^Lazer$/i }));
+    await user.click(
+      within(dialog).getByRole("button", { name: /Salvar/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Categorizar gasto/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    // PG *NUVEM ZAIN saiu de Outros e foi para Lazer; regra salva no storage
+    await waitFor(() => {
+      const updatedOutros = within(
+        screen.getByTestId("category-breakdown-list"),
+      )
+        .getAllByTestId("category-breakdown-row")
+        .find((el) => el.getAttribute("data-category-name") === "Outros");
+      expect(within(updatedOutros!).queryByText("PG *NUVEM ZAIN")).not.toBeInTheDocument();
+      expect(within(updatedOutros!).getByText("LOJAS RENNER FL 141")).toBeInTheDocument();
+    });
+
+    const rules = await storageAdapter.listPluggyCategoryRulesForUsers([
+      "user-ana",
+    ]);
+    expect(rules.some((r) => r.matchPattern === "PG *NUVEM ZAIN")).toBe(true);
+
+    // Expande Lazer e confirma que PG *NUVEM ZAIN agora aparece lá
+    const lazerRow = within(screen.getByTestId("category-breakdown-list"))
+      .getAllByTestId("category-breakdown-row")
+      .find((el) => el.getAttribute("data-category-name") === "Lazer");
+    await user.click(within(lazerRow!).getByRole("button", { name: /Lazer/i }));
+    expect(within(lazerRow!).getByText("PG *NUVEM ZAIN")).toBeInTheDocument();
+  });
 });

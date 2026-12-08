@@ -1586,6 +1586,7 @@ export function App({
           onCopyPreviousIncome={handleCopyPreviousIncome}
           onOpenQuickAdd={handleOpenQuickAdd}
           onOpenCategories={handleOpenCategories}
+          onUpdateEntry={handleUpdateEntry}
           onSelectTab={handleDockSelectTab}
         />
         <CategoriesManager
@@ -1714,6 +1715,7 @@ export function App({
             onCopyPreviousIncome={handleCopyPreviousIncome}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
+            onUpdateEntry={handleUpdateEntry}
             onSelectTab={(tab) => {
               if (tab === "home") {
                 setScreen({ kind: "home" });
