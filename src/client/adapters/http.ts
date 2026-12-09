@@ -1,3 +1,4 @@
+import { payablesResponseSchema, type SavePayable } from "../../shared/domain.ts";
 import {
   cardResponseSchema,
   cardsListResponseSchema,
@@ -70,7 +71,13 @@ import {
   type UpdateReserveRequest,
 } from "../../shared/index.ts";
 
+export interface PayablesClient {
+  list(token: string): Promise<Entry[]>;
+  save(token: string, input: SavePayable, id?: string): Promise<Entry>;
+}
+
 export interface ApiClient {
+  payables?: PayablesClient;
   getHealth(): Promise<HealthResponse>;
   onboarding(token: string, displayName?: string): Promise<MeResponse>;
   getMe(token: string): Promise<MeResponse>;
@@ -281,6 +288,25 @@ function createApiClientFromTransport(
   }
 
   return {
+    payables: {
+      async list(token) {
+        const payload = await requestJson("/api/payables", { method: "GET" }, token);
+        return payablesResponseSchema.parse(payload).entries;
+      },
+      async save(token, input, id) {
+        const payload = await requestJson(
+          id ? `/api/payables/${encodeURIComponent(id)}` : "/api/payables",
+          {
+            method: id ? "PATCH" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(input),
+          },
+          token,
+        );
+        return createEntryResponseSchema.parse(payload).entry;
+      },
+    },
+
     async getHealth(): Promise<HealthResponse> {
       const payload = await requestJson("/api/health", { method: "GET" });
       return healthResponseSchema.parse(payload);

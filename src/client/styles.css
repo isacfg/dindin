@@ -235,6 +235,10 @@
     padding: 0.75rem 2rem 2rem;
   }
 
+  .dindin-payables-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .dindin-dashboard-content > :not(section) {
     grid-column: 1 / -1;
   }

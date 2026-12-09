@@ -1,3 +1,4 @@
+import { formatCentsForInput, parseBRLInputToCents } from "../../shared/currency.ts";
 import {
   AlertCircle,
   ArrowDownLeft,
@@ -75,6 +76,7 @@ export interface IncomeScreenProps {
   pluggyConnectionsCount?: number;
   onAddToInvoice?: (cardId: string) => void;
   onSelectTab?: (tab: DockTab) => void;
+  showPayables?: boolean;
   onCreateAccount?: () => void;
   demoAuthLabel?: string;
   onResetDemo?: () => void;
@@ -137,44 +139,6 @@ function getIgnoreReasonLabel(reason: string | null | undefined): string {
   return "Ignorado manualmente";
 }
 
-function formatCentsForInput(cents: number): string {
-  return (cents / 100).toFixed(2).replace(".", ",");
-}
-
-function parseBRLInputToCents(raw: string): number | null {
-  const cleaned = raw
-    .trim()
-    .replace(/R\$/gi, "")
-    .replace(/[\s\u00A0]/g, "");
-  if (!cleaned) {
-    return null;
-  }
-
-  let normalized = cleaned;
-  if (cleaned.includes(",")) {
-    normalized = cleaned.replace(/\./g, "").replace(",", ".");
-    if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) {
-      return null;
-    }
-  } else if (cleaned.includes(".")) {
-    if (/^-?\d+\.\d{1,2}$/.test(cleaned)) {
-      normalized = cleaned;
-    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
-      normalized = cleaned.replace(/\./g, "");
-    } else {
-      return null;
-    }
-  } else if (!/^-?\d+$/.test(cleaned)) {
-    return null;
-  }
-
-  const parsed = Number(normalized);
-  if (!Number.isFinite(parsed)) {
-    return null;
-  }
-  return Math.round(parsed * 100);
-}
-
 type ModalState =
   | { kind: "closed" }
   | { kind: "create-income" }
@@ -207,6 +171,7 @@ export function IncomeScreen({
   pluggyConnectionsCount = 0,
   onAddToInvoice,
   onSelectTab,
+  showPayables,
   onCreateAccount,
   demoAuthLabel = "Criar conta",
   onResetDemo,
@@ -1394,6 +1359,7 @@ export function IncomeScreen({
       <FloatingDock
         activeTab="income"
         onSelectTab={handleSelectTab}
+        showPayables={showPayables}
         onQuickAdd={() => onOpenQuickAdd?.()}
       />
 

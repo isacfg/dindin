@@ -109,7 +109,25 @@ export interface Recurrence {
   updatedAt: string;
 }
 
+export const payableDetailsSchema = z.object({
+  dueOn: isoDateSchema,
+  purchasedOn: isoDateSchema.nullable(),
+  paidOn: isoDateSchema.nullable(),
+  note: z.string().trim().max(500),
+});
+
+export type PayableDetails = z.infer<typeof payableDetailsSchema>;
+
+export const savePayableSchema = payableDetailsSchema.extend({
+  description: z.string().trim().min(1, "Informe a despesa.").max(120),
+  amountCents: amountCentsSchema.max(2_147_483_647),
+  categoryId: z.string().min(1, "Selecione uma categoria."),
+});
+
+export type SavePayable = z.infer<typeof savePayableSchema>;
+
 export interface Entry {
+  payable?: PayableDetails;
   id: string;
   userId: string;
   kind: EntryKind;
@@ -221,6 +239,7 @@ export const deleteCategoryRequestSchema = z.object({
 export type DeleteCategoryRequest = z.infer<typeof deleteCategoryRequestSchema>;
 
 export interface CreateEntryInput {
+  payable?: PayableDetails;
   kind: EntryKind;
   amountCents: number;
   occurredOn: string;
@@ -434,6 +453,7 @@ export const deleteCardResponseSchema = z.object({
 export type DeleteCardResponse = z.infer<typeof deleteCardResponseSchema>;
 
 export const entrySchema = z.object({
+  payable: payableDetailsSchema.optional(),
   id: z.string(),
   userId: z.string(),
   kind: entryKindSchema,
@@ -456,6 +476,8 @@ export const entrySchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
+
+export const payablesResponseSchema = z.object({ entries: z.array(entrySchema) });
 
 export const createEntryRequestSchema = z
   .object({
@@ -571,6 +593,7 @@ export type CopyPreviousIncomeResponse = z.infer<
 >;
 
 export interface UpdateEntryStoragePatch {
+  payable?: PayableDetails;
   amountCents?: number;
   occurredOn?: string;
   competencia?: Competencia;
@@ -723,6 +746,7 @@ export const monthSummaryResponseSchema = z.object({
   previousMonthIncomeCents: z.number().int().nonnegative(),
   expenseCents: z.number().int().nonnegative(),
   sobraCents: z.number().int(),
+  pendingPayablesCents: z.number().int().nonnegative().optional(),
   incomeCount: z.number().int().nonnegative(),
   expenseCount: z.number().int().nonnegative(),
   status: monthSummaryStatusSchema,

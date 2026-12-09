@@ -100,6 +100,7 @@ interface CardRow {
 }
 
 interface EntryRow {
+  payable?: Entry["payable"] | null;
   id: string;
   user_id: string;
   kind: EntryKind;
@@ -232,6 +233,7 @@ function mapEntryRow(row: EntryRow): Entry {
     userId: row.user_id,
     kind: row.kind,
     amountCents: row.amount_cents,
+    ...(row.payable ? { payable: row.payable } : {}),
     occurredOn: row.occurred_on,
     competencia: row.competencia,
     description: row.description,
@@ -1066,6 +1068,24 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return entries;
   }
 
+  async listPayables(userId: string): Promise<Entry[]> {
+    const pageSize = 500;
+    const entries: Entry[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await this.client
+        .from("entries")
+        .select("*")
+        .eq("user_id", userId)
+        .not("payable", "is", null)
+        .order("id")
+        .range(offset, offset + pageSize - 1)
+        .returns<EntryRow[]>();
+      if (error) throw error;
+      entries.push(...(data ?? []).map(mapEntryRow));
+      if (!data || data.length < pageSize) return entries;
+    }
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -1079,6 +1099,7 @@ export class SupabaseStorageAdapter implements StorageAdapter {
         occurred_on: input.occurredOn,
         competencia: input.competencia,
         description: input.description.trim(),
+        ...(input.payable ? { payable: input.payable } : {}),
         ...(input.originalDescription !== undefined
           ? { original_description: input.originalDescription }
           : {}),
@@ -1244,6 +1265,9 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     patch: UpdateEntryStoragePatch,
   ): Promise<Entry | null> {
     const updatePayload: Record<string, unknown> = {};
+    if (patch.payable !== undefined) {
+      updatePayload["payable"] = patch.payable;
+    }
     if (patch.amountCents !== undefined) {
       updatePayload["amount_cents"] = patch.amountCents;
     }

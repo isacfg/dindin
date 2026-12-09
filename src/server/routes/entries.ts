@@ -202,6 +202,13 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       );
     }
 
+    if (existing.payable) {
+      return c.json(
+        errorResponse("VALIDATION_ERROR", "Edite esta despesa em Contas a pagar."),
+        400,
+      );
+    }
+
     const ownerUserId = existing.userId;
     const patch: UpdateEntryStoragePatch = {};
 

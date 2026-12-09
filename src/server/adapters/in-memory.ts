@@ -615,6 +615,12 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return results;
   }
 
+  async listPayables(userId: string): Promise<Entry[]> {
+    return Array.from(this.entries.values())
+      .filter(entry => entry.userId === userId && entry.payable !== undefined)
+      .map(entry => ({ ...entry }));
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -652,6 +658,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       occurredOn: input.occurredOn,
       competencia: input.competencia,
       description: input.description.trim(),
+      ...(input.payable ? { payable: input.payable } : {}),
       ...(input.originalDescription !== undefined
         ? { originalDescription: input.originalDescription }
         : {}),
@@ -731,6 +738,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
 
     const updated: Entry = {
       ...existing,
+      ...(patch.payable ? { payable: patch.payable } : {}),
       ...(patch.amountCents !== undefined
         ? { amountCents: patch.amountCents }
         : {}),

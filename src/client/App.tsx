@@ -75,6 +75,7 @@ import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
 import { HomeScreen } from "./screens/HomeScreen.tsx";
 import { IncomeScreen } from "./screens/IncomeScreen.tsx";
 import { PanelScreen } from "./screens/PanelScreen.tsx";
+import { PayablesScreen } from "./screens/PayablesScreen.tsx";
 import { QuickAddScreen } from "./screens/QuickAddScreen.tsx";
 
 const THEME_STORAGE_KEY = "dindin:theme";
@@ -92,6 +93,7 @@ export interface AppProps {
 type AppScreen =
   | { kind: "home" }
   | { kind: "panel" }
+  | { kind: "payables" }
   | { kind: "demo" }
   | { kind: "income"; origin: "panel" | "demo" }
   | {
@@ -1189,6 +1191,8 @@ export function App({
       setScreen({ kind: account ? "panel" : "demo" });
     } else if (tab === "income") {
       handleOpenIncome();
+    } else if (tab === "payables") {
+      setScreen({ kind: "payables" });
     }
   };
 
@@ -1518,6 +1522,23 @@ export function App({
     />
   );
 
+  if (account && accessToken && screen.kind === "payables" && resolvedClient.payables) {
+    return (
+      <AppShell>
+        <PayablesScreen
+          api={resolvedClient.payables}
+          getMonthSummary={resolvedClient.getMonthSummary}
+          token={accessToken}
+          categories={account.categories}
+          initialMonth={activeCompetencia}
+          today={getNow().toISOString().slice(0, 10)}
+          onSelectTab={handleDockSelectTab}
+          onSaved={() => void refreshMonthSummary(accessToken, activeCompetencia)}
+        />
+      </AppShell>
+    );
+  }
+
   if (account && accessToken && screen.kind === "quick-add") {
     const activeCategories = account.categories;
     const ownSummaryCards = (monthSummary?.cards ?? []).filter(
@@ -1599,6 +1620,7 @@ export function App({
             pluggyConnectionsCount={pluggyConnections.length}
             onAddToInvoice={handleAddToInvoice}
             onSelectTab={handleDockSelectTab}
+            showPayables={Boolean(resolvedClient.payables)}
             onCreateIncome={handleCreateIncome}
             onUpdateEntry={handleUpdateEntry}
             onDeleteEntry={handleDeleteEntry}
@@ -1711,6 +1733,7 @@ export function App({
           onOpenCategories={handleOpenCategories}
           onUpdateEntry={handleUpdateEntry}
           onSelectTab={handleDockSelectTab}
+          showPayables={Boolean(resolvedClient.payables)}
         />
         <CategoriesManager
           open={categoriesOpen}

@@ -69,6 +69,7 @@ export interface PanelScreenProps {
     patch: UpdateEntryRequest,
   ) => Promise<void> | void;
   onSelectTab?: (tab: DockTab) => void;
+  showPayables?: boolean;
   onCreateAccount?: () => void;
   demoAuthLabel?: string;
   onResetDemo?: () => void;
@@ -137,6 +138,7 @@ export function PanelScreen({
   onOpenCategories,
   onUpdateEntry,
   onSelectTab,
+  showPayables,
   onCreateAccount,
   demoAuthLabel = "Criar conta",
   onResetDemo,
@@ -551,6 +553,12 @@ export function PanelScreen({
                   className="text-[44px] leading-[1.08]"
                 />
               </div>
+
+              {(summary.pendingPayablesCents ?? 0) > 0 && (
+                <p className="mt-2 text-sm font-semibold text-ink-muted">
+                  Sobra prevista: {formatCurrencyBRL(summary.closing.projectedSobraCents)}
+                </p>
+              )}
 
               <div className="mt-3">
                 <TuboDeSobra
@@ -1138,6 +1146,7 @@ export function PanelScreen({
       <FloatingDock
         activeTab="panel"
         onSelectTab={handleSelectTab}
+        showPayables={showPayables}
         onQuickAdd={() => onOpenQuickAdd?.()}
       />
 

@@ -191,8 +191,12 @@ export function summarizeCompetencia({
         b.createdAt.localeCompare(a.createdAt),
     );
 
+  const pendingPayablesCents = allMonthEntries.reduce(
+    (total, entry) => entry.payable?.paidOn === null ? total + entry.amountCents : total,
+    0,
+  );
   const monthEntries = allMonthEntries.filter(
-    (entry) => entry.isIgnored !== true,
+    (entry) => entry.isIgnored !== true && entry.payable?.paidOn !== null,
   );
   const ignoredEntries = allMonthEntries.filter(
     (entry) => entry.isIgnored === true,
@@ -372,6 +376,7 @@ export function summarizeCompetencia({
     previousMonthIncomeCents,
     expenseCents,
     sobraCents,
+    pendingPayablesCents,
     incomeCount: incomeEntries.length,
     expenseCount: expenseEntries.length,
     status,
@@ -383,7 +388,7 @@ export function summarizeCompetencia({
     closing: {
       dailyAverageCents: computeDailyAverageCents(competencia, expenseCents, now),
       committedPercent,
-      projectedSobraCents: sobraCents,
+      projectedSobraCents: sobraCents - pendingPayablesCents,
     },
     invoices,
     entries: monthEntries,

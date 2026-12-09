@@ -40,3 +40,41 @@ export function formatCompactBRL(cents: number): string {
   }
   return `${sign}${symbol} ${integerPart}${decimalPart}`;
 }
+
+export function formatCentsForInput(cents: number): string {
+  return (cents / 100).toFixed(2).replace(".", ",");
+}
+
+export function parseBRLInputToCents(raw: string): number | null {
+  const cleaned = raw
+    .trim()
+    .replace(/R\$/gi, "")
+    .replace(/[\s\u00A0]/g, "");
+  if (!cleaned) {
+    return null;
+  }
+
+  let normalized = cleaned;
+  if (cleaned.includes(",")) {
+    normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) {
+      return null;
+    }
+  } else if (cleaned.includes(".")) {
+    if (/^-?\d+\.\d{1,2}$/.test(cleaned)) {
+      normalized = cleaned;
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) {
+      normalized = cleaned.replace(/\./g, "");
+    } else {
+      return null;
+    }
+  } else if (!/^-?\d+$/.test(cleaned)) {
+    return null;
+  }
+
+  const parsed = Number(normalized);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+  return Math.round(parsed * 100);
+}
