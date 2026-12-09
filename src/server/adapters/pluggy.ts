@@ -55,6 +55,24 @@ export interface PluggyRemoteBill {
   totalAmountCurrencyCode?: string;
 }
 
+export interface PluggyRemoteInvestment {
+  id: string;
+  itemId?: string;
+  type?: string;
+  subtype?: string | null;
+  name: string;
+  balance?: number | null;
+  amount?: number | null;
+  currencyCode?: string;
+  rate?: number | null;
+  rateType?: string | null;
+  annualRate?: number | null;
+  status?: string | null;
+  institution?: {
+    name?: string | null;
+  } | null;
+}
+
 export type PluggyAdapterErrorCode =
   | "PLUGGY_AUTH_FAILED"
   | "PLUGGY_ITEM_NOT_FOUND"
@@ -94,6 +112,10 @@ export interface PluggyAdapter {
     credentials: PluggyCredentials,
     accountId: string,
   ): Promise<PluggyRemoteBill[]>;
+  listInvestments?(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteInvestment[]>;
 }
 
 const DEFAULT_PLUGGY_BASE_URL = "https://api.pluggy.ai";
@@ -481,6 +503,24 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       "Conta de cartão não encontrada ao listar faturas.",
     );
   }
+
+  async listInvestments(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteInvestment[]> {
+    return this.fetchAllPages<PluggyRemoteInvestment>(
+      credentials,
+      (page) => {
+        const params = new URLSearchParams({
+          itemId,
+          page: String(page),
+          pageSize: String(BILLS_PAGE_SIZE),
+        });
+        return `/investments?${params.toString()}`;
+      },
+      "Item do Meu Pluggy não encontrado ao listar investimentos.",
+    );
+  }
 }
 
 export class InMemoryPluggyAdapter implements PluggyAdapter {
@@ -492,6 +532,10 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
     PluggyRemoteTransaction[]
   >();
   private readonly billsByAccount = new Map<string, PluggyRemoteBill[]>();
+  private readonly investmentsByItem = new Map<
+    string,
+    PluggyRemoteInvestment[]
+  >();
 
   registerCredentials(clientId: string, clientSecret: string): void {
     this.credentials.set(clientId.trim(), clientSecret);
@@ -528,12 +572,23 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
     );
   }
 
+  seedInvestments(
+    itemId: string,
+    investments: readonly PluggyRemoteInvestment[],
+  ): void {
+    this.investmentsByItem.set(
+      itemId,
+      investments.map((inv) => ({ ...inv })),
+    );
+  }
+
   reset(): void {
     this.credentials.clear();
     this.items.clear();
     this.accountsByItem.clear();
     this.transactionsByAccount.clear();
     this.billsByAccount.clear();
+    this.investmentsByItem.clear();
   }
 
   private assertCredentials(credentials: PluggyCredentials): void {
@@ -608,6 +663,16 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
     this.assertCredentials(credentials);
     return (this.billsByAccount.get(accountId) ?? []).map((bill) => ({
       ...bill,
+    }));
+  }
+
+  async listInvestments(
+    credentials: PluggyCredentials,
+    itemId: string,
+  ): Promise<PluggyRemoteInvestment[]> {
+    this.assertCredentials(credentials);
+    return (this.investmentsByItem.get(itemId) ?? []).map((inv) => ({
+      ...inv,
     }));
   }
 }

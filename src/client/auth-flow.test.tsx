@@ -9,7 +9,7 @@ import {
 import { createApp } from "../server/app.ts";
 import { InMemoryAuthClient } from "./adapters/auth.ts";
 import { createAppRequestApiClient } from "./adapters/http.ts";
-import { App } from "./App.tsx";
+import { App, resolveAllowSignUp } from "./App.tsx";
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -56,13 +56,30 @@ afterEach(() => {
   document.documentElement.dataset.theme = "light";
 });
 
-describe("Seam 2 · Autenticação em Modo Privado Fechado e Onboarding (UC-01, UC-12)", () => {
-  it("inicia em modo privado fechado (allowSignUp = false), oculta Criar conta, exibe selo Acesso privado do casal e permite Esqueci minha senha", async () => {
+describe("Seam 2 · Autenticação (Cadastro Público e Modo Privado Opcional) e Onboarding (UC-01, UC-12)", () => {
+  it("resolveAllowSignUp libera cadastro por padrão e fecha quando VITE_ALLOW_SIGNUP indica false/0/no/off", () => {
+    expect(resolveAllowSignUp(undefined)).toBe(true);
+    expect(resolveAllowSignUp("")).toBe(true);
+    expect(resolveAllowSignUp("true")).toBe(true);
+    expect(resolveAllowSignUp("1")).toBe(true);
+    expect(resolveAllowSignUp("false")).toBe(false);
+    expect(resolveAllowSignUp(" FALSE ")).toBe(false);
+    expect(resolveAllowSignUp("0")).toBe(false);
+    expect(resolveAllowSignUp("no")).toBe(false);
+    expect(resolveAllowSignUp("off")).toBe(false);
+  });
+
+  it("em modo privado fechado (allowSignUp = false), oculta Criar conta, exibe selo Acesso privado do casal e permite Esqueci minha senha", async () => {
     const user = userEvent.setup();
     const { apiClient, authClient, storage } = createTestHarness();
 
     render(
-      <App apiClient={apiClient} authClient={authClient} storage={storage} />,
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        allowSignUp={false}
+      />,
     );
 
     expect(
@@ -226,7 +243,12 @@ describe("Seam 2 · Autenticação em Modo Privado Fechado e Onboarding (UC-01, 
     const storage = createMemoryStorage();
 
     render(
-      <App apiClient={apiClient} authClient={authClient} storage={storage} />,
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        allowSignUp={false}
+      />,
     );
 
     await user.click(
@@ -400,12 +422,12 @@ describe("Seam 2 · Autenticação em Modo Privado Fechado e Onboarding (UC-01, 
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /Entrar no dindin/i }),
+        screen.getByRole("button", { name: /Começar meu mês/i }),
       ).toBeInTheDocument();
     });
   });
 
-  it("quando allowSignUp={true} explícito, mantém fluxo de cadastro, onboarding com 5 sabores (sem Limão) e erros E1/E2", async () => {
+  it("inicia com cadastro público habilitado por padrão, executa onboarding com 5 sabores (sem Limão) e entra no Painel", async () => {
     const user = userEvent.setup();
     const { apiClient, authClient, storage } = createTestHarness();
 
@@ -414,7 +436,6 @@ describe("Seam 2 · Autenticação em Modo Privado Fechado e Onboarding (UC-01, 
         apiClient={apiClient}
         authClient={authClient}
         storage={storage}
-        allowSignUp
       />,
     );
 

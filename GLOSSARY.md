@@ -21,7 +21,7 @@ Um meio de pagamento de crédito cadastrado pelo usuário (identificado por nome
 _Avoid_: Conta bancária, carteira, banco
 
 **Fatura**:
-A visão agrupada e destrinchada de todos os **Lançamentos** de gasto vinculados a um **Cartão** em uma **Competência**, cujo total é a soma exata desses itens e cujos valores contabilizam em suas respectivas **Categorias** sem dupla contagem.
+A visão agrupada e destrinchada de todos os **Lançamentos** de gasto vinculados a um **Cartão** em uma **Competência**, cujo total é a soma exata desses itens e que serve exclusivamente como detalhamento da fatura — fora do total de gastos, das **Categorias** e do **Tubo de Sobra** do mês (quem contabiliza no mês é o pagamento da fatura na conta bancária, sem dupla contagem).
 _Avoid_: Conta do cartão, boleto do cartão, gasto consolidado
 
 **Sobra**:

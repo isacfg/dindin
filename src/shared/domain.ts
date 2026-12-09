@@ -117,6 +117,7 @@ export interface Entry {
   occurredOn: string;
   competencia: Competencia;
   description: string;
+  originalDescription?: string | null;
   categoryId: string | null;
   cardId: string | null;
   recurrenceId: string | null;
@@ -225,6 +226,7 @@ export interface CreateEntryInput {
   occurredOn: string;
   competencia: Competencia;
   description: string;
+  originalDescription?: string | null;
   categoryId: string | null;
   cardId: string | null;
   recurrenceId?: string | null;
@@ -439,6 +441,7 @@ export const entrySchema = z.object({
   occurredOn: isoDateSchema,
   competencia: competenciaSchema,
   description: z.string(),
+  originalDescription: z.string().nullable().optional(),
   categoryId: z.string().nullable(),
   cardId: z.string().nullable(),
   recurrenceId: z.string().nullable(),
@@ -516,6 +519,8 @@ export const updateEntryRequestSchema = z
     scope: recurrenceScopeSchema.optional(),
     isIgnored: z.boolean().optional(),
     applyCategoryRule: z.boolean().optional(),
+    applyDescriptionRule: z.boolean().optional(),
+    restoreOriginalDescription: z.boolean().optional(),
     rulePattern: z
       .string()
       .trim()
@@ -530,7 +535,8 @@ export const updateEntryRequestSchema = z
       data.categoryId !== undefined ||
       data.cardId !== undefined ||
       data.description !== undefined ||
-      data.isIgnored !== undefined,
+      data.isIgnored !== undefined ||
+      data.restoreOriginalDescription === true,
     { message: "Informe ao menos um campo para atualizar." },
   );
 
@@ -569,6 +575,7 @@ export interface UpdateEntryStoragePatch {
   occurredOn?: string;
   competencia?: Competencia;
   description?: string;
+  originalDescription?: string | null;
   categoryId?: string | null;
   cardId?: string | null;
   recurrenceId?: string | null;
@@ -685,6 +692,7 @@ export const invoiceSummarySchema = z.object({
   card: cardSchema,
   totalCents: z.number().int().nonnegative(),
   fixedCount: z.number().int().nonnegative(),
+  categoryBreakdown: z.array(categoryBreakdownItemSchema).default([]),
   items: z.array(invoiceItemSchema),
 });
 
@@ -698,10 +706,19 @@ export const closingSummarySchema = z.object({
 
 export type ClosingSummary = z.infer<typeof closingSummarySchema>;
 
+export const accountOriginSchema = z.object({
+  name: z.string(),
+  type: z.enum(["BANK", "CREDIT"]),
+  numberMask: z.string(),
+});
+
+export type AccountOrigin = z.infer<typeof accountOriginSchema>;
+
 export const monthSummaryResponseSchema = z.object({
   competencia: competenciaSchema,
   ownerScope: monthOwnerScopeSchema.default("all"),
   memberLabels: z.record(z.string(), z.string()).default({}),
+  accountOrigins: z.record(z.string(), accountOriginSchema).optional(),
   incomeCents: z.number().int().nonnegative(),
   previousMonthIncomeCents: z.number().int().nonnegative(),
   expenseCents: z.number().int().nonnegative(),
@@ -804,8 +821,9 @@ export const pluggyCategoryRuleSchema = z.object({
   id: z.string(),
   userId: z.string(),
   matchPattern: z.string(),
-  categoryId: z.string(),
+  categoryId: z.string().nullable(),
   categoryName: z.string().optional(),
+  customDescription: z.string().nullable().optional(),
   createdAt: z.string(),
 });
 
@@ -962,3 +980,133 @@ export const deletePluggyRuleResponseSchema = z.object({
 export type DeletePluggyRuleResponse = z.infer<
   typeof deletePluggyRuleResponseSchema
 >;
+
+// ---------------------------------------------------------------------------
+// Reservas & Cofrinhos (Pluggy /investments + Reservas Manuais)
+// ---------------------------------------------------------------------------
+
+export const RESERVE_INVESTMENT_TYPES = [
+  "FIXED_INCOME",
+  "MUTUAL_FUND",
+  "SECURITY",
+  "EQUITY",
+  "ETF",
+  "COE",
+  "OTHER",
+  "MANUAL",
+] as const;
+
+export type ReserveInvestmentType = (typeof RESERVE_INVESTMENT_TYPES)[number];
+
+export const reserveInvestmentTypeSchema = z.enum(RESERVE_INVESTMENT_TYPES);
+
+export const reserveSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  connectionId: z.string().nullable(),
+  externalSource: z.literal("pluggy").nullable(),
+  externalId: z.string().nullable(),
+  name: z.string(),
+  customName: z.string().nullable(),
+  institutionName: z.string(),
+  investmentType: reserveInvestmentTypeSchema,
+  investmentSubtype: z.string(),
+  rateLabel: z.string(),
+  balanceCents: z.number().int().nonnegative(),
+  goalCents: z.number().int().positive().nullable(),
+  flavor: categoryFlavorSchema,
+  isHidden: z.boolean(),
+  syncedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export type Reserve = z.infer<typeof reserveSchema>;
+
+export const createReserveRequestSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Informe um nome para a reserva.")
+    .max(80, "Nome deve ter no máximo 80 caracteres."),
+  balanceCents: z
+    .number()
+    .int("Saldo deve ser um número inteiro de centavos.")
+    .nonnegative("Saldo não pode ser negativo."),
+  goalCents: z
+    .number()
+    .int("Meta deve ser um número inteiro de centavos.")
+    .positive("Meta deve ser maior que zero.")
+    .nullable()
+    .optional(),
+  flavor: categoryFlavorSchema.optional(),
+  institutionName: z
+    .string()
+    .trim()
+    .max(80, "Instituição deve ter no máximo 80 caracteres.")
+    .optional(),
+});
+
+export type CreateReserveRequest = z.infer<typeof createReserveRequestSchema>;
+
+export const updateReserveRequestSchema = z
+  .object({
+    customName: z
+      .string()
+      .trim()
+      .max(80, "Apelido deve ter no máximo 80 caracteres.")
+      .nullable()
+      .optional(),
+    balanceCents: z
+      .number()
+      .int("Saldo deve ser um número inteiro de centavos.")
+      .nonnegative("Saldo não pode ser negativo.")
+      .optional(),
+    goalCents: z
+      .number()
+      .int("Meta deve ser um número inteiro de centavos.")
+      .positive("Meta deve ser maior que zero.")
+      .nullable()
+      .optional(),
+    flavor: categoryFlavorSchema.optional(),
+    institutionName: z
+      .string()
+      .trim()
+      .max(80, "Instituição deve ter no máximo 80 caracteres.")
+      .optional(),
+    isHidden: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.customName !== undefined ||
+      data.balanceCents !== undefined ||
+      data.goalCents !== undefined ||
+      data.flavor !== undefined ||
+      data.institutionName !== undefined ||
+      data.isHidden !== undefined,
+    { message: "Informe ao menos um campo para atualizar." },
+  );
+
+export type UpdateReserveRequest = z.infer<typeof updateReserveRequestSchema>;
+
+export const reservesListResponseSchema = z.object({
+  ownerScope: monthOwnerScopeSchema.default("all"),
+  memberLabels: z.record(z.string(), z.string()).default({}),
+  totalBalanceCents: z.number().int().nonnegative(),
+  visibleCount: z.number().int().nonnegative(),
+  reserves: z.array(reserveSchema),
+});
+
+export type ReservesListResponse = z.infer<typeof reservesListResponseSchema>;
+
+export const reserveResponseSchema = z.object({
+  reserve: reserveSchema,
+});
+
+export type ReserveResponse = z.infer<typeof reserveResponseSchema>;
+
+export const deleteReserveResponseSchema = z.object({
+  deletedReserveId: z.string(),
+});
+
+export type DeleteReserveResponse = z.infer<typeof deleteReserveResponseSchema>;

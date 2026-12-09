@@ -1,10 +1,12 @@
 import {
   CARD_COLOR_IDS,
   COMPETENCIA_REGEX,
+  RESERVE_INVESTMENT_TYPES,
   shiftCompetencia,
   type Card,
   type CardColorId,
   type Category,
+  type CategoryFlavorId,
   type Competencia,
   type CreateEntryInput,
   type Entry,
@@ -12,15 +14,21 @@ import {
   type PluggyCategoryRule,
   type PluggyConnectionRecord,
   type PluggySyncConnectionResult,
+  type ReserveInvestmentType,
   type UpdateEntryStoragePatch,
 } from "../../shared/index.ts";
 import {
   PluggyAdapterError,
   type PluggyAdapter,
+  type PluggyCredentials,
   type PluggyRemoteAccount,
+  type PluggyRemoteInvestment,
   type PluggyRemoteTransaction,
 } from "../adapters/pluggy.ts";
-import type { StorageAdapter } from "../adapters/types.ts";
+import type {
+  StorageAdapter,
+  UpsertPluggyReserveStorageInput,
+} from "../adapters/types.ts";
 import { decryptSecret } from "./crypto.ts";
 
 const DEFAULT_SYNC_WINDOW_DAYS = 90;
@@ -447,6 +455,9 @@ function resolveCategoryForRule(
   userCategoryByName: ReadonlyMap<string, Category>,
   coupleCategoryById: ReadonlyMap<string, Category>,
 ): string | null {
+  if (!rule.categoryId) {
+    return null;
+  }
   const direct = userCategoryById.get(rule.categoryId);
   if (direct) {
     return direct.id;
@@ -456,6 +467,30 @@ function resolveCategoryForRule(
     return null;
   }
   return userCategoryByName.get(normalizeText(partnerCat.name))?.id ?? null;
+}
+
+function resolveDescriptionFromRules(params: {
+  rawBankDescription: string;
+  tx: PluggyRemoteTransaction;
+  sortedRules: readonly PluggyCategoryRule[];
+}): string | null {
+  const { rawBankDescription, tx, sortedRules } = params;
+  const haystacks = [
+    normalizeText(rawBankDescription),
+    normalizeText(tx.description ?? ""),
+    normalizeText(tx.merchant?.name ?? ""),
+  ].filter(Boolean);
+
+  for (const rule of sortedRules) {
+    const alias = rule.customDescription?.trim();
+    if (!alias) continue;
+    const pattern = normalizeText(rule.matchPattern);
+    if (!pattern) continue;
+    if (haystacks.some((text) => text.includes(pattern))) {
+      return alias.slice(0, 120);
+    }
+  }
+  return null;
 }
 
 async function ensureOutrosCategory(
@@ -670,6 +705,10 @@ function shareMerchantTokens(a: string, b: string): boolean {
   return tokenize(b).some((token) => tokensA.has(token));
 }
 
+function rawEntryDescription(entry: Entry): string {
+  return entry.originalDescription ?? entry.description;
+}
+
 function parseIsoDayUtcMs(isoDate: string): number {
   const [y, m, d] = isoDate.slice(0, 10).split("-").map(Number);
   return Date.UTC(y!, m! - 1, d!);
@@ -722,16 +761,16 @@ async function detectAndMarkInternalTransfers(params: {
       // 1. Transferência interna entre duas contas BANK diferentes (ex.: Pix entre bancos do casal)
       if (inc.pluggyAccountId !== exp.pluggyAccountId) {
         return (
-          hasTransferIndicator(exp.description) ||
-          hasTransferIndicator(inc.description)
+          hasTransferIndicator(rawEntryDescription(exp)) ||
+          hasTransferIndicator(rawEntryDescription(inc))
         );
       }
 
       // 2. Movimentação espelhada de Cofrinho/Reserva na mesma conta (ex.: Mercado Pago "Dinheiro retirado")
       if (inc.userId === exp.userId) {
         return (
-          hasReserveIndicator(exp.description) &&
-          hasReserveIndicator(inc.description)
+          hasReserveIndicator(rawEntryDescription(exp)) &&
+          hasReserveIndicator(rawEntryDescription(inc))
         );
       }
 
@@ -774,7 +813,8 @@ async function detectAndMarkInternalTransfers(params: {
   const refundIncomes = bankPluggyEntries.filter(
     (entry) =>
       entry.kind === "income" &&
-      (entry.ignoreReason === "refund" || isRefundDescription(entry.description)),
+      (entry.ignoreReason === "refund" ||
+        isRefundDescription(rawEntryDescription(entry))),
   );
   const refundDebitPool = bankPluggyEntries.filter(
     (entry) =>
@@ -816,10 +856,16 @@ async function detectAndMarkInternalTransfers(params: {
         if (aAlready !== bAlready) return aAlready - bAlready;
 
         // Depois prioriza mesmo estabelecimento e data mais próxima do reembolso
-        const aMerchant = shareMerchantTokens(a.description, refund.description)
+        const aMerchant = shareMerchantTokens(
+          rawEntryDescription(a),
+          rawEntryDescription(refund),
+        )
           ? 0
           : 1;
-        const bMerchant = shareMerchantTokens(b.description, refund.description)
+        const bMerchant = shareMerchantTokens(
+          rawEntryDescription(b),
+          rawEntryDescription(refund),
+        )
           ? 0
           : 1;
         if (aMerchant !== bMerchant) return aMerchant - bMerchant;
@@ -850,6 +896,163 @@ async function detectAndMarkInternalTransfers(params: {
   }
 
   return markedCount;
+}
+
+function normalizeReserveInvestmentType(
+  raw?: string,
+): ReserveInvestmentType {
+  const upper = (raw ?? "").trim().toUpperCase();
+  if (
+    (RESERVE_INVESTMENT_TYPES as readonly string[]).includes(upper) &&
+    upper !== "MANUAL"
+  ) {
+    return upper as ReserveInvestmentType;
+  }
+  return "OTHER";
+}
+
+function pickReserveFlavor(
+  institutionName: string,
+  index: number,
+): CategoryFlavorId {
+  const normalized = normalizeText(institutionName);
+  if (normalized.includes("nubank") || normalized.includes("nuinvest")) {
+    return "acai";
+  }
+  if (normalized.includes("itau")) {
+    return "maracuja";
+  }
+  if (
+    normalized.includes("inter") ||
+    normalized.includes("santander") ||
+    normalized.includes("bradesco")
+  ) {
+    return "goiaba";
+  }
+  if (
+    normalized.includes("mercado pago") ||
+    normalized.includes("mercadopago") ||
+    normalized.includes("caixa") ||
+    normalized.includes("brasil")
+  ) {
+    return "ceu";
+  }
+  const fallback: readonly CategoryFlavorId[] = [
+    "pistache",
+    "ceu",
+    "acai",
+    "maracuja",
+    "coco_queimado",
+  ];
+  return fallback[index % fallback.length]!;
+}
+
+function formatInvestmentRateLabel(inv: PluggyRemoteInvestment): string {
+  const rate =
+    typeof inv.rate === "number" && Number.isFinite(inv.rate)
+      ? inv.rate
+      : null;
+  const rateType = (inv.rateType ?? "").trim().toUpperCase();
+
+  if (rate !== null && rate > 0) {
+    const formattedRate = Number.isInteger(rate)
+      ? String(rate)
+      : rate.toFixed(1).replace(".", ",");
+    if (rateType === "CDI" || rateType === "SELIC" || rateType === "IPCA") {
+      return `${formattedRate}% ${rateType}`;
+    }
+    return `${formattedRate}% a.a.`;
+  }
+
+  if (
+    typeof inv.annualRate === "number" &&
+    Number.isFinite(inv.annualRate) &&
+    inv.annualRate > 0
+  ) {
+    const pct = inv.annualRate <= 1 ? inv.annualRate * 100 : inv.annualRate;
+    return `${pct.toFixed(1).replace(".", ",")}% a.a.`;
+  }
+
+  return "";
+}
+
+async function syncConnectionInvestments(params: {
+  storage: StorageAdapter;
+  pluggyAdapter: PluggyAdapter;
+  credentials: PluggyCredentials;
+  userId: string;
+  connection: PluggyConnectionRecord;
+  now: Date;
+}): Promise<number> {
+  const { storage, pluggyAdapter, credentials, userId, connection, now } =
+    params;
+
+  if (!pluggyAdapter.listInvestments) {
+    return 0;
+  }
+
+  let remoteInvestments: PluggyRemoteInvestment[];
+  try {
+    remoteInvestments = await pluggyAdapter.listInvestments(
+      credentials,
+      connection.pluggyItemId,
+    );
+  } catch (invError) {
+    if (
+      invError instanceof PluggyAdapterError &&
+      invError.code === "PLUGGY_AUTH_FAILED"
+    ) {
+      throw invError;
+    }
+    // Nem todo conector/consentimento Open Finance expõe /investments; segue sem falhar a sync.
+    return 0;
+  }
+
+  const syncedAt = now.toISOString();
+  const upsertInputs: UpsertPluggyReserveStorageInput[] = [];
+
+  for (const [index, inv] of remoteInvestments.entries()) {
+    const rawBalance = inv.balance ?? inv.amount ?? 0;
+    const balanceCents = Math.round(Math.max(0, rawBalance) * 100);
+    const status = (inv.status ?? "").trim().toUpperCase();
+    if (status === "TOTAL_WITHDRAWAL" && balanceCents === 0) {
+      continue;
+    }
+
+    const name = (inv.name || "Reserva Open Finance").trim().slice(0, 80);
+    const institutionName = (
+      inv.institution?.name ||
+      connection.institutionName ||
+      connection.label ||
+      ""
+    )
+      .trim()
+      .slice(0, 80);
+
+    upsertInputs.push({
+      connectionId: connection.id,
+      externalId: inv.id,
+      name,
+      institutionName,
+      investmentType: normalizeReserveInvestmentType(inv.type),
+      investmentSubtype: (inv.subtype ?? "").trim().slice(0, 60),
+      rateLabel: formatInvestmentRateLabel(inv).slice(0, 60),
+      balanceCents,
+      flavor: pickReserveFlavor(institutionName || name, index),
+      syncedAt,
+    });
+  }
+
+  if (upsertInputs.length === 0) {
+    return 0;
+  }
+
+  const synced = await storage.upsertPluggyReservesBulk(
+    userId,
+    upsertInputs,
+    now,
+  );
+  return synced.length;
 }
 
 export interface SyncPluggyConnectionParams {
@@ -952,6 +1155,7 @@ export async function syncPluggyConnection(
     const sortedRules = [...rules].sort(
       (a, b) =>
         b.matchPattern.trim().length - a.matchPattern.trim().length ||
+        (a.userId === userId ? 0 : 1) - (b.userId === userId ? 0 : 1) ||
         b.createdAt.localeCompare(a.createdAt),
     );
     const userCategoryById = new Map(userCategories.map((c) => [c.id, c]));
@@ -1068,9 +1272,15 @@ export async function syncPluggyConnection(
 
         const occurredOn = tx.date.slice(0, 10);
         const rawDescription = (tx.description || tx.merchant?.name || "").trim();
-        const description = (
+        const rawBankDescription = (
           rawDescription || "Lançamento Open Finance"
         ).slice(0, 120);
+        const resolvedDescription =
+          resolveDescriptionFromRules({
+            rawBankDescription,
+            tx,
+            sortedRules,
+          }) ?? rawBankDescription;
 
         let kind: Entry["kind"];
         let cardId: string | null = null;
@@ -1095,23 +1305,25 @@ export async function syncPluggyConnection(
           kind = "income";
           pluggyBillId = tx.creditCardMetadata?.billId ?? null;
           isIgnored = true;
-          ignoreReason = isCreditCardPaymentDescription(description)
+          ignoreReason = isCreditCardPaymentDescription(rawBankDescription)
             ? "credit_card_payment"
             : "credit_card_credit";
         } else if (account.type === "BANK" && tx.type === "DEBIT") {
+          // Débitos na conta bancária (inclusive pagamento da fatura do cartão)
+          // contabilizam nos gastos do mês; os itens individuais da fatura (cardId !== null)
+          // ficam apenas no detalhamento de Faturas, sem dupla contagem.
           kind = "expense";
-          if (isCreditCardPaymentDescription(description)) {
-            isIgnored = true;
-            ignoreReason = "credit_card_payment";
-          }
         } else {
           kind = "income";
-          if (account.type === "BANK" && isRefundDescription(description)) {
+          if (
+            account.type === "BANK" &&
+            isRefundDescription(rawBankDescription)
+          ) {
             isIgnored = true;
             ignoreReason = "refund";
           } else if (
             account.type === "BANK" &&
-            isMicroAccountYieldDescription(description)
+            isMicroAccountYieldDescription(rawBankDescription)
           ) {
             isIgnored = true;
             ignoreReason = "account_yield";
@@ -1123,7 +1335,7 @@ export async function syncPluggyConnection(
             ? await resolveExpenseCategoryId({
                 storage,
                 userId,
-                description,
+                description: rawBankDescription,
                 tx,
                 sortedRules,
                 userCategories,
@@ -1147,7 +1359,8 @@ export async function syncPluggyConnection(
             amountCents,
             occurredOn,
             competencia,
-            description,
+            description: resolvedDescription,
+            originalDescription: rawBankDescription,
             categoryId,
             cardId,
             externalSource: "pluggy",
@@ -1165,13 +1378,20 @@ export async function syncPluggyConnection(
         }
 
         if (existing.manualOverride === true) {
+          const overridePatch: UpdateEntryStoragePatch = {};
           if (existing.pluggyBillId == null && pluggyBillId !== null) {
+            overridePatch.pluggyBillId = pluggyBillId;
+            if (competencia !== existing.competencia) {
+              overridePatch.competencia = competencia;
+            }
+          }
+          if (existing.originalDescription == null) {
+            overridePatch.originalDescription = rawBankDescription;
+          }
+          if (Object.keys(overridePatch).length > 0) {
             entriesToUpdate.push({
               existing,
-              patch: {
-                pluggyBillId,
-                ...(competencia !== existing.competencia ? { competencia } : {}),
-              },
+              patch: overridePatch,
             });
           } else {
             skippedCount += 1;
@@ -1186,10 +1406,14 @@ export async function syncPluggyConnection(
             : null;
         const effectiveIsIgnored = preservedPairReason !== null ? true : isIgnored;
         const effectiveIgnoreReason = preservedPairReason ?? ignoreReason;
+        const nextOriginalDescription =
+          existing.originalDescription ?? rawBankDescription;
 
         const hasChanges =
           amountCents !== existing.amountCents ||
           competencia !== existing.competencia ||
+          resolvedDescription !== existing.description ||
+          nextOriginalDescription !== (existing.originalDescription ?? null) ||
           (pluggyBillId ?? null) !== (existing.pluggyBillId ?? null) ||
           (categoryId ?? null) !== (existing.categoryId ?? null) ||
           Boolean(effectiveIsIgnored) !== Boolean(existing.isIgnored) ||
@@ -1201,6 +1425,8 @@ export async function syncPluggyConnection(
             patch: {
               amountCents,
               competencia,
+              description: resolvedDescription,
+              originalDescription: nextOriginalDescription,
               pluggyBillId,
               categoryId,
               isIgnored: effectiveIsIgnored,
@@ -1239,6 +1465,15 @@ export async function syncPluggyConnection(
       now,
     });
     ignoredCount += transferIgnoredCount;
+
+    await syncConnectionInvestments({
+      storage,
+      pluggyAdapter,
+      credentials,
+      userId,
+      connection,
+      now,
+    });
 
     await storage.updatePluggyConnection(
       userId,

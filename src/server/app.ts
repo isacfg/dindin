@@ -14,6 +14,7 @@ import { createHouseholdRoutes } from "./routes/household.ts";
 import { createMonthsRoutes } from "./routes/months.ts";
 import { createPluggyRoutes } from "./routes/pluggy.ts";
 import { createProfileRoutes } from "./routes/profile.ts";
+import { createReservesRoutes } from "./routes/reserves.ts";
 import { createSessionRoutes } from "./routes/session.ts";
 
 export const DEFAULT_CORS_ORIGINS = [
@@ -124,6 +125,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
   app.route("/api", createEntriesRoutes());
   app.route("/api", createHouseholdRoutes());
   app.route("/api", createPluggyRoutes());
+  app.route("/api", createReservesRoutes());
 
   app.all("/api/*", (c) =>
     c.json(

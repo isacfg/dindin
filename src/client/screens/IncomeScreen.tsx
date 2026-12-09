@@ -28,19 +28,28 @@ import {
   type Category,
   type Competencia,
   type CreateEntryRequest,
+  type CreateReserveRequest,
   type Entry,
   type MascotFlavorId,
   type MonthOwnerScope,
   type MonthSummaryResponse,
   type RecurrenceScope,
+  type ReservesListResponse,
   type ThemeMode,
   type UpdateEntryRequest,
+  type UpdateReserveRequest,
 } from "../../shared/index.ts";
 import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
+import {
+  EntryOriginBanner,
+  formatEntryOriginTag,
+} from "../components/EntryOriginBanner.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { InvoiceCategoryBreakdown } from "../components/InvoiceCategoryBreakdown.tsx";
 import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
+import { ReservesSection } from "../components/ReservesSection.tsx";
 
 export interface IncomeScreenProps {
   summary: MonthSummaryResponse | null;
@@ -74,6 +83,13 @@ export interface IncomeScreenProps {
   onUpdateEntry: (entryId: string, patch: UpdateEntryRequest) => Promise<void>;
   onDeleteEntry: (entryId: string, scope?: RecurrenceScope) => Promise<void>;
   onCopyPreviousIncome: () => Promise<void>;
+  reservesSummary?: ReservesListResponse | null;
+  onCreateReserve?: (input: CreateReserveRequest) => Promise<void>;
+  onUpdateReserve?: (
+    reserveId: string,
+    patch: UpdateReserveRequest,
+  ) => Promise<void>;
+  onDeleteReserve?: (reserveId: string) => Promise<void>;
 }
 
 const RECENT_ENTRIES_LIMIT = 5;
@@ -199,12 +215,18 @@ export function IncomeScreen({
   onUpdateEntry,
   onDeleteEntry,
   onCopyPreviousIncome,
+  reservesSummary = null,
+  onCreateReserve,
+  onUpdateReserve,
+  onDeleteReserve,
 }: IncomeScreenProps) {
   const [showAllEntries, setShowAllEntries] = useState(false);
   const [showIgnoredEntries, setShowIgnoredEntries] = useState(false);
   const [expandedCardIds, setExpandedCardIds] = useState<
     Record<string, boolean>
   >({});
+  const [invoiceCategoryFilterByCard, setInvoiceCategoryFilterByCard] =
+    useState<Record<string, string | null>>({});
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
   const [isCopyingPrevious, setIsCopyingPrevious] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -220,7 +242,8 @@ export function IncomeScreen({
   const [formCardId, setFormCardId] = useState("");
   const [formIsFixed, setFormIsFixed] = useState(false);
   const [formIsIgnored, setFormIsIgnored] = useState(false);
-  const [formApplyCategoryRule, setFormApplyCategoryRule] = useState(false);
+  const [formApplyRule, setFormApplyRule] = useState(false);
+  const [formRestoreOriginal, setFormRestoreOriginal] = useState(false);
   const [formScope, setFormScope] = useState<RecurrenceScope>("single_month");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
@@ -257,6 +280,11 @@ export function IncomeScreen({
   }, [lookupCategories]);
 
   const memberLabels = summary?.memberLabels ?? {};
+  const accountOrigins = summary?.accountOrigins;
+  const hasMixedOrigins =
+    !isDemo &&
+    (pluggyConnectionsCount > 0 ||
+      Boolean(accountOrigins && Object.keys(accountOrigins).length > 0));
   const showOwnerBadge =
     ownerScope === "all" && Object.keys(memberLabels).length > 1;
 
@@ -296,7 +324,8 @@ export function IncomeScreen({
     setFormCardId("");
     setFormIsFixed(false);
     setFormIsIgnored(false);
-    setFormApplyCategoryRule(false);
+    setFormApplyRule(false);
+    setFormRestoreOriginal(false);
     setFormError(null);
     setModal({ kind: "create-income" });
   };
@@ -308,7 +337,8 @@ export function IncomeScreen({
     setFormCategoryId(entry.categoryId ?? "");
     setFormCardId(entry.cardId ?? "");
     setFormIsIgnored(Boolean(entry.isIgnored));
-    setFormApplyCategoryRule(false);
+    setFormApplyRule(false);
+    setFormRestoreOriginal(false);
     setFormScope("single_month");
     setFormError(null);
     setModal({ kind: "edit-entry", entry });
@@ -386,10 +416,29 @@ export function IncomeScreen({
         });
       } else {
         const entry = modal.entry;
+        const trimmedDesc = formDescription.trim();
+        const baselineDesc = (
+          entry.originalDescription ?? entry.description
+        ).trim();
+        const shouldRestore =
+          formRestoreOriginal &&
+          Boolean(entry.originalDescription) &&
+          trimmedDesc === entry.originalDescription?.trim();
+        const isCustomAlias =
+          !shouldRestore &&
+          trimmedDesc.length > 0 &&
+          trimmedDesc !== baselineDesc;
+        const categoryChanged =
+          entry.kind === "expense" &&
+          formCategoryId.length > 0 &&
+          formCategoryId !== (entry.categoryId ?? "");
+
         const patch: UpdateEntryRequest = {
           amountCents,
           occurredOn: formOccurredOn,
-          description: formDescription.trim(),
+          ...(shouldRestore
+            ? { restoreOriginalDescription: true }
+            : { description: trimmedDesc }),
           ...(entry.kind === "expense" && formCategoryId
             ? { categoryId: formCategoryId }
             : {}),
@@ -399,8 +448,18 @@ export function IncomeScreen({
           ...(formIsIgnored !== Boolean(entry.isIgnored)
             ? { isIgnored: formIsIgnored }
             : {}),
-          ...(entry.kind === "expense" && formApplyCategoryRule
+          ...(!isDemo &&
+          entry.externalSource != null &&
+          formApplyRule &&
+          entry.kind === "expense" &&
+          (categoryChanged || !isCustomAlias)
             ? { applyCategoryRule: true }
+            : {}),
+          ...(!isDemo &&
+          entry.externalSource != null &&
+          formApplyRule &&
+          isCustomAlias
+            ? { applyDescriptionRule: true }
             : {}),
           ...(entry.recurrenceId !== null ? { scope: formScope } : {}),
         };
@@ -621,6 +680,11 @@ export function IncomeScreen({
                     const ownerLabel = showOwnerBadge
                       ? memberLabels[entry.userId]
                       : undefined;
+                    const originTag = formatEntryOriginTag(
+                      entry,
+                      accountOrigins,
+                      { showManual: hasMixedOrigins },
+                    );
                     return (
                       <li key={entry.id}>
                         <button
@@ -650,6 +714,7 @@ export function IncomeScreen({
                             </div>
                             <p className="text-[11px] font-medium text-white/75">
                               {formatShortBrDate(entry.occurredOn)}
+                              {originTag ? ` · ${originTag}` : ""}
                             </p>
                           </div>
                           <span className="ml-3 shrink-0 text-[13px] font-semibold text-[#2CE08B] tabular-nums">
@@ -847,83 +912,126 @@ export function IncomeScreen({
                           </div>
                         </button>
 
-                        {isExpanded && (
-                          <div className="border-t border-border bg-ground/60 px-[14px] py-2">
-                            <ul className="flex flex-col divide-y divide-border">
-                              {invoice.items.map(
-                                ({ entry, category, isFixed }) => {
-                                  const dotColor = category
-                                    ? CATEGORY_FLAVORS[category.flavor][theme]
-                                        .color
-                                    : "var(--dindin-ink-soft)";
-                                  const ownerLabel = showOwnerBadge
-                                    ? memberLabels[entry.userId]
-                                    : undefined;
-                                  return (
-                                    <li key={entry.id}>
-                                      <button
-                                        type="button"
-                                        onClick={() => openEditEntryModal(entry)}
-                                        className="flex w-full items-center justify-between py-2 text-left transition-opacity hover:opacity-80"
-                                      >
-                                        <div className="min-w-0 pr-3">
-                                          <div className="flex items-center gap-2">
-                                            <span
-                                              className="h-2 w-2 shrink-0 rounded-full"
-                                              style={{
-                                                backgroundColor: dotColor,
-                                              }}
-                                              aria-hidden="true"
-                                            />
-                                            <span className="truncate text-[13px] font-semibold text-ink">
-                                              {entry.description}
-                                            </span>
-                                            {ownerLabel && (
-                                              <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                                {ownerLabel}
-                                              </span>
-                                            )}
-                                            {isFixed && (
-                                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                                <Repeat
-                                                  className="h-2.5 w-2.5"
-                                                  strokeWidth={2.2}
-                                                />
-                                                Fixo
-                                              </span>
-                                            )}
-                                          </div>
-                                          <p className="mt-0.5 pl-4 text-[11px] font-medium text-ink-muted">
-                                            {category?.name ?? "Gasto"} ·{" "}
-                                            {formatShortBrDate(entry.occurredOn)}
-                                          </p>
-                                        </div>
-                                        <span className="shrink-0 text-[13px] font-semibold text-ink tabular-nums">
-                                          {formatCurrencyBRL(entry.amountCents)}
-                                        </span>
-                                      </button>
-                                    </li>
-                                  );
-                                },
-                              )}
-                            </ul>
+                        {isExpanded && (() => {
+                          const rawFilter =
+                            invoiceCategoryFilterByCard[invoice.card.id] ?? null;
+                          const hasFilterMatch =
+                            rawFilter !== null &&
+                            invoice.items.some(
+                              ({ category }) =>
+                                category !== null &&
+                                category.name.trim().toLowerCase() === rawFilter,
+                            );
+                          const activeCategoryFilter = hasFilterMatch
+                            ? rawFilter
+                            : null;
+                          const visibleItems = activeCategoryFilter
+                            ? invoice.items.filter(
+                                ({ category }) =>
+                                  category !== null &&
+                                  category.name.trim().toLowerCase() ===
+                                    activeCategoryFilter,
+                              )
+                            : invoice.items;
 
-                            {onAddToInvoice && (
-                              <div className="mt-2 border-t border-border pt-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onAddToInvoice(invoice.card.id)
-                                  }
-                                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-accent-limao-soft px-3 py-2 text-[12px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
-                                >
-                                  <Plus className="h-3.5 w-3.5" strokeWidth={2.4} />
-                                  <span>Adicionar na fatura</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )}
+                          return (
+                            <div className="border-t border-border bg-ground/60 px-[14px] py-2">
+                              <InvoiceCategoryBreakdown
+                                breakdown={invoice.categoryBreakdown}
+                                totalCents={invoice.totalCents}
+                                theme={theme}
+                                selectedCategoryKey={activeCategoryFilter}
+                                onSelectCategoryKey={(nextKey) =>
+                                  setInvoiceCategoryFilterByCard((prev) => ({
+                                    ...prev,
+                                    [invoice.card.id]: nextKey,
+                                  }))
+                                }
+                              />
+
+                              <ul className="flex flex-col divide-y divide-border">
+                                {visibleItems.map(
+                                  ({ entry, category, isFixed }) => {
+                                    const dotColor = category
+                                      ? CATEGORY_FLAVORS[category.flavor][theme]
+                                          .color
+                                      : "var(--dindin-ink-soft)";
+                                    const ownerLabel = showOwnerBadge
+                                      ? memberLabels[entry.userId]
+                                      : undefined;
+                                    return (
+                                      <li key={entry.id}>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            openEditEntryModal(entry)
+                                          }
+                                          className="flex w-full items-center justify-between py-2 text-left transition-opacity hover:opacity-80"
+                                        >
+                                          <div className="min-w-0 pr-3">
+                                            <div className="flex items-center gap-2">
+                                              <span
+                                                className="h-2 w-2 shrink-0 rounded-full"
+                                                style={{
+                                                  backgroundColor: dotColor,
+                                                }}
+                                                aria-hidden="true"
+                                              />
+                                              <span className="truncate text-[13px] font-semibold text-ink">
+                                                {entry.description}
+                                              </span>
+                                              {ownerLabel && (
+                                                <span className="inline-flex shrink-0 items-center rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                  {ownerLabel}
+                                                </span>
+                                              )}
+                                              {isFixed && (
+                                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-frost px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                  <Repeat
+                                                    className="h-2.5 w-2.5"
+                                                    strokeWidth={2.2}
+                                                  />
+                                                  Fixo
+                                                </span>
+                                              )}
+                                            </div>
+                                            <p className="mt-0.5 pl-4 text-[11px] font-medium text-ink-muted">
+                                              {category?.name ?? "Gasto"} ·{" "}
+                                              {formatShortBrDate(
+                                                entry.occurredOn,
+                                              )}
+                                            </p>
+                                          </div>
+                                          <span className="shrink-0 text-[13px] font-semibold text-ink tabular-nums">
+                                            {formatCurrencyBRL(entry.amountCents)}
+                                          </span>
+                                        </button>
+                                      </li>
+                                    );
+                                  },
+                                )}
+                              </ul>
+
+                              {onAddToInvoice && (
+                                <div className="mt-2 border-t border-border pt-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onAddToInvoice(invoice.card.id)
+                                    }
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-accent-limao-soft px-3 py-2 text-[12px] font-semibold text-accent-limao-text transition-opacity hover:opacity-85"
+                                  >
+                                    <Plus
+                                      className="h-3.5 w-3.5"
+                                      strokeWidth={2.4}
+                                    />
+                                    <span>Adicionar na fatura</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })}
@@ -988,6 +1096,18 @@ export function IncomeScreen({
                 </div>
               )}
             </section>
+
+            {/* Reservas & Cofrinhos (Pluggy /investments + manuais) */}
+            {(reservesSummary !== null || onCreateReserve) && (
+              <ReservesSection
+                reservesSummary={reservesSummary}
+                theme={theme}
+                ownerScope={ownerScope}
+                onCreateReserve={onCreateReserve}
+                onUpdateReserve={onUpdateReserve}
+                onDeleteReserve={onDeleteReserve}
+              />
+            )}
 
             {/* Últimos lançamentos */}
             <section>
@@ -1078,11 +1198,19 @@ export function IncomeScreen({
                                   </span>
                                 )}
                               </div>
-                              <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
-                                {entry.kind === "income"
-                                  ? "Renda"
-                                  : `${category?.name ?? "Gasto"}${card ? ` · ${card.name}` : ""}`}{" "}
-                                · {formatShortBrDate(entry.occurredOn)}
+                              <p className="mt-0.5 truncate text-[11px] font-medium text-ink-muted">
+                                {[
+                                  entry.kind === "income"
+                                    ? "Renda"
+                                    : `${category?.name ?? "Gasto"}${card ? ` · ${card.name}` : ""}`,
+                                  formatEntryOriginTag(entry, accountOrigins, {
+                                    showManual: hasMixedOrigins,
+                                    skipIfEquals: card?.name,
+                                  }),
+                                  formatShortBrDate(entry.occurredOn),
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </p>
                             </div>
                           </div>
@@ -1305,6 +1433,23 @@ export function IncomeScreen({
               onSubmit={(event) => void handleSubmitModal(event)}
               className="mt-4 flex flex-col gap-3.5"
             >
+              {modal.kind === "edit-entry" && (
+                <EntryOriginBanner
+                  entry={modal.entry}
+                  accountOrigins={accountOrigins}
+                  cardName={
+                    modal.entry.cardId
+                      ? cardById.get(modal.entry.cardId)?.name
+                      : undefined
+                  }
+                  ownerLabel={
+                    showOwnerBadge
+                      ? memberLabels[modal.entry.userId]
+                      : undefined
+                  }
+                />
+              )}
+
               <div>
                 <label
                   htmlFor="income-modal-amount"
@@ -1349,10 +1494,34 @@ export function IncomeScreen({
                     onChange={(event) => {
                       setFormError(null);
                       setFormDescription(event.target.value);
+                      setFormRestoreOriginal(false);
                     }}
                     className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-muted"
                   />
                 </div>
+                {modal.kind === "edit-entry" &&
+                  modal.entry.originalDescription &&
+                  modal.entry.originalDescription.trim() !==
+                    formDescription.trim() && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                      <span className="min-w-0 truncate">
+                        Extrato: {modal.entry.originalDescription}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormDescription(
+                            modal.entry.originalDescription ?? "",
+                          );
+                          setFormRestoreOriginal(true);
+                          setFormError(null);
+                        }}
+                        className="shrink-0 font-semibold text-accent-limao-text hover:underline"
+                      >
+                        Restaurar
+                      </button>
+                    </div>
+                  )}
               </div>
 
               {modal.kind === "edit-entry" &&
@@ -1435,26 +1604,46 @@ export function IncomeScreen({
                         </select>
                       </div>
                     </div>
-
-                    {!isDemo &&
-                      (modal.entry.externalSource != null ||
-                        pluggyConnectionsCount > 0) && (
-                        <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
-                          <input
-                            type="checkbox"
-                            checked={formApplyCategoryRule}
-                            onChange={(event) =>
-                              setFormApplyCategoryRule(event.target.checked)
-                            }
-                            className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
-                          />
-                          <span>
-                            Lembrar esta categoria para este estabelecimento
-                          </span>
-                        </label>
-                      )}
                   </>
                 )}
+
+              {modal.kind === "edit-entry" &&
+                !isDemo &&
+                modal.entry.externalSource != null &&
+                (() => {
+                  const trimmedDesc = formDescription.trim();
+                  const baselineDesc = (
+                    modal.entry.originalDescription ?? modal.entry.description
+                  ).trim();
+                  const isCustomAlias =
+                    trimmedDesc.length > 0 && trimmedDesc !== baselineDesc;
+                  const categoryChanged =
+                    modal.entry.kind === "expense" &&
+                    formCategoryId.length > 0 &&
+                    formCategoryId !== (modal.entry.categoryId ?? "");
+                  const label =
+                    modal.entry.kind === "income"
+                      ? "Lembrar este nome para próximos lançamentos iguais"
+                      : isCustomAlias && categoryChanged
+                        ? "Lembrar nome e categoria para lançamentos iguais"
+                        : isCustomAlias
+                          ? "Lembrar este nome para próximos lançamentos iguais"
+                          : "Lembrar esta categoria para este estabelecimento";
+
+                  return (
+                    <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
+                      <input
+                        type="checkbox"
+                        checked={formApplyRule}
+                        onChange={(event) =>
+                          setFormApplyRule(event.target.checked)
+                        }
+                        className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  );
+                })()}
 
               <div>
                 <label
@@ -1542,7 +1731,7 @@ export function IncomeScreen({
                         Ignorar nos totais
                       </span>
                       <span className="mt-0.5 block text-[11px] font-medium text-ink-muted">
-                        Transferência própria ou pagamento de fatura
+                        Transferência própria ou estorno
                       </span>
                     </span>
                   </span>

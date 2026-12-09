@@ -8,6 +8,9 @@ import {
   deleteCardResponseSchema,
   deleteCategoryResponseSchema,
   deleteEntryResponseSchema,
+  deletePluggyConnectionResponseSchema,
+  deletePluggyRuleResponseSchema,
+  deleteReserveResponseSchema,
   healthResponseSchema,
   householdResponseSchema,
   leaveHouseholdResponseSchema,
@@ -19,9 +22,9 @@ import {
   pluggyRulesListResponseSchema,
   pluggySyncResponseSchema,
   profileResponseSchema,
+  reserveResponseSchema,
+  reservesListResponseSchema,
   updateEntryResponseSchema,
-  deletePluggyConnectionResponseSchema,
-  deletePluggyRuleResponseSchema,
   type CardResponse,
   type CardsListResponse,
   type CategoriesListResponse,
@@ -33,11 +36,13 @@ import {
   type CreateEntryRequest,
   type CreateHouseholdRequest,
   type CreatePluggyConnectionRequest,
+  type CreateReserveRequest,
   type DeleteCardResponse,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
   type DeletePluggyConnectionResponse,
   type DeletePluggyRuleResponse,
+  type DeleteReserveResponse,
   type Entry,
   type HealthResponse,
   type HouseholdResponse,
@@ -54,12 +59,15 @@ import {
   type PluggySyncResponse,
   type Profile,
   type RecurrenceScope,
+  type ReserveResponse,
+  type ReservesListResponse,
   type UpdateCardRequest,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
   type UpdatePluggyAccountRequest,
   type UpdatePluggyConnectionRequest,
   type UpdateProfileRequest,
+  type UpdateReserveRequest,
 } from "../../shared/index.ts";
 
 export interface ApiClient {
@@ -149,6 +157,23 @@ export interface ApiClient {
     token: string,
     ruleId: string,
   ): Promise<DeletePluggyRuleResponse>;
+  listReserves?(
+    token: string,
+    ownerScope?: MonthOwnerScope,
+  ): Promise<ReservesListResponse>;
+  createReserve?(
+    token: string,
+    input: CreateReserveRequest,
+  ): Promise<ReserveResponse>;
+  updateReserve?(
+    token: string,
+    reserveId: string,
+    patch: UpdateReserveRequest,
+  ): Promise<ReserveResponse>;
+  deleteReserve?(
+    token: string,
+    reserveId: string,
+  ): Promise<DeleteReserveResponse>;
 }
 
 export class ApiClientError extends Error {
@@ -653,6 +678,66 @@ function createApiClientFromTransport(
         token,
       );
       return deletePluggyRuleResponseSchema.parse(payload);
+    },
+
+    async listReserves(
+      token: string,
+      ownerScope?: MonthOwnerScope,
+    ): Promise<ReservesListResponse> {
+      const suffix = ownerScope
+        ? `?owner=${encodeURIComponent(ownerScope)}`
+        : "";
+      const payload = await requestJson(
+        `/api/reserves${suffix}`,
+        { method: "GET" },
+        token,
+      );
+      return reservesListResponseSchema.parse(payload);
+    },
+
+    async createReserve(
+      token: string,
+      input: CreateReserveRequest,
+    ): Promise<ReserveResponse> {
+      const payload = await requestJson(
+        "/api/reserves",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        },
+        token,
+      );
+      return reserveResponseSchema.parse(payload);
+    },
+
+    async updateReserve(
+      token: string,
+      reserveId: string,
+      patch: UpdateReserveRequest,
+    ): Promise<ReserveResponse> {
+      const payload = await requestJson(
+        `/api/reserves/${encodeURIComponent(reserveId)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+        token,
+      );
+      return reserveResponseSchema.parse(payload);
+    },
+
+    async deleteReserve(
+      token: string,
+      reserveId: string,
+    ): Promise<DeleteReserveResponse> {
+      const payload = await requestJson(
+        `/api/reserves/${encodeURIComponent(reserveId)}`,
+        { method: "DELETE" },
+        token,
+      );
+      return deleteReserveResponseSchema.parse(payload);
     },
   };
 }

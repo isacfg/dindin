@@ -327,13 +327,15 @@ describe("Seam 1 · Resumo Mensal por Competência (GET /api/months/:month)", ()
 
     const body = (await res.json()) as MonthSummaryResponse;
     expect(body.incomeCents).toBe(520000);
-    expect(body.expenseCents).toBe(336000);
-    expect(body.sobraCents).toBe(184000);
+    // Apenas gastos fora do cartão somam no total (1550 + 780 + 280 + 120 = 2730);
+    // os 5 itens no cartão (630) ficam exclusivamente em Faturas
+    expect(body.expenseCents).toBe(273000);
+    expect(body.sobraCents).toBe(247000);
     expect(body.incomeCount).toBe(2);
-    expect(body.expenseCount).toBe(10);
+    expect(body.expenseCount).toBe(5);
     expect(body.status).toBe("positive");
-    expect(body.committedPercent).toBe(65);
-    expect(body.freePercent).toBe(35);
+    expect(body.committedPercent).toBe(53);
+    expect(body.freePercent).toBe(47);
     expect(body.exceededPercent).toBe(0);
 
     expect(
@@ -345,11 +347,10 @@ describe("Seam 1 · Resumo Mensal por Competência (GET /api/months/:month)", ()
         }) => [item.category.name, item.amountCents, item.percentOfExpenses],
       ),
     ).toEqual([
-      ["Moradia", 155000, 46],
-      ["Mercado", 78000, 23],
-      ["Transporte", 42000, 13],
-      ["Lazer", 36000, 11],
-      ["Assinaturas", 25000, 7],
+      ["Moradia", 155000, 57],
+      ["Mercado", 78000, 29],
+      ["Transporte", 28000, 10],
+      ["Lazer", 12000, 4],
     ]);
 
     expect(
@@ -363,16 +364,15 @@ describe("Seam 1 · Resumo Mensal por Competência (GET /api/months/:month)", ()
     ).toEqual([
       ["goiaba", 155000, 30],
       ["maracuja", 78000, 15],
-      ["ceu", 42000, 8],
-      ["acai", 36000, 7],
-      ["cupuacu", 25000, 5],
-      ["limao", 184000, 35],
+      ["ceu", 28000, 5],
+      ["acai", 12000, 2],
+      ["limao", 247000, 48],
     ]);
 
     expect(body.closing).toEqual({
-      dailyAverageCents: 56000,
-      committedPercent: 65,
-      projectedSobraCents: 184000,
+      dailyAverageCents: 45500,
+      committedPercent: 53,
+      projectedSobraCents: 247000,
     });
 
     expect(body.invoices).toHaveLength(1);

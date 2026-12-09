@@ -367,8 +367,9 @@ describe("Seam 1 · Visão de Casal: Households e Filtro (?owner=all|me|partner)
       "user-julia": "Julia",
     });
     expect(coupleBody.incomeCents).toBe(700000);
-    expect(coupleBody.expenseCents).toBe(255000);
-    expect(coupleBody.sobraCents).toBe(445000);
+    // Streaming (R$ 50) está no cartão Inter Julia -> fica só na fatura, não soma no total de gastos
+    expect(coupleBody.expenseCents).toBe(250000);
+    expect(coupleBody.sobraCents).toBe(450000);
     expect(coupleBody.categories).toHaveLength(5);
 
     // Moradia aparece UMA única vez somando Ryan (1200) + Julia (800) = 2000
@@ -407,8 +408,8 @@ describe("Seam 1 · Visão de Casal: Households e Filtro (?owner=all|me|partner)
     expect(await partnerRes.json()).toMatchObject({
       ownerScope: "partner",
       incomeCents: 300000,
-      expenseCents: 85000,
-      sobraCents: 215000,
+      expenseCents: 80000,
+      sobraCents: 220000,
     });
 
     // Isolamento total contra 3º usuário fora do casal

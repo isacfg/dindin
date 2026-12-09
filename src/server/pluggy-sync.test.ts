@@ -204,7 +204,9 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(syncBody1.syncedConnections).toBe(1);
     expect(syncBody1.createdCount).toBe(5);
     expect(syncBody1.updatedCount).toBe(0);
-    expect(syncBody1.ignoredCount).toBe(2);
+    // Apenas o crédito "Pagamento recebido" na conta CREDIT é ignorado; o débito
+    // do pagamento da fatura na conta BANK conta normalmente nos gastos do mês.
+    expect(syncBody1.ignoredCount).toBe(1);
     expect(syncBody1.results[0]?.skippedCount).toBe(1);
 
     // 2ª sincronização imediata -> idempotente (zero duplicidade, zero updates)
@@ -217,39 +219,37 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(syncBody2.createdCount).toBe(0);
     expect(syncBody2.updatedCount).toBe(0);
 
-    // Competência 2026-12: apenas Salário (5000,00) + 2 transações ignoradas em ignoredEntries
+    // Competência 2026-12: Salário (5000,00) + Pagamento Fatura Cartão Nubank (1000,00) na conta BANK;
+    // crédito "Pagamento recebido" na conta CREDIT permanece ignorado em ignoredEntries
     const decRes = await app.request("/api/months/2026-12", {
       headers: { Authorization: "Bearer token-ryan" },
     });
     expect(decRes.status).toBe(200);
     const decSummary = (await decRes.json()) as MonthSummaryResponse;
     expect(decSummary.incomeCents).toBe(500000);
-    expect(decSummary.expenseCents).toBe(0);
+    expect(decSummary.expenseCents).toBe(100000);
     expect(decSummary.incomeCount).toBe(1);
-    expect(decSummary.expenseCount).toBe(0);
-    expect(decSummary.entries).toHaveLength(1);
-    expect(decSummary.ignoredEntries).toHaveLength(2);
+    expect(decSummary.expenseCount).toBe(1);
+    expect(decSummary.entries).toHaveLength(2);
+    expect(decSummary.ignoredEntries).toHaveLength(1);
     expect(
       decSummary.ignoredEntries.every(
         (e) => e.isIgnored === true && e.ignoreReason === "credit_card_payment",
       ),
     ).toBe(true);
 
-    // Competência 2027-01 (vencimento da fatura): compras do cartão caem aqui!
+    // Competência 2027-01 (vencimento da fatura): compras do cartão ficam só na Fatura (não somam em expenseCents)
     const janRes = await app.request("/api/months/2027-01", {
       headers: { Authorization: "Bearer token-ryan" },
     });
     expect(janRes.status).toBe(200);
     const janSummary = (await janRes.json()) as MonthSummaryResponse;
-    expect(janSummary.expenseCents).toBe(29500);
-    expect(janSummary.expenseCount).toBe(2);
+    expect(janSummary.expenseCents).toBe(0);
+    expect(janSummary.expenseCount).toBe(0);
     expect(janSummary.invoices).toHaveLength(1);
     expect(janSummary.invoices[0]?.totalCents).toBe(29500);
     expect(janSummary.invoices[0]?.items).toHaveLength(2);
-    expect(janSummary.categoryBreakdown.map((c) => c.category.name)).toEqual([
-      "Mercado",
-      "Transporte",
-    ]);
+    expect(janSummary.categoryBreakdown).toEqual([]);
   });
 
   it("detecta transferência interna (Pix ±1 dia entre contas BANK do casal), usa fallback Outros (Cupuaçu) e trata conexão inexistente/erro", async () => {
@@ -446,12 +446,12 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
         type: "DEBIT",
       },
       {
-        id: "tx-fatura-false-pos",
+        id: "tx-yield-false-pos",
         accountId: "acc-ryan-bank",
         date: "2026-12-09T10:00:00.000Z",
-        description: "Pagamento Fatura Loja",
+        description: "Rendimentos Conta",
         amount: 120.0,
-        type: "DEBIT",
+        type: "CREDIT",
       },
     ]);
 
@@ -469,11 +469,11 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     const drogasilEntry = month1.entries.find((e) =>
       e.description.includes("Drogasil"),
     )!;
-    const faturaEntry = month1.ignoredEntries.find((e) =>
-      e.description.includes("Pagamento Fatura"),
+    const yieldEntry = month1.ignoredEntries.find((e) =>
+      e.description.includes("Rendimentos Conta"),
     )!;
     expect(drogasilEntry).toBeDefined();
-    expect(faturaEntry).toBeDefined();
+    expect(yieldEntry).toBeDefined();
 
     const mercado = month1.categories.find((c) => c.name === "Mercado")!;
     const lazer = month1.categories.find((c) => c.name === "Lazer")!;
@@ -499,7 +499,7 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(patchedCat.manualOverride).toBe(true);
 
     // Desmarca isIgnored manualmente no outro lançamento
-    const patchIgnoreRes = await app.request(`/api/entries/${faturaEntry.id}`, {
+    const patchIgnoreRes = await app.request(`/api/entries/${yieldEntry.id}`, {
       method: "PATCH",
       headers: {
         Authorization: "Bearer token-ryan",
@@ -535,12 +535,12 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
         type: "DEBIT",
       },
       {
-        id: "tx-fatura-false-pos",
+        id: "tx-yield-false-pos",
         accountId: "acc-ryan-bank",
         date: "2026-12-09T10:00:00.000Z",
-        description: "Pagamento Fatura Loja",
+        description: "Rendimentos Conta",
         amount: 120.0,
-        type: "DEBIT",
+        type: "CREDIT",
       },
       {
         id: "tx-drogasil-2",
@@ -568,7 +568,7 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
       (e) => e.id === drogasilEntry.id,
     )!;
     const preservedUnignored = month2.entries.find(
-      (e) => e.id === faturaEntry.id,
+      (e) => e.id === yieldEntry.id,
     )!;
     const autoCategorizedDrogasil2 = month2.entries.find((e) =>
       e.description.includes("DROGASIL FILIAL 42"),
@@ -1355,7 +1355,8 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
       decMonth.ignoredEntries?.filter((e) => e.ignoreReason === "account_yield"),
     ).toHaveLength(2);
 
-    // 2. MERCADOLIVRE não cai em Mercado (vai para Outros)
+    // 2. MERCADOLIVRE no cartão não cai em Mercado (fica classificado como Outros na fatura)
+    //    e NÃO infla o categoryBreakdown / total de gastos do mês
     const decByCat = new Map(
       decMonth.categoryBreakdown.map((item) => [
         item.category.name,
@@ -1363,11 +1364,14 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
       ]),
     );
     expect(decByCat.get("Mercado")).toBeUndefined();
-    expect(decByCat.get("Outros")).toBe(10000);
+    expect(decByCat.get("Outros")).toBeUndefined();
+    expect(decMonth.expenseCents).toBe(0);
+    expect(decMonth.invoices[0]?.items[0]?.category?.name).toBe("Outros");
 
     // 3. Fatura fechada de Dezembro = R$ 100,00; compra pós-fechamento (billId null) = Janeiro R$ 33,90
     expect(decMonth.invoices[0]?.totalCents).toBe(10000);
     expect(janMonth.invoices[0]?.totalCents).toBe(3390);
+    expect(janMonth.expenseCents).toBe(0);
   });
 
   it("ignora Reembolso/Estorno de transferência na Renda e cancela automaticamente o débito correspondente (0 a 15 dias) sem inflar gastos", async () => {
@@ -1510,5 +1514,258 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     const secondSync = (await secondSyncRes.json()) as PluggySyncResponse;
     expect(secondSync.createdCount).toBe(0);
     expect(secondSync.updatedCount).toBe(0);
+  });
+
+  it("preserva originalDescription, aprende regras de apelido (gastos e Pix recebidos), aplica em lote e permite restaurar nome original", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+
+    const meRes = await app.request("/api/me", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    const me = (await meRes.json()) as {
+      categories: Array<{ id: string; name: string }>;
+    };
+    const lazerId = me.categories.find((c) => c.name === "Lazer")!.id;
+
+    pluggyAdapter.registerCredentials("cid-alias", "sec-alias");
+    pluggyAdapter.seedItem({
+      id: "item-alias",
+      connector: { id: 10, name: "Mercado Pago" },
+    });
+    pluggyAdapter.seedAccounts("item-alias", [
+      {
+        id: "acc-alias-bank",
+        itemId: "item-alias",
+        type: "BANK",
+        subtype: "CHECKING_ACCOUNT",
+        name: "Mercado Pago",
+        number: "0560-5",
+        balance: 500,
+        currencyCode: "BRL",
+      },
+    ]);
+
+    const rawExpenseDesc = "Pagamento com Pix MATHEUS KLLEBER DA SILVA NOGUEIRA";
+    const rawIncomeDesc = "Pix recebido CLEIDE FERREIRA";
+
+    pluggyAdapter.seedTransactions("acc-alias-bank", [
+      {
+        id: "tx-alias-exp-1",
+        accountId: "acc-alias-bank",
+        date: "2026-12-02T14:00:00.000Z",
+        description: rawExpenseDesc,
+        amount: 45.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-alias-exp-2",
+        accountId: "acc-alias-bank",
+        date: "2026-12-09T14:00:00.000Z",
+        description: rawExpenseDesc,
+        amount: 45.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-alias-inc-1",
+        accountId: "acc-alias-bank",
+        date: "2026-12-03T10:00:00.000Z",
+        description: rawIncomeDesc,
+        amount: 150.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    const connRes = await app.request("/api/pluggy/connections", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        label: "Mercado Pago",
+        pluggyClientId: "cid-alias",
+        pluggyClientSecret: "sec-alias",
+        pluggyItemId: "item-alias",
+      }),
+    });
+    expect(connRes.status).toBe(201);
+
+    await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+
+    const initialMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+
+    const exp1 = initialMonth.entries.find(
+      (e) => e.externalId === "tx-alias-exp-1",
+    )!;
+    const inc1 = initialMonth.entries.find(
+      (e) => e.externalId === "tx-alias-inc-1",
+    )!;
+    expect(exp1.originalDescription).toBe(rawExpenseDesc);
+    expect(inc1.originalDescription).toBe(rawIncomeDesc);
+    expect(exp1.pluggyAccountId).toBeTruthy();
+    expect(initialMonth.accountOrigins?.[exp1.pluggyAccountId!]).toEqual({
+      name: "Mercado Pago",
+      type: "BANK",
+      numberMask: "0560-5",
+    });
+
+    // 1. Renomeia + categoriza o gasto 1 com "Lembrar nome e categoria" -> aplica imediatamente ao gasto 2 também!
+    const patchExpRes = await app.request(`/api/entries/${exp1.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        description: "Barbearia Matheus",
+        categoryId: lazerId,
+        applyCategoryRule: true,
+        applyDescriptionRule: true,
+      }),
+    });
+    expect(patchExpRes.status).toBe(200);
+    const patchedExp = ((await patchExpRes.json()) as { entry: Entry }).entry;
+    expect(patchedExp.description).toBe("Barbearia Matheus");
+    expect(patchedExp.originalDescription).toBe(rawExpenseDesc);
+    expect(patchedExp.categoryId).toBe(lazerId);
+
+    // 2. Renomeia o Pix recebido (entrada sem categoria) com applyDescriptionRule
+    const patchIncRes = await app.request(`/api/entries/${inc1.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        description: "Mãe",
+        applyDescriptionRule: true,
+      }),
+    });
+    expect(patchIncRes.status).toBe(200);
+    const patchedInc = ((await patchIncRes.json()) as { entry: Entry }).entry;
+    expect(patchedInc.description).toBe("Mãe");
+    expect(patchedInc.originalDescription).toBe(rawIncomeDesc);
+
+    // Verifica que o gasto 2 já recebeu o apelido e categoria imediatamente
+    const afterPatchMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+    const exp2After = afterPatchMonth.entries.find(
+      (e) => e.externalId === "tx-alias-exp-2",
+    )!;
+    expect(exp2After.description).toBe("Barbearia Matheus");
+    expect(exp2After.originalDescription).toBe(rawExpenseDesc);
+    expect(exp2After.categoryId).toBe(lazerId);
+
+    // Verifica regras aprendidas em GET /api/pluggy/rules
+    const rulesRes = await app.request("/api/pluggy/rules", {
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(rulesRes.status).toBe(200);
+    const rulesData = (await rulesRes.json()) as PluggyRulesListResponse;
+    const expRule = rulesData.rules.find((r) => r.matchPattern === rawExpenseDesc);
+    const incRule = rulesData.rules.find((r) => r.matchPattern === rawIncomeDesc);
+    expect(expRule?.categoryId).toBe(lazerId);
+    expect(expRule?.categoryName).toBe("Lazer");
+    expect(expRule?.customDescription).toBe("Barbearia Matheus");
+    expect(incRule?.categoryId).toBeNull();
+    expect(incRule?.customDescription).toBe("Mãe");
+
+    // 3. Próxima sincronização com novos lançamentos aplica apelido e categoria automaticamente
+    pluggyAdapter.seedTransactions("acc-alias-bank", [
+      {
+        id: "tx-alias-exp-1",
+        accountId: "acc-alias-bank",
+        date: "2026-12-02T14:00:00.000Z",
+        description: rawExpenseDesc,
+        amount: 45.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-alias-exp-2",
+        accountId: "acc-alias-bank",
+        date: "2026-12-09T14:00:00.000Z",
+        description: rawExpenseDesc,
+        amount: 45.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-alias-exp-3",
+        accountId: "acc-alias-bank",
+        date: "2026-12-12T14:00:00.000Z",
+        description: rawExpenseDesc,
+        amount: 50.0,
+        type: "DEBIT",
+      },
+      {
+        id: "tx-alias-inc-1",
+        accountId: "acc-alias-bank",
+        date: "2026-12-03T10:00:00.000Z",
+        description: rawIncomeDesc,
+        amount: 150.0,
+        type: "CREDIT",
+      },
+      {
+        id: "tx-alias-inc-2",
+        accountId: "acc-alias-bank",
+        date: "2026-12-13T10:00:00.000Z",
+        description: rawIncomeDesc,
+        amount: 200.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+
+    const afterSyncMonth = (await (
+      await app.request("/api/months/2026-12", {
+        headers: { Authorization: "Bearer token-ryan" },
+      })
+    ).json()) as MonthSummaryResponse;
+    const exp3 = afterSyncMonth.entries.find(
+      (e) => e.externalId === "tx-alias-exp-3",
+    )!;
+    const inc2 = afterSyncMonth.entries.find(
+      (e) => e.externalId === "tx-alias-inc-2",
+    )!;
+    expect(exp3.description).toBe("Barbearia Matheus");
+    expect(exp3.originalDescription).toBe(rawExpenseDesc);
+    expect(exp3.categoryId).toBe(lazerId);
+    expect(inc2.description).toBe("Mãe");
+    expect(inc2.originalDescription).toBe(rawIncomeDesc);
+
+    // 4. Restaurar nome original devolve o texto cru do banco
+    const restoreRes = await app.request(`/api/entries/${exp1.id}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer token-ryan",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ restoreOriginalDescription: true }),
+    });
+    expect(restoreRes.status).toBe(200);
+    const restored = ((await restoreRes.json()) as { entry: Entry }).entry;
+    expect(restored.description).toBe(rawExpenseDesc);
+    expect(restored.originalDescription).toBe(rawExpenseDesc);
   });
 });

@@ -395,7 +395,7 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
       "Jan 2027",
     );
     expect(screen.getByTestId("demo-sobra-value")).toHaveTextContent(
-      "R$ 2.800,00",
+      "R$ 3.050,00",
     );
     await user.click(screen.getByRole("button", { name: /Mês anterior/i }));
     await user.click(screen.getByRole("button", { name: /Mês anterior/i }));
@@ -434,7 +434,7 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
     await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /Entrar no dindin/i }),
+        screen.getByRole("button", { name: /Começar meu mês/i }),
       ).toBeInTheDocument();
     });
   });
@@ -770,5 +770,278 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
       .find((el) => el.getAttribute("data-category-name") === "Lazer");
     await user.click(within(lazerRow!).getByRole("button", { name: /Lazer/i }));
     expect(within(lazerRow!).getByText("PG *NUVEM ZAIN")).toBeInTheDocument();
+  });
+
+  it("exibe gastos por categoria dentro da Fatura expandida no Painel, filtra por categoria e permite categorizar itens direto da fatura sem alterar o total do mês", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storageAdapter, storage } =
+      await createSeededHarness();
+
+    const [outrosCat] = await storageAdapter.createCategories(
+      "user-ana",
+      [
+        {
+          name: "Outros",
+          icon: "tag",
+          flavor: "cupuacu",
+          isDefault: false,
+          sortOrder: 99,
+        },
+      ],
+      FIXED_NOW,
+    );
+    const existingCats = await storageAdapter.listCategories("user-ana");
+    const catByName = new Map(existingCats.map((c) => [c.name, c.id]));
+
+    const card = await storageAdapter.createCard(
+      "user-ana",
+      { name: "Nubank", color: "acai" },
+      FIXED_NOW,
+    );
+
+    // 2 compras na Fatura Nubank: 1 em Outros (R$ 120) e 1 em Mercado (R$ 180) -> total fatura R$ 300
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 12000,
+        occurredOn: "2026-12-10",
+        competencia: "2026-12",
+        description: "MERCADOLIVRE*LOJA",
+        categoryId: outrosCat!.id,
+        cardId: card.id,
+        externalSource: "pluggy",
+        externalId: "ext-ml-fatura-1",
+      },
+      FIXED_NOW,
+    );
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 18000,
+        occurredOn: "2026-12-11",
+        competencia: "2026-12",
+        description: "SUPERMERCADO EXTRA",
+        categoryId: catByName.get("Mercado")!,
+        cardId: card.id,
+        externalSource: "pluggy",
+        externalId: "ext-extra-fatura-1",
+      },
+      FIXED_NOW,
+    );
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    // Sobra inicial do seeded harness (5.200 - 3.360 = 1.840,00) permanece intocada pelas compras na fatura
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+        "R$ 1.840,00",
+      );
+    });
+
+    // Expande Fatura Nubank (R$ 300,00) e confere breakdown por categoria dentro da fatura
+    const invoiceToggle = screen.getByRole("button", {
+      name: /Fatura Nubank/i,
+    });
+    expect(invoiceToggle).toHaveTextContent("R$ 300,00");
+    await user.click(invoiceToggle);
+
+    const breakdown = screen.getByTestId("invoice-category-breakdown");
+    expect(within(breakdown).getByText("Por categoria na fatura")).toBeInTheDocument();
+    const invoiceCatRows = within(breakdown).getAllByTestId("invoice-category-row");
+    expect(invoiceCatRows.map((r) => r.getAttribute("data-category-name"))).toEqual([
+      "Mercado",
+      "Outros",
+    ]);
+    expect(invoiceCatRows[0]).toHaveTextContent("60%");
+    expect(invoiceCatRows[0]).toHaveTextContent("R$ 180,00");
+    expect(invoiceCatRows[1]).toHaveTextContent("40%");
+    expect(invoiceCatRows[1]).toHaveTextContent("R$ 120,00");
+
+    // Filtra itens da fatura clicando em "Outros" -> mostra apenas MERCADOLIVRE*LOJA
+    await user.click(invoiceCatRows[1]!);
+    expect(screen.getByText("MERCADOLIVRE*LOJA")).toBeInTheDocument();
+    expect(screen.queryByText("SUPERMERCADO EXTRA")).not.toBeInTheDocument();
+
+    // Clica em MERCADOLIVRE*LOJA dentro da fatura e categoriza para Lazer
+    await user.click(
+      screen.getByRole("button", { name: /MERCADOLIVRE\*LOJA/i }),
+    );
+    const dialog = screen.getByRole("dialog", { name: /Categorizar gasto/i });
+    await user.click(within(dialog).getByRole("button", { name: /^Lazer$/i }));
+    await user.click(within(dialog).getByRole("button", { name: /Salvar/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Categorizar gasto/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    // Breakdown da fatura atualiza para Mercado (60%) e Lazer (40%), sem Outros,
+    // e a Sobra do mês permanece intacta em R$ 1.840,00
+    await waitFor(() => {
+      const updatedRows = within(
+        screen.getByTestId("invoice-category-breakdown"),
+      ).getAllByTestId("invoice-category-row");
+      expect(
+        updatedRows.map((r) => r.getAttribute("data-category-name")),
+      ).toEqual(["Mercado", "Lazer"]);
+    });
+    expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent(
+      "R$ 1.840,00",
+    );
+  });
+
+  it("permite dar apelido a um Pix no Painel com regra lembrada, exibe o texto original do extrato e permite restaurar", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage, storageAdapter } =
+      await createSeededHarness();
+
+    const [outrosCat] = await storageAdapter.createCategories(
+      "user-ana",
+      [
+        {
+          name: "Outros",
+          icon: "tag",
+          flavor: "cupuacu",
+          isDefault: false,
+          sortOrder: 99,
+        },
+      ],
+      FIXED_NOW,
+    );
+
+    const rawPix = "Pagamento com Pix MATHEUS KLLEBER";
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-05",
+        competencia: "2026-12",
+        description: rawPix,
+        originalDescription: rawPix,
+        categoryId: outrosCat!.id,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "ext-pix-matheus-1",
+      },
+      FIXED_NOW,
+    );
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-12",
+        competencia: "2026-12",
+        description: rawPix,
+        originalDescription: rawPix,
+        categoryId: outrosCat!.id,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "ext-pix-matheus-2",
+      },
+      FIXED_NOW,
+    );
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("category-breakdown-list")).toBeInTheDocument();
+    });
+
+    const outrosRow = within(screen.getByTestId("category-breakdown-list"))
+      .getAllByTestId("category-breakdown-row")
+      .find((el) => el.getAttribute("data-category-name") === "Outros");
+    await user.click(within(outrosRow!).getByRole("button", { name: /Outros/i }));
+
+    const pixButtons = within(outrosRow!).getAllByRole("button", {
+      name: /Pagamento com Pix MATHEUS KLLEBER/i,
+    });
+    expect(pixButtons).toHaveLength(2);
+    await user.click(pixButtons[0]!);
+
+    const dialog = screen.getByRole("dialog", { name: /Categorizar gasto/i });
+    const nameInput = within(dialog).getByLabelText(/^Nome$/i);
+    expect(nameInput).toHaveValue(rawPix);
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Barbearia Matheus");
+    await user.click(within(dialog).getByRole("button", { name: /^Lazer$/i }));
+
+    // Legenda com texto original do extrato + checkbox dinâmico de nome e categoria
+    expect(within(dialog).getByText(`Extrato: ${rawPix}`)).toBeInTheDocument();
+    const rememberCheckbox = within(dialog).getByRole("checkbox", {
+      name: /Lembrar nome e categoria para lançamentos iguais/i,
+    });
+    expect(rememberCheckbox).toBeChecked();
+
+    await user.click(within(dialog).getByRole("button", { name: /^Salvar$/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Categorizar gasto/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    // Ambos os lançamentos de Outros passaram a "Barbearia Matheus" dentro de Lazer
+    const lazerRow = within(screen.getByTestId("category-breakdown-list"))
+      .getAllByTestId("category-breakdown-row")
+      .find((el) => el.getAttribute("data-category-name") === "Lazer");
+    await user.click(within(lazerRow!).getByRole("button", { name: /Lazer/i }));
+
+    const aliasedButtons = within(lazerRow!).getAllByRole("button", {
+      name: /Barbearia Matheus/i,
+    });
+    expect(aliasedButtons).toHaveLength(2);
+
+    // Reabre o primeiro e restaura o texto original do banco
+    await user.click(aliasedButtons[0]!);
+    const dialog2 = screen.getByRole("dialog", { name: /Categorizar gasto/i });
+    expect(within(dialog2).getByText(`Extrato: ${rawPix}`)).toBeInTheDocument();
+    await user.click(
+      within(dialog2).getByRole("button", { name: /^Restaurar$/i }),
+    );
+    expect(within(dialog2).getByLabelText(/^Nome$/i)).toHaveValue(rawPix);
+    await user.click(
+      within(dialog2).getByRole("button", { name: /^Salvar$/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Categorizar gasto/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    expect(within(lazerRow!).getByText(rawPix)).toBeInTheDocument();
+    expect(
+      within(lazerRow!).getAllByRole("button", { name: /Barbearia Matheus/i }),
+    ).toHaveLength(1);
   });
 });

@@ -327,13 +327,14 @@ describe("Seam 2 · Recorrências Mensais e Escopo de Edição/Exclusão (UC-11)
       screen.getByRole("button", { name: /Ver painel com exemplo/i }),
     );
 
-    // Avança para Jan 2027 no Modo Exemplo: as 5 recorrências iniciais aparecem automaticamente
+    // Avança para Jan 2027 no Modo Exemplo: Salário (4600) - Aluguel (1550) = 3050;
+    // assinaturas fixas no cartão (250) ficam apenas em Fatura Nubank
     await user.click(screen.getByRole("button", { name: "Próximo mês" }));
     expect(screen.getByTestId("competencia-label")).toHaveTextContent(
       "Jan 2027",
     );
     expect(screen.getByTestId("demo-sobra-value")).toHaveTextContent(
-      "R$ 2.800,00",
+      "R$ 3.050,00",
     );
     expect(screen.getByText(/Fatura Nubank/i)).toBeInTheDocument();
 
@@ -360,7 +361,7 @@ describe("Seam 2 · Recorrências Mensais e Escopo de Edição/Exclusão (UC-11)
     // Avança para Jan 2027 e Fev 2027 -> Freela fixo soma nos dois meses!
     await user.click(screen.getByRole("button", { name: "Próximo mês" }));
     expect(screen.getByTestId("demo-sobra-value")).toHaveTextContent(
-      "R$ 3.000,00",
+      "R$ 3.250,00",
     );
 
     // Abre Renda em Jan 2027, expande Ver todos e exclui "Aluguel" só neste mês
@@ -381,9 +382,9 @@ describe("Seam 2 · Recorrências Mensais e Escopo de Edição/Exclusão (UC-11)
       }),
     );
 
-    // Jan 2027 sobe para R$ 4.550,00, enquanto Fev 2027 mantém Aluguel (R$ 3.000,00)
+    // Jan 2027 sobe para R$ 4.800,00, enquanto Fev 2027 mantém Aluguel (R$ 3.250,00)
     expect(screen.getByTestId("closing-projected-sobra")).toHaveTextContent(
-      "R$ 4.550,00",
+      "R$ 4.800,00",
     );
 
     await user.click(screen.getByRole("button", { name: "Próximo mês" }));
@@ -391,7 +392,7 @@ describe("Seam 2 · Recorrências Mensais e Escopo de Edição/Exclusão (UC-11)
       "Fev 2027",
     );
     expect(screen.getByTestId("closing-projected-sobra")).toHaveTextContent(
-      "R$ 3.000,00",
+      "R$ 3.250,00",
     );
   });
 });

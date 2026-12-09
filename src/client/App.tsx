@@ -9,6 +9,7 @@ import {
   type CreateCategoryRequest,
   type CreateEntryRequest,
   type CreatePluggyConnectionRequest,
+  type CreateReserveRequest,
   type DeleteCategoryRequest,
   type Household,
   type MascotFlavorId,
@@ -19,11 +20,13 @@ import {
   type PluggySyncResponse,
   type PublicPluggyConnection,
   type RecurrenceScope,
+  type ReservesListResponse,
   type ThemeMode,
   type UpdateCardRequest,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
   type UpdateProfileRequest,
+  type UpdateReserveRequest,
 } from "../shared/index.ts";
 import {
   createSupabaseAuthClient,
@@ -51,9 +54,12 @@ import {
   countDemoLinkedItemsByCategory,
   createDemoCard,
   createDemoCategory,
+  createDemoReserve,
   deleteDemoCard,
   deleteDemoCategory,
   deleteDemoEntry,
+  deleteDemoReserve,
+  listDemoReserves,
   loadDemoState,
   resetDemoState,
   setDemoCompetencia,
@@ -62,6 +68,7 @@ import {
   updateDemoCategory,
   updateDemoEntry,
   updateDemoProfile,
+  updateDemoReserve,
   type DemoState,
 } from "./demo/demoStore.ts";
 import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
@@ -159,12 +166,20 @@ function applyThemeToDocument(theme: ThemeMode): void {
   }
 }
 
+export function resolveAllowSignUp(rawValue?: string): boolean {
+  if (typeof rawValue !== "string") {
+    return true;
+  }
+  const normalized = rawValue.trim().toLowerCase();
+  return !["false", "0", "no", "off"].includes(normalized);
+}
+
 export function App({
   apiClient,
   authClient,
   storage,
   now,
-  allowSignUp = false,
+  allowSignUp = resolveAllowSignUp(import.meta.env.VITE_ALLOW_SIGNUP),
 }: AppProps) {
   const resolvedStorage = useMemo(() => getSafeStorage(storage), [storage]);
   const resolvedClient = useMemo(
@@ -236,6 +251,8 @@ export function App({
   const [pluggyError, setPluggyError] = useState<string | null>(null);
   const [pluggyLastSyncResult, setPluggyLastSyncResult] =
     useState<PluggySyncResponse | null>(null);
+  const [reservesSummary, setReservesSummary] =
+    useState<ReservesListResponse | null>(null);
   const [syncToast, setSyncToast] = useState<{
     tone: "ok" | "error";
     message: string;
@@ -307,6 +324,7 @@ export function App({
       setPluggySyncing(false);
       setPluggyError(null);
       setPluggyLastSyncResult(null);
+      setReservesSummary(null);
       setQuickAddSelectedCategoryId(null);
       setQuickAddSelectedCardId(null);
       setQuickAddCategoryOpen(false);
@@ -512,6 +530,41 @@ export function App({
     },
     [resolvedClient, ownerScope, accountUserId],
   );
+
+  const refreshReserves = useCallback(
+    async (token: string, scope: MonthOwnerScope = ownerScope) => {
+      if (!resolvedClient.listReserves) {
+        return;
+      }
+      try {
+        const res = await resolvedClient.listReserves(token, scope);
+        setReservesSummary(res);
+      } catch {
+        // Mantém estado anterior de reservas se a listagem falhar silenciosamente.
+      }
+    },
+    [resolvedClient, ownerScope],
+  );
+
+  useEffect(() => {
+    if (!accountUserId || !accessToken || !resolvedClient.listReserves) {
+      return;
+    }
+    let cancelled = false;
+    resolvedClient
+      .listReserves(accessToken, ownerScope)
+      .then((res) => {
+        if (!cancelled) {
+          setReservesSummary(res);
+        }
+      })
+      .catch(() => {
+        // Ignora erro silencioso de reservas.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountUserId, accessToken, ownerScope, resolvedClient]);
 
   useEffect(() => {
     if (!accountUserId || !accessToken) {
@@ -794,7 +847,7 @@ export function App({
           summary.cards.filter((card) => card.userId === account.user.id),
         );
       }
-      if (patch.applyCategoryRule) {
+      if (patch.applyCategoryRule || patch.applyDescriptionRule) {
         const rulesRes = await resolvedClient
           .listPluggyRules(accessToken)
           .catch(() => null);
@@ -1303,7 +1356,10 @@ export function App({
       ]);
       setPluggyConnections(connRes.connections);
       setPluggyRules(rulesRes.rules);
-      await refreshMonthSummary(accessToken, activeCompetencia);
+      await Promise.all([
+        refreshMonthSummary(accessToken, activeCompetencia),
+        refreshReserves(accessToken, ownerScope),
+      ]);
 
       if (!openFinanceOpen) {
         const failed = syncResult.results.find((r) => r.status === "error");
@@ -1345,6 +1401,69 @@ export function App({
     }
     await resolvedClient.deletePluggyRule(accessToken, ruleId);
     setPluggyRules((prev) => prev.filter((rule) => rule.id !== ruleId));
+  };
+
+  const handleAuthCreateReserve = async (input: CreateReserveRequest) => {
+    if (!accessToken || !resolvedClient.createReserve) {
+      throw new Error("Sessão inválida.");
+    }
+    await resolvedClient.createReserve(accessToken, input);
+    await refreshReserves(accessToken, ownerScope);
+  };
+
+  const handleAuthUpdateReserve = async (
+    reserveId: string,
+    patch: UpdateReserveRequest,
+  ) => {
+    if (!accessToken || !resolvedClient.updateReserve) {
+      throw new Error("Sessão inválida.");
+    }
+    await resolvedClient.updateReserve(accessToken, reserveId, patch);
+    await refreshReserves(accessToken, ownerScope);
+  };
+
+  const handleAuthDeleteReserve = async (reserveId: string) => {
+    if (!accessToken || !resolvedClient.deleteReserve) {
+      throw new Error("Sessão inválida.");
+    }
+    await resolvedClient.deleteReserve(accessToken, reserveId);
+    await refreshReserves(accessToken, ownerScope);
+  };
+
+  const handleDemoCreateReserve = async (input: CreateReserveRequest) => {
+    if (!demoState) return;
+    const { state: next } = createDemoReserve(
+      resolvedStorage,
+      demoState,
+      input,
+      DEMO_REFERENCE_DATE,
+    );
+    setDemoState(next);
+  };
+
+  const handleDemoUpdateReserve = async (
+    reserveId: string,
+    patch: UpdateReserveRequest,
+  ) => {
+    if (!demoState) return;
+    const { state: next } = updateDemoReserve(
+      resolvedStorage,
+      demoState,
+      reserveId,
+      patch,
+      DEMO_REFERENCE_DATE,
+    );
+    setDemoState(next);
+  };
+
+  const handleDemoDeleteReserve = async (reserveId: string) => {
+    if (!demoState) return;
+    const { state: next } = deleteDemoReserve(
+      resolvedStorage,
+      demoState,
+      reserveId,
+    );
+    setDemoState(next);
   };
 
   const partnerLabel = useMemo(() => {
@@ -1484,6 +1603,10 @@ export function App({
             onUpdateEntry={handleUpdateEntry}
             onDeleteEntry={handleDeleteEntry}
             onCopyPreviousIncome={handleCopyPreviousIncome}
+            reservesSummary={reservesSummary}
+            onCreateReserve={handleAuthCreateReserve}
+            onUpdateReserve={handleAuthUpdateReserve}
+            onDeleteReserve={handleAuthDeleteReserve}
           />
           <CategoriesManager
             open={categoriesOpen}
@@ -1838,6 +1961,10 @@ export function App({
             onUpdateEntry={handleUpdateEntry}
             onDeleteEntry={handleDeleteEntry}
             onCopyPreviousIncome={handleCopyPreviousIncome}
+            reservesSummary={listDemoReserves(demoState)}
+            onCreateReserve={handleDemoCreateReserve}
+            onUpdateReserve={handleDemoUpdateReserve}
+            onDeleteReserve={handleDemoDeleteReserve}
           />
           <CategoriesManager
             open={categoriesOpen}

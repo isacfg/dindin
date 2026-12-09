@@ -1,4 +1,5 @@
 import type {
+  AccountOrigin,
   Card,
   Category,
   CategoryBreakdownItem,
@@ -117,6 +118,7 @@ export interface SummarizeCompetenciaInput {
   cards: readonly Card[];
   ownerScope?: MonthOwnerScope;
   memberLabels?: Record<string, string>;
+  accountOrigins?: Record<string, AccountOrigin>;
   preferredOwnerUserId?: string;
   now?: Date;
 }
@@ -152,6 +154,7 @@ export function summarizeCompetencia({
   cards,
   ownerScope = "all",
   memberLabels = {},
+  accountOrigins,
   preferredOwnerUserId,
   now = new Date(),
 }: SummarizeCompetenciaInput): MonthSummaryResponse {
@@ -196,8 +199,14 @@ export function summarizeCompetencia({
   );
 
   const incomeEntries = monthEntries.filter((entry) => entry.kind === "income");
-  const expenseEntries = monthEntries.filter(
+  const allExpenseEntries = monthEntries.filter(
     (entry) => entry.kind === "expense",
+  );
+  // Compras vinculadas a uma Fatura (cardId !== null) ficam apenas no detalhamento
+  // de Faturas e não somam no total de gastos, Categorias nem Tubo de Sobra;
+  // quem contabiliza no mês é o pagamento da fatura na conta bancária (cardId === null).
+  const expenseEntries = allExpenseEntries.filter(
+    (entry) => entry.cardId === null,
   );
 
   const previousCompetencia = shiftCompetencia(competencia, -1);
@@ -294,7 +303,7 @@ export function summarizeCompetencia({
 
   const invoices: InvoiceSummary[] = cards
     .map((card) => {
-      const items: InvoiceItem[] = expenseEntries
+      const items: InvoiceItem[] = allExpenseEntries
         .filter((entry) => entry.cardId === card.id)
         .map((entry) => ({
           entry,
@@ -316,7 +325,39 @@ export function summarizeCompetencia({
       );
       const fixedCount = items.filter((item) => item.isFixed).length;
 
-      return { card, totalCents, fixedCount, items };
+      const invoiceGroupTotals = new Map<string, number>();
+      for (const item of items) {
+        if (!item.category) continue;
+        const key = item.category.name.trim().toLowerCase();
+        invoiceGroupTotals.set(
+          key,
+          (invoiceGroupTotals.get(key) ?? 0) + item.entry.amountCents,
+        );
+      }
+
+      const invoiceCategoryBreakdown: CategoryBreakdownItem[] =
+        deduplicatedCategories
+          .map((category) => {
+            const key = category.name.trim().toLowerCase();
+            const amountCents = invoiceGroupTotals.get(key) ?? 0;
+            const percentOfExpenses =
+              totalCents > 0 ? Math.round((amountCents / totalCents) * 100) : 0;
+            return { category, amountCents, percentOfExpenses };
+          })
+          .filter((item) => item.amountCents > 0)
+          .sort(
+            (a, b) =>
+              b.amountCents - a.amountCents ||
+              a.category.sortOrder - b.category.sortOrder,
+          );
+
+      return {
+        card,
+        totalCents,
+        fixedCount,
+        categoryBreakdown: invoiceCategoryBreakdown,
+        items,
+      };
     })
     .filter((invoice) => invoice.items.length > 0);
 
@@ -324,6 +365,9 @@ export function summarizeCompetencia({
     competencia,
     ownerScope,
     memberLabels: { ...memberLabels },
+    ...(accountOrigins && Object.keys(accountOrigins).length > 0
+      ? { accountOrigins: { ...accountOrigins } }
+      : {}),
     incomeCents,
     previousMonthIncomeCents,
     expenseCents,

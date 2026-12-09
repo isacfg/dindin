@@ -558,7 +558,9 @@ export function createPluggyRoutes(): Hono<AppBindings> {
     const body: PluggyRulesListResponse = {
       rules: rules.map((rule) => ({
         ...rule,
-        categoryName: categoryNameById.get(rule.categoryId),
+        categoryName: rule.categoryId
+          ? categoryNameById.get(rule.categoryId)
+          : undefined,
       })),
     };
     return c.json(body, 200);

@@ -5,6 +5,7 @@ import {
   monthOwnerScopeSchema,
   shiftCompetencia,
   summarizeCompetencia,
+  type AccountOrigin,
   type CopyPreviousIncomeResponse,
   type Entry,
   type HouseholdMember,
@@ -102,31 +103,48 @@ export function createMonthsRoutes(): Hono<AppBindings> {
     const memberLabels = household ? buildMemberLabels(household.members) : {};
     const previousCompetencia = shiftCompetencia(competencia, -1);
 
-    const [categories, cards, entriesPerUser, prevEntriesPerUser] =
-      await Promise.all([
-        targetUserIds.length > 0
-          ? storage.listCategoriesForUsers(targetUserIds)
-          : Promise.resolve(onboarding.categories),
-        storage.listCardsForUsers(targetUserIds),
-        Promise.all(
-          targetUserIds.map((uid) =>
-            materializeRecurrencesForCompetencia(storage, uid, competencia, now),
+    const [
+      categories,
+      cards,
+      pluggyAccounts,
+      entriesPerUser,
+      prevEntriesPerUser,
+    ] = await Promise.all([
+      targetUserIds.length > 0
+        ? storage.listCategoriesForUsers(targetUserIds)
+        : Promise.resolve(onboarding.categories),
+      storage.listCardsForUsers(targetUserIds),
+      targetUserIds.length > 0
+        ? storage.listPluggyAccountsForUsers(targetUserIds)
+        : Promise.resolve([]),
+      Promise.all(
+        targetUserIds.map((uid) =>
+          materializeRecurrencesForCompetencia(storage, uid, competencia, now),
+        ),
+      ),
+      Promise.all(
+        targetUserIds.map((uid) =>
+          materializeRecurrencesForCompetencia(
+            storage,
+            uid,
+            previousCompetencia,
+            now,
           ),
         ),
-        Promise.all(
-          targetUserIds.map((uid) =>
-            materializeRecurrencesForCompetencia(
-              storage,
-              uid,
-              previousCompetencia,
-              now,
-            ),
-          ),
-        ),
-      ]);
+      ),
+    ]);
 
     const entries = entriesPerUser.flat();
     const previousMonthEntries = prevEntriesPerUser.flat();
+
+    const accountOrigins: Record<string, AccountOrigin> = {};
+    for (const acc of pluggyAccounts) {
+      accountOrigins[acc.id] = {
+        name: acc.name,
+        type: acc.type,
+        numberMask: acc.numberMask,
+      };
+    }
 
     const summary = summarizeCompetencia({
       competencia,
@@ -136,6 +154,7 @@ export function createMonthsRoutes(): Hono<AppBindings> {
       cards,
       ownerScope,
       memberLabels,
+      accountOrigins,
       preferredOwnerUserId: user.id,
       now,
     });

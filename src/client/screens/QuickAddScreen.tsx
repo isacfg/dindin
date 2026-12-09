@@ -110,9 +110,12 @@ export function QuickAddScreen({
   }, [initialSelectedCardId]);
 
   const amountCents = digits ? Number(digits) : 0;
+  const isCardInvoiceExpense = kind === "expense" && selectedCardId !== null;
   const projectedSobraCents =
     kind === "expense"
-      ? currentSobraCents - amountCents
+      ? isCardInvoiceExpense
+        ? currentSobraCents
+        : currentSobraCents - amountCents
       : currentSobraCents + amountCents;
   const isNegativePreview = projectedSobraCents < 0;
 

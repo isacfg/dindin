@@ -157,8 +157,9 @@ describe("Seam 1 · Recorrências Mensais para Entradas e Gastos Fixos (UC-11)",
     expect(janRes1.status).toBe(200);
     const janSummary1 = await readJson<MonthSummaryResponse>(janRes1);
     expect(janSummary1.incomeCents).toBe(460000);
-    expect(janSummary1.expenseCents).toBe(161000);
-    expect(janSummary1.sobraCents).toBe(299000);
+    // Apenas Aluguel (1550,00) soma no total; Netflix (60,00) está na fatura do cartão
+    expect(janSummary1.expenseCents).toBe(155000);
+    expect(janSummary1.sobraCents).toBe(305000);
     expect(janSummary1.entries).toHaveLength(3);
     expect(
       janSummary1.entries.find((e) => e.description === "Aluguel")?.occurredOn,

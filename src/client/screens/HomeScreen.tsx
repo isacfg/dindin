@@ -29,7 +29,7 @@ export interface HomeScreenProps {
 export function HomeScreen({
   theme,
   mascotFlavor = "limao",
-  privateMode = true,
+  privateMode = false,
   onToggleTheme,
   onStartMonth,
   onOpenPanel,

@@ -6,6 +6,7 @@ import {
   createCardRequestSchema,
   createCategoryRequestSchema,
   createEntryRequestSchema,
+  createReserveRequestSchema,
   deleteCategoryRequestSchema,
   formatCurrencyBRL,
   shiftCompetencia,
@@ -13,6 +14,7 @@ import {
   updateCardRequestSchema,
   updateCategoryRequestSchema,
   updateEntryRequestSchema,
+  updateReserveRequestSchema,
   type Card,
   type Category,
   type CategoryBreakdownItem,
@@ -21,9 +23,11 @@ import {
   type CreateCardRequest,
   type CreateCategoryRequest,
   type CreateEntryRequest,
+  type CreateReserveRequest,
   type DeleteCardResponse,
   type DeleteCategoryRequest,
   type DeleteCategoryResponse,
+  type DeleteReserveResponse,
   type Entry,
   type InvoiceItem,
   type InvoiceSummary,
@@ -33,10 +37,13 @@ import {
   type Recurrence,
   type RecurrenceException,
   type RecurrenceScope,
+  type Reserve,
+  type ReservesListResponse,
   type ThemeMode,
   type UpdateCardRequest,
   type UpdateCategoryRequest,
   type UpdateEntryRequest,
+  type UpdateReserveRequest,
 } from "../../shared/index.ts";
 import { ApiClientError } from "../adapters/http.ts";
 
@@ -52,6 +59,7 @@ export interface DemoState {
   recurrences: Recurrence[];
   entries: Entry[];
   recurrenceExceptions: RecurrenceException[];
+  reserves?: Reserve[];
 }
 
 export type DemoCategorySummary = CategoryBreakdownItem;
@@ -334,6 +342,21 @@ export function createInitialDemoState(): DemoState {
       updatedAt: SEED_TIMESTAMP,
     },
     {
+      id: "demo-ent-pagamento-fatura-nubank",
+      userId: DEMO_USER_ID,
+      kind: "expense",
+      amountCents: 63000,
+      occurredOn: "2026-12-16",
+      competencia: DEMO_DEFAULT_COMPETENCIA,
+      description: "Pagamento fatura Nubank",
+      categoryId: assinaturasId,
+      cardId: null,
+      recurrenceId: null,
+      recurrenceMonth: null,
+      createdAt: SEED_TIMESTAMP,
+      updatedAt: SEED_TIMESTAMP,
+    },
+    {
       id: "demo-ent-spotify",
       userId: DEMO_USER_ID,
       kind: "expense",
@@ -375,6 +398,48 @@ export function createInitialDemoState(): DemoState {
     recurrences,
     entries,
     recurrenceExceptions: [],
+    reserves: [
+      {
+        id: "demo-reserve-emergencia",
+        userId: DEMO_USER_ID,
+        connectionId: null,
+        externalSource: "pluggy",
+        externalId: "demo-inv-rdb-1",
+        name: "RDB Resgate Imediato",
+        customName: "Reserva de emergência",
+        institutionName: "Nubank",
+        investmentType: "FIXED_INCOME",
+        investmentSubtype: "RDB",
+        rateLabel: "100% CDI",
+        balanceCents: 1245000,
+        goalCents: 2000000,
+        flavor: "acai",
+        isHidden: false,
+        syncedAt: SEED_TIMESTAMP,
+        createdAt: SEED_TIMESTAMP,
+        updatedAt: SEED_TIMESTAMP,
+      },
+      {
+        id: "demo-reserve-viagem",
+        userId: DEMO_USER_ID,
+        connectionId: null,
+        externalSource: null,
+        externalId: null,
+        name: "Viagem do casal",
+        customName: null,
+        institutionName: "Cofrinho",
+        investmentType: "MANUAL",
+        investmentSubtype: "",
+        rateLabel: "",
+        balanceCents: 320000,
+        goalCents: 500000,
+        flavor: "ceu",
+        isHidden: false,
+        syncedAt: null,
+        createdAt: SEED_TIMESTAMP,
+        updatedAt: SEED_TIMESTAMP,
+      },
+    ],
   };
 }
 
@@ -729,13 +794,25 @@ export function updateDemoEntry(
   ) as Competencia;
 
   let nextDescription = existing.description;
-  if (parsed.description !== undefined) {
+  let nextOriginalDescription = existing.originalDescription ?? null;
+  if (parsed.restoreOriginalDescription === true) {
+    if (existing.originalDescription) {
+      nextDescription = existing.originalDescription;
+    }
+  } else if (parsed.description !== undefined) {
     const trimmed = parsed.description.trim();
     const defaultDescription =
       existing.kind === "expense"
         ? (resolvedCategoryName ?? "Gasto")
         : "Renda";
     nextDescription = trimmed || defaultDescription;
+    if (
+      existing.externalSource != null &&
+      existing.originalDescription == null &&
+      nextDescription !== existing.description
+    ) {
+      nextOriginalDescription = existing.description;
+    }
   }
 
   const nextAmountCents = parsed.amountCents ?? existing.amountCents;
@@ -884,6 +961,7 @@ export function updateDemoEntry(
     occurredOn: nextOccurredOn,
     competencia: nextCompetencia,
     description: nextDescription,
+    originalDescription: nextOriginalDescription,
     categoryId: nextCategoryId,
     cardId: nextCardId,
     recurrenceId: nextRecurrenceId,
@@ -1495,6 +1573,115 @@ export function deleteDemoCard(
       unlinkedEntriesCount,
       cards,
     },
+  };
+}
+
+export function listDemoReserves(state: DemoState): ReservesListResponse {
+  const reserves = [...(state.reserves ?? [])].sort(
+    (a, b) =>
+      b.balanceCents - a.balanceCents || a.name.localeCompare(b.name, "pt-BR"),
+  );
+  const visible = reserves.filter((r) => !r.isHidden);
+  return {
+    ownerScope: "all",
+    memberLabels: {},
+    totalBalanceCents: visible.reduce((sum, r) => sum + r.balanceCents, 0),
+    visibleCount: visible.length,
+    reserves,
+  };
+}
+
+export function createDemoReserve(
+  storage: Storage | null,
+  state: DemoState,
+  input: CreateReserveRequest,
+  now: Date = new Date(),
+): { state: DemoState; reserve: Reserve } {
+  const parsed = createReserveRequestSchema.parse(input);
+  const timestamp = now.toISOString();
+  const reserve: Reserve = {
+    id: `demo-reserve-${crypto.randomUUID()}`,
+    userId: DEMO_USER_ID,
+    connectionId: null,
+    externalSource: null,
+    externalId: null,
+    name: parsed.name.trim(),
+    customName: null,
+    institutionName: (parsed.institutionName ?? "").trim(),
+    investmentType: "MANUAL",
+    investmentSubtype: "",
+    rateLabel: "",
+    balanceCents: parsed.balanceCents,
+    goalCents: parsed.goalCents ?? null,
+    flavor: parsed.flavor ?? "ceu",
+    isHidden: false,
+    syncedAt: null,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  const nextState = saveDemoState(storage, {
+    ...state,
+    reserves: [...(state.reserves ?? []), reserve],
+  });
+  return { state: nextState, reserve };
+}
+
+export function updateDemoReserve(
+  storage: Storage | null,
+  state: DemoState,
+  reserveId: string,
+  patch: UpdateReserveRequest,
+  now: Date = new Date(),
+): { state: DemoState; reserve: Reserve } {
+  const parsed = updateReserveRequestSchema.parse(patch);
+  const currentReserves = state.reserves ?? [];
+  const existing = currentReserves.find((r) => r.id === reserveId);
+  if (!existing) {
+    throw new Error("Reserva não encontrada.");
+  }
+
+  const updated: Reserve = {
+    ...existing,
+    ...(parsed.customName !== undefined
+      ? { customName: parsed.customName?.trim() || null }
+      : {}),
+    ...(parsed.goalCents !== undefined ? { goalCents: parsed.goalCents } : {}),
+    ...(parsed.flavor !== undefined ? { flavor: parsed.flavor } : {}),
+    ...(parsed.isHidden !== undefined ? { isHidden: parsed.isHidden } : {}),
+    ...(existing.externalSource === null && parsed.balanceCents !== undefined
+      ? { balanceCents: parsed.balanceCents }
+      : {}),
+    ...(existing.externalSource === null && parsed.institutionName !== undefined
+      ? { institutionName: parsed.institutionName.trim() }
+      : {}),
+    updatedAt: now.toISOString(),
+  };
+
+  const nextState = saveDemoState(storage, {
+    ...state,
+    reserves: currentReserves.map((r) => (r.id === reserveId ? updated : r)),
+  });
+  return { state: nextState, reserve: updated };
+}
+
+export function deleteDemoReserve(
+  storage: Storage | null,
+  state: DemoState,
+  reserveId: string,
+): { state: DemoState; result: DeleteReserveResponse } {
+  const currentReserves = state.reserves ?? [];
+  const existing = currentReserves.find((r) => r.id === reserveId);
+  if (!existing) {
+    throw new Error("Reserva não encontrada.");
+  }
+  const nextState = saveDemoState(storage, {
+    ...state,
+    reserves: currentReserves.filter((r) => r.id !== reserveId),
+  });
+  return {
+    state: nextState,
+    result: { deletedReserveId: reserveId },
   };
 }
 

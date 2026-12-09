@@ -779,11 +779,11 @@ export function OpenFinanceManager({
           </ul>
         )}
 
-        {/* Regras de categorização aprendidas */}
-        <section aria-label="Regras de categorização aprendidas">
+        {/* Regras aprendidas (nome e categoria) */}
+        <section aria-label="Regras aprendidas">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-display text-[15px] font-bold tracking-[-0.02em] text-ink">
-              Regras de categorização aprendidas
+              Regras aprendidas
             </h2>
             <span className="text-[11px] font-medium text-ink-muted">
               {rules.length === 1 ? "1 regra" : `${rules.length} regras`}
@@ -792,8 +792,8 @@ export function OpenFinanceManager({
 
           {rules.length === 0 ? (
             <div className="dindin-card-frost rounded-[14px] px-3.5 py-3 text-[12px] text-ink-muted">
-              Ao editar um gasto importado e marcar &ldquo;Lembrar esta categoria
-              para este estabelecimento&rdquo;, a regra aparece aqui.
+              Ao editar um lançamento importado e marcar para lembrar o nome ou
+              a categoria, a regra aparece aqui.
             </div>
           ) : (
             <ul
@@ -801,10 +801,17 @@ export function OpenFinanceManager({
               className="flex flex-col gap-2"
             >
               {rules.map((rule) => {
-                const categoryName =
-                  rule.categoryName ??
-                  categoryNameById.get(rule.categoryId) ??
-                  "Categoria";
+                const categoryName = rule.categoryId
+                  ? (rule.categoryName ??
+                    categoryNameById.get(rule.categoryId) ??
+                    "Categoria")
+                  : null;
+                const customDescription =
+                  rule.customDescription?.trim() || null;
+                const ruleDetailParts = [
+                  customDescription ? `Nome: ${customDescription}` : null,
+                  categoryName ? `Categoria: ${categoryName}` : null,
+                ].filter(Boolean);
                 const isBusy = Boolean(busyRuleIds[rule.id]);
                 return (
                   <li
@@ -819,8 +826,8 @@ export function OpenFinanceManager({
                         <p className="truncate text-[13px] font-semibold text-ink">
                           {rule.matchPattern}
                         </p>
-                        <p className="mt-0.5 text-[11px] font-medium text-accent-limao-text">
-                          Categoria: {categoryName}
+                        <p className="mt-0.5 truncate text-[11px] font-medium text-accent-limao-text">
+                          {ruleDetailParts.join(" · ") || "Regra salva"}
                         </p>
                       </div>
                     </div>
