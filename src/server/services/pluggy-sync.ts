@@ -1066,12 +1066,55 @@ export interface SyncPluggyConnectionParams {
   from?: string;
   to?: string;
   now?: Date;
-  /**
-   * Antes de ler, pede ao Meu Pluggy para buscar dados novos no banco.
-   * Usado pelo botão Sincronizar; webhook e cron já leem dados recém-atualizados.
-   * Falhas aqui não interrompem a sincronização.
-   */
-  refreshItem?: boolean;
+}
+
+/** Status do item que indicam que o banco não entregou dados novos. */
+const ITEM_STATUSES_NEEDING_ATTENTION = new Set([
+  "LOGIN_ERROR",
+  "WAITING_USER_INPUT",
+  "OUTDATED",
+]);
+export const REFRESH_TIMEOUT_MS = 20_000;
+
+/**
+ * Pede ao Meu Pluggy que busque dados novos no banco para cada conexão, todas
+ * em paralelo e com o mesmo prazo. Usado pelo botão Sincronizar; webhook e cron
+ * já recebem dados recém-atualizados. Falhas não interrompem a sincronização.
+ *
+ * Retorna, por connectionId, o status do item quando ele exige atenção.
+ */
+export async function refreshPluggyItems(params: {
+  pluggyAdapter: PluggyAdapter;
+  encryptionKey: string;
+  connections: readonly PluggyConnectionRecord[];
+  timeoutMs?: number;
+}): Promise<Map<string, string>> {
+  const {
+    pluggyAdapter,
+    encryptionKey,
+    connections,
+    timeoutMs = REFRESH_TIMEOUT_MS,
+  } = params;
+
+  const statusByConnection = new Map<string, string>();
+  await Promise.allSettled(
+    connections.map(async (conn) => {
+      const clientSecret = await decryptSecret(
+        conn.encryptedClientSecret,
+        conn.secretIv,
+        encryptionKey,
+      );
+      const item = await pluggyAdapter.refreshItem(
+        { clientId: conn.pluggyClientId, clientSecret },
+        conn.pluggyItemId,
+        { timeoutMs },
+      );
+      if (item.status && ITEM_STATUSES_NEEDING_ATTENTION.has(item.status)) {
+        statusByConnection.set(conn.id, item.status);
+      }
+    }),
+  );
+  return statusByConnection;
 }
 
 /**
@@ -1094,7 +1137,6 @@ export async function syncPluggyConnection(
     from,
     to,
     now = new Date(),
-    refreshItem = false,
   } = params;
 
   const connection =
@@ -1128,14 +1170,6 @@ export async function syncPluggyConnection(
       clientId: connection.pluggyClientId,
       clientSecret,
     };
-
-    if (refreshItem && pluggyAdapter.refreshItem) {
-      try {
-        await pluggyAdapter.refreshItem(credentials, connection.pluggyItemId);
-      } catch {
-        // Segue com os dados que o Meu Pluggy já tem (ex.: limite de atualizações).
-      }
-    }
 
     const remoteAccounts = await pluggyAdapter.listAccounts(
       credentials,

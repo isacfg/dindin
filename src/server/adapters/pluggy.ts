@@ -120,9 +120,10 @@ export interface PluggyAdapter {
    * Pede ao Meu Pluggy que busque dados novos no banco (PATCH /items/{id})
    * e aguarda a execução terminar, até um tempo limite.
    */
-  refreshItem?(
+  refreshItem(
     credentials: PluggyCredentials,
     itemId: string,
+    options: { timeoutMs: number },
   ): Promise<PluggyRemoteItem>;
 }
 
@@ -130,8 +131,6 @@ const DEFAULT_PLUGGY_BASE_URL = "https://api.pluggy.ai";
 const API_KEY_TTL_MS = 100 * 60 * 1000;
 const BILLS_PAGE_SIZE = 100;
 const MAX_CURSOR_PAGES = 100;
-/** Fica abaixo do limite de execução do Worker numa requisição do usuário. */
-const REFRESH_TIMEOUT_MS = 20_000;
 const REFRESH_POLL_INTERVAL_MS = 2_000;
 const REFRESH_IN_PROGRESS_STATUSES = new Set(["UPDATING"]);
 
@@ -395,10 +394,11 @@ export class HttpPluggyAdapter implements PluggyAdapter {
   async refreshItem(
     credentials: PluggyCredentials,
     itemId: string,
+    options: { timeoutMs: number },
   ): Promise<PluggyRemoteItem> {
     const path = `/items/${encodeURIComponent(itemId)}`;
     const notFound = "Item do Meu Pluggy não encontrado para estas credenciais.";
-    const deadline = this.now() + REFRESH_TIMEOUT_MS;
+    const deadline = this.now() + options.timeoutMs;
     let item = await this.requestJson<PluggyRemoteItem>(
       credentials,
       path,
@@ -590,6 +590,7 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
     PluggyRemoteTransaction[]
   >();
   private refreshError: Error | null = null;
+  private refreshOutcomeStatus = "UPDATED";
 
   registerCredentials(clientId: string, clientSecret: string): void {
     this.credentials.set(clientId.trim(), clientSecret);
@@ -651,9 +652,15 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
     this.refreshError = error;
   }
 
+  /** Status final do item após `refreshItem` (ex.: LOGIN_ERROR). */
+  setRefreshOutcomeStatus(status: string): void {
+    this.refreshOutcomeStatus = status;
+  }
+
   async refreshItem(
     credentials: PluggyCredentials,
     itemId: string,
+    _options: { timeoutMs: number },
   ): Promise<PluggyRemoteItem> {
     this.assertCredentials(credentials);
     if (this.refreshError) {
@@ -676,7 +683,7 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
       this.transactionsByAccount.set(accountId, [...current, ...pending]);
       this.pendingTransactionsByAccount.delete(accountId);
     }
-    const updated = { ...item, executionStatus: "SUCCESS" };
+    const updated = { ...item, status: this.refreshOutcomeStatus };
     this.items.set(itemId, updated);
     return { ...updated };
   }
@@ -684,6 +691,7 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
   reset(): void {
     this.pendingTransactionsByAccount.clear();
     this.refreshError = null;
+    this.refreshOutcomeStatus = "UPDATED";
     this.credentials.clear();
     this.items.clear();
     this.accountsByItem.clear();

@@ -628,71 +628,73 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
     });
   });
 
-  it("HttpPluggyAdapter.refreshItem envia PATCH /items/{id}, aguarda executionStatus sair de UPDATING e respeita tempo limite", async () => {
-    const calls: string[] = [];
-    let polls = 0;
-    let nowMs = 0;
-    const adapter = new HttpPluggyAdapter({
-      baseUrl: "https://api.pluggy.test",
-      now: () => nowMs,
-      sleep: async (ms) => {
-        nowMs += ms;
-      },
-      fetchImpl: async (input, init) => {
-        const url = String(input);
-        const method = init?.method ?? "GET";
-        calls.push(`${method} ${url}`);
-        if (url.endsWith("/auth")) {
-          return new Response(JSON.stringify({ apiKey: "k" }), { status: 200 });
-        }
-        if (url.endsWith("/items/item-ok") && method === "PATCH") {
-          return new Response(
-            JSON.stringify({ id: "item-ok", status: "UPDATING", executionStatus: "CREATED" }),
-            { status: 200 },
-          );
-        }
-        if (url.endsWith("/items/item-ok")) {
-          polls += 1;
-          const done = polls >= 3;
-          return new Response(
-            JSON.stringify({
-              id: "item-ok",
-              status: done ? "UPDATED" : "UPDATING",
-              executionStatus: done ? "SUCCESS" : "TRANSACTIONS_IN_PROGRESS",
-            }),
-            { status: 200 },
-          );
-        }
-        if (url.endsWith("/items/item-slow") && method === "PATCH") {
-          return new Response(JSON.stringify({ id: "item-slow", status: "UPDATING" }), { status: 200 });
-        }
-        if (url.endsWith("/items/item-slow")) {
-          return new Response(
-            JSON.stringify({ id: "item-slow", status: "UPDATING", executionStatus: "ACCOUNTS_IN_PROGRESS" }),
-            { status: 200 },
-          );
-        }
-        if (url.endsWith("/items/item-limited")) {
-          return new Response(JSON.stringify({ message: "Too many requests" }), { status: 429 });
-        }
-        return new Response("?", { status: 500 });
-      },
-    });
+  describe("HttpPluggyAdapter.refreshItem", () => {
     const creds = { clientId: "c", clientSecret: "s" };
 
-    const item = await adapter.refreshItem(creds, "item-ok");
-    expect(item.executionStatus).toBe("SUCCESS");
-    expect(calls).toContain("PATCH https://api.pluggy.test/items/item-ok");
-    expect(polls).toBe(3);
+    function makeAdapter(
+      handleItem: (method: string, itemId: string) => Response,
+    ) {
+      const clock = { nowMs: 0 };
+      const calls: string[] = [];
+      const adapter = new HttpPluggyAdapter({
+        baseUrl: "https://api.pluggy.test",
+        now: () => clock.nowMs,
+        sleep: async (ms) => {
+          clock.nowMs += ms;
+        },
+        fetchImpl: async (input, init) => {
+          const url = String(input);
+          const method = init?.method ?? "GET";
+          calls.push(`${method} ${url}`);
+          if (url.endsWith("/auth")) {
+            return new Response(JSON.stringify({ apiKey: "k" }), { status: 200 });
+          }
+          const itemId = url.split("/items/")[1] ?? "";
+          return handleItem(method, itemId);
+        },
+      });
+      return { adapter, clock, calls };
+    }
 
-    const startMs = nowMs;
-    const slow = await adapter.refreshItem(creds, "item-slow");
-    expect(slow.status).toBe("UPDATING");
-    expect(nowMs - startMs).toBeLessThanOrEqual(20_000);
+    const itemJson = (status: string) =>
+      new Response(JSON.stringify({ id: "item-1", status }), { status: 200 });
 
-    await expect(adapter.refreshItem(creds, "item-limited")).rejects.toMatchObject({
-      code: "PLUGGY_UPSTREAM_ERROR",
-      status: 429,
+    it("envia PATCH /items/{id} e consulta até o status sair de UPDATING", async () => {
+      let polls = 0;
+      const { adapter, calls } = makeAdapter((method) => {
+        if (method === "PATCH") return itemJson("UPDATING");
+        polls += 1;
+        return itemJson(polls >= 3 ? "UPDATED" : "UPDATING");
+      });
+
+      const item = await adapter.refreshItem(creds, "item-1", {
+        timeoutMs: 20_000,
+      });
+
+      expect(item.status).toBe("UPDATED");
+      expect(calls).toContain("PATCH https://api.pluggy.test/items/item-1");
+      expect(polls).toBe(3);
+    });
+
+    it("para de consultar no prazo final e devolve o item ainda em UPDATING", async () => {
+      const { adapter, clock } = makeAdapter(() => itemJson("UPDATING"));
+
+      const item = await adapter.refreshItem(creds, "item-1", {
+        timeoutMs: 20_000,
+      });
+
+      expect(item.status).toBe("UPDATING");
+      expect(clock.nowMs).toBeLessThanOrEqual(20_000);
+    });
+
+    it("propaga erro HTTP do PATCH (ex.: 429) como PLUGGY_UPSTREAM_ERROR", async () => {
+      const { adapter } = makeAdapter(
+        () => new Response(JSON.stringify({ message: "Too many" }), { status: 429 }),
+      );
+
+      await expect(
+        adapter.refreshItem(creds, "item-1", { timeoutMs: 20_000 }),
+      ).rejects.toMatchObject({ code: "PLUGGY_UPSTREAM_ERROR", status: 429 });
     });
   });
 

@@ -949,6 +949,8 @@ export const pluggySyncConnectionResultSchema = z.object({
   ignoredCount: z.number().int().nonnegative(),
   skippedCount: z.number().int().nonnegative(),
   errorMessage: z.string().optional(),
+  /** Status do item no Meu Pluggy quando a atualização pedida pelo botão não concluiu (ex.: LOGIN_ERROR). */
+  itemStatus: z.string().optional(),
 });
 
 export type PluggySyncConnectionResult = z.infer<

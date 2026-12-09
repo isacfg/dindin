@@ -1829,4 +1829,21 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(body.syncedConnections).toBe(1);
     expect(body.createdCount).toBe(1);
   });
+  it("botão Sincronizar informa quando o banco exige novo login (LOGIN_ERROR) e segue com os dados disponíveis", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+    await createRyanConnection(app);
+    pluggyAdapter.setRefreshOutcomeStatus("LOGIN_ERROR");
+
+    const res = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PluggySyncResponse;
+    expect(body.results[0]).toMatchObject({
+      status: "ok",
+      itemStatus: "LOGIN_ERROR",
+    });
+  });
+
 });
