@@ -1613,6 +1613,12 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     )!;
     expect(exp1.originalDescription).toBe(rawExpenseDesc);
     expect(inc1.originalDescription).toBe(rawIncomeDesc);
+    expect(exp1.pluggyAccountId).toBeTruthy();
+    expect(initialMonth.accountOrigins?.[exp1.pluggyAccountId!]).toEqual({
+      name: "Mercado Pago",
+      type: "BANK",
+      numberMask: "0560-5",
+    });
 
     // 1. Renomeia + categoriza o gasto 1 com "Lembrar nome e categoria" -> aplica imediatamente ao gasto 2 também!
     const patchExpRes = await app.request(`/api/entries/${exp1.id}`, {

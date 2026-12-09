@@ -32,6 +32,10 @@ import {
 import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
+import {
+  EntryOriginBanner,
+  formatEntryOriginTag,
+} from "../components/EntryOriginBanner.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
 import { InvoiceCategoryBreakdown } from "../components/InvoiceCategoryBreakdown.tsx";
 import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
@@ -241,11 +245,7 @@ export function PanelScreen({
     setEntryDescription(entry.description);
     setRestoreOriginal(false);
     setSelectedCategoryId(entry.categoryId ?? "");
-    setRememberRule(
-      !isDemo &&
-        fromOutros &&
-        (entry.externalSource != null || hasPluggyConnections),
-    );
+    setRememberRule(!isDemo && fromOutros && entry.externalSource != null);
     setIgnoreInTotals(Boolean(entry.isIgnored));
     setCategorizeError(null);
   };
@@ -307,10 +307,16 @@ export function PanelScreen({
             : {}),
         ...(categoryChanged ? { categoryId: selectedCategoryId } : {}),
         ...(ignoreChanged ? { isIgnored: ignoreInTotals } : {}),
-        ...(!isDemo && categoryChanged && rememberRule
+        ...(!isDemo &&
+        categorizingEntry.externalSource != null &&
+        categoryChanged &&
+        rememberRule
           ? { applyCategoryRule: true }
           : {}),
-        ...(!isDemo && isCustomAlias && rememberRule
+        ...(!isDemo &&
+        categorizingEntry.externalSource != null &&
+        isCustomAlias &&
+        rememberRule
           ? { applyDescriptionRule: true }
           : {}),
         ...(categorizingEntry.recurrenceId !== null
@@ -372,6 +378,11 @@ export function PanelScreen({
 
   const statusBadge = summary ? getStatusBadge(summary) : null;
   const memberLabels = summary?.memberLabels ?? {};
+  const accountOrigins = summary?.accountOrigins;
+  const hasMixedOrigins =
+    !isDemo &&
+    (hasPluggyConnections ||
+      Boolean(accountOrigins && Object.keys(accountOrigins).length > 0));
   const showOwnerBadge =
     ownerScope === "all" && Object.keys(memberLabels).length > 1;
 
@@ -739,9 +750,18 @@ export function PanelScreen({
                                   const ownerLabel = showOwnerBadge
                                     ? memberLabels[entry.userId]
                                     : undefined;
+                                  const originTag = formatEntryOriginTag(
+                                    entry,
+                                    accountOrigins,
+                                    {
+                                      showManual: hasMixedOrigins,
+                                      skipIfEquals: cardName,
+                                    },
+                                  );
                                   const metaParts = [
                                     formatDayMonth(entry.occurredOn),
                                     cardName,
+                                    originTag,
                                   ].filter(Boolean);
 
                                   const content = (
@@ -1179,6 +1199,21 @@ export function PanelScreen({
                 onSubmit={(event) => void handleSaveCategorization(event)}
                 className="mt-4 flex flex-col gap-3.5"
               >
+                <EntryOriginBanner
+                  entry={categorizingEntry}
+                  accountOrigins={accountOrigins}
+                  cardName={
+                    categorizingEntry.cardId
+                      ? cardNameById.get(categorizingEntry.cardId)
+                      : undefined
+                  }
+                  ownerLabel={
+                    showOwnerBadge
+                      ? memberLabels[categorizingEntry.userId]
+                      : undefined
+                  }
+                />
+
                 <div>
                   <label
                     htmlFor="panel-entry-description"
@@ -1287,10 +1322,8 @@ export function PanelScreen({
                   </div>
                 </div>
 
-                {!isDemo &&
-                  (categorizingEntry.externalSource != null ||
-                    hasPluggyConnections) && (
-                    <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
+                {!isDemo && categorizingEntry.externalSource != null && (
+                  <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
                       <input
                         type="checkbox"
                         checked={rememberRule}

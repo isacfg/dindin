@@ -1,4 +1,5 @@
 import type {
+  AccountOrigin,
   Card,
   Category,
   CategoryBreakdownItem,
@@ -117,6 +118,7 @@ export interface SummarizeCompetenciaInput {
   cards: readonly Card[];
   ownerScope?: MonthOwnerScope;
   memberLabels?: Record<string, string>;
+  accountOrigins?: Record<string, AccountOrigin>;
   preferredOwnerUserId?: string;
   now?: Date;
 }
@@ -152,6 +154,7 @@ export function summarizeCompetencia({
   cards,
   ownerScope = "all",
   memberLabels = {},
+  accountOrigins,
   preferredOwnerUserId,
   now = new Date(),
 }: SummarizeCompetenciaInput): MonthSummaryResponse {
@@ -362,6 +365,9 @@ export function summarizeCompetencia({
     competencia,
     ownerScope,
     memberLabels: { ...memberLabels },
+    ...(accountOrigins && Object.keys(accountOrigins).length > 0
+      ? { accountOrigins: { ...accountOrigins } }
+      : {}),
     incomeCents,
     previousMonthIncomeCents,
     expenseCents,

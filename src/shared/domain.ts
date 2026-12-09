@@ -706,10 +706,19 @@ export const closingSummarySchema = z.object({
 
 export type ClosingSummary = z.infer<typeof closingSummarySchema>;
 
+export const accountOriginSchema = z.object({
+  name: z.string(),
+  type: z.enum(["BANK", "CREDIT"]),
+  numberMask: z.string(),
+});
+
+export type AccountOrigin = z.infer<typeof accountOriginSchema>;
+
 export const monthSummaryResponseSchema = z.object({
   competencia: competenciaSchema,
   ownerScope: monthOwnerScopeSchema.default("all"),
   memberLabels: z.record(z.string(), z.string()).default({}),
+  accountOrigins: z.record(z.string(), accountOriginSchema).optional(),
   incomeCents: z.number().int().nonnegative(),
   previousMonthIncomeCents: z.number().int().nonnegative(),
   expenseCents: z.number().int().nonnegative(),

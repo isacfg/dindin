@@ -773,4 +773,165 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
     expect(within(rulesList).getByText(rawIncomePix)).toBeInTheDocument();
     expect(within(rulesList).getByText("Nome: Mãe")).toBeInTheDocument();
   });
+
+  it("exibe claramente a origem (Manual vs conta Open Finance) nas listas e modais, e oculta checkbox de regra Open Finance em lançamento manual", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage, storageAdapter } =
+      setupPluggyE2EHarness();
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ryan@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toBeInTheDocument();
+    });
+
+    // Cria um lançamento manual para comparar com os importados do Pluggy
+    const categories = await storageAdapter.listCategories("user-ryan");
+    const mercadoCat = categories.find((c) => c.name === "Mercado")!;
+    await storageAdapter.createEntry(
+      "user-ryan",
+      {
+        kind: "expense",
+        amountCents: 25,
+        occurredOn: "2026-12-08",
+        competencia: "2026-12",
+        description: "Cafezinho manual",
+        categoryId: mercadoCat.id,
+        cardId: null,
+      },
+      FIXED_NOW,
+    );
+
+    // Conecta e sincroniza o banco Pluggy
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Open Finance \(Meu Pluggy\)/i }),
+    );
+    const ofDialog = await screen.findByRole("dialog", {
+      name: /Open Finance \(Meu Pluggy\)/i,
+    });
+    await user.click(
+      within(ofDialog).getByRole("button", { name: /\+?\s*Conectar banco/i }),
+    );
+    const formDialog = screen.getByRole("dialog", { name: /Conectar banco/i });
+    await user.type(
+      within(formDialog).getByLabelText(/Apelido da conexão/i),
+      "Meu Nubank",
+    );
+    await user.type(
+      within(formDialog).getByLabelText(/Client ID/i),
+      "client-ryan-1234",
+    );
+    await user.type(
+      within(formDialog).getByLabelText(/Client Secret/i),
+      "super-secret-xyz-999",
+    );
+    await user.type(
+      within(formDialog).getByLabelText(/Item ID/i),
+      "item-nubank-01",
+    );
+    await user.click(
+      within(formDialog).getByRole("button", { name: /^Conectar banco$/i }),
+    );
+    await waitFor(() => {
+      expect(within(ofDialog).getByText("Meu Nubank")).toBeInTheDocument();
+    });
+    await user.click(
+      within(ofDialog).getByRole("button", { name: /Sincronizar agora/i }),
+    );
+    await waitFor(() => {
+      expect(
+        within(ofDialog).getByText(/Sincronizado/i),
+      ).toBeInTheDocument();
+    });
+    await user.click(
+      within(ofDialog).getByRole("button", { name: /Fechar Open Finance/i }),
+    );
+
+    // No Painel, expande Mercado e confere origem Manual no item manual vs Importado no item do banco
+    const mercadoRow = within(screen.getByTestId("category-breakdown-list"))
+      .getAllByTestId("category-breakdown-row")
+      .find((el) => el.getAttribute("data-category-name") === "Mercado");
+    await user.click(
+      within(mercadoRow!).getByRole("button", { name: /Mercado/i }),
+    );
+
+    const manualRowBtn = within(mercadoRow!).getByRole("button", {
+      name: /Cafezinho manual/i,
+    });
+    expect(manualRowBtn).toHaveTextContent(/Manual/i);
+    await user.click(manualRowBtn);
+
+    const panelDialog = screen.getByRole("dialog", {
+      name: /Categorizar gasto/i,
+    });
+    expect(
+      within(panelDialog).getByTestId("entry-origin-banner"),
+    ).toHaveTextContent(/Lançamento manual/i);
+    expect(
+      within(panelDialog).queryByRole("checkbox", { name: /Lembrar/i }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      within(panelDialog).getByRole("button", {
+        name: /Fechar categorização/i,
+      }),
+    );
+
+    // Na aba Renda, confere banner de origem em item manual e em item importado do Pluggy
+    await user.click(screen.getByRole("button", { name: /Renda/i }));
+    const recentList = await screen.findByTestId("recent-entries-list");
+    const manualRecentBtn = within(recentList).getByRole("button", {
+      name: /Cafezinho manual/i,
+    });
+    expect(manualRecentBtn).toHaveTextContent(/Manual/i);
+    await user.click(manualRecentBtn);
+
+    const editManualDialog = await screen.findByRole("dialog", {
+      name: /Editar lançamento/i,
+    });
+    expect(
+      within(editManualDialog).getByTestId("entry-origin-banner"),
+    ).toHaveTextContent(/Lançamento manual/i);
+    expect(
+      within(editManualDialog).queryByRole("checkbox", { name: /Lembrar/i }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      within(editManualDialog).getByRole("button", { name: /Fechar modal/i }),
+    );
+
+    const incomeList = screen.getByTestId("income-sources-list");
+    const salaryBtn = within(incomeList).getByRole("button", {
+      name: /Salário Mensal/i,
+    });
+    expect(salaryBtn).toHaveTextContent(/Conta Corrente/i);
+    await user.click(salaryBtn);
+
+    const editPluggyDialog = await screen.findByRole("dialog", {
+      name: /Editar lançamento/i,
+    });
+    const pluggyBanner = within(editPluggyDialog).getByTestId(
+      "entry-origin-banner",
+    );
+    expect(pluggyBanner).toHaveTextContent(/Importado · Conta Corrente/i);
+    expect(pluggyBanner).toHaveTextContent(/Conta/i);
+    expect(
+      within(editPluggyDialog).getByRole("checkbox", {
+        name: /Lembrar este nome/i,
+      }),
+    ).toBeInTheDocument();
+  });
 });

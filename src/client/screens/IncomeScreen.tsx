@@ -42,6 +42,10 @@ import {
 import { CategoryIcon } from "../components/CategoryIcon.tsx";
 import { CurrencyDisplay } from "../components/CurrencyDisplay.tsx";
 import { DindinBot } from "../components/DindinBot.tsx";
+import {
+  EntryOriginBanner,
+  formatEntryOriginTag,
+} from "../components/EntryOriginBanner.tsx";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
 import { InvoiceCategoryBreakdown } from "../components/InvoiceCategoryBreakdown.tsx";
 import { OwnerScopeSelector } from "../components/OwnerScopeSelector.tsx";
@@ -276,6 +280,11 @@ export function IncomeScreen({
   }, [lookupCategories]);
 
   const memberLabels = summary?.memberLabels ?? {};
+  const accountOrigins = summary?.accountOrigins;
+  const hasMixedOrigins =
+    !isDemo &&
+    (pluggyConnectionsCount > 0 ||
+      Boolean(accountOrigins && Object.keys(accountOrigins).length > 0));
   const showOwnerBadge =
     ownerScope === "all" && Object.keys(memberLabels).length > 1;
 
@@ -440,12 +449,16 @@ export function IncomeScreen({
             ? { isIgnored: formIsIgnored }
             : {}),
           ...(!isDemo &&
+          entry.externalSource != null &&
           formApplyRule &&
           entry.kind === "expense" &&
           (categoryChanged || !isCustomAlias)
             ? { applyCategoryRule: true }
             : {}),
-          ...(!isDemo && formApplyRule && isCustomAlias
+          ...(!isDemo &&
+          entry.externalSource != null &&
+          formApplyRule &&
+          isCustomAlias
             ? { applyDescriptionRule: true }
             : {}),
           ...(entry.recurrenceId !== null ? { scope: formScope } : {}),
@@ -667,6 +680,11 @@ export function IncomeScreen({
                     const ownerLabel = showOwnerBadge
                       ? memberLabels[entry.userId]
                       : undefined;
+                    const originTag = formatEntryOriginTag(
+                      entry,
+                      accountOrigins,
+                      { showManual: hasMixedOrigins },
+                    );
                     return (
                       <li key={entry.id}>
                         <button
@@ -696,6 +714,7 @@ export function IncomeScreen({
                             </div>
                             <p className="text-[11px] font-medium text-white/75">
                               {formatShortBrDate(entry.occurredOn)}
+                              {originTag ? ` · ${originTag}` : ""}
                             </p>
                           </div>
                           <span className="ml-3 shrink-0 text-[13px] font-semibold text-[#2CE08B] tabular-nums">
@@ -1179,11 +1198,19 @@ export function IncomeScreen({
                                   </span>
                                 )}
                               </div>
-                              <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
-                                {entry.kind === "income"
-                                  ? "Renda"
-                                  : `${category?.name ?? "Gasto"}${card ? ` · ${card.name}` : ""}`}{" "}
-                                · {formatShortBrDate(entry.occurredOn)}
+                              <p className="mt-0.5 truncate text-[11px] font-medium text-ink-muted">
+                                {[
+                                  entry.kind === "income"
+                                    ? "Renda"
+                                    : `${category?.name ?? "Gasto"}${card ? ` · ${card.name}` : ""}`,
+                                  formatEntryOriginTag(entry, accountOrigins, {
+                                    showManual: hasMixedOrigins,
+                                    skipIfEquals: card?.name,
+                                  }),
+                                  formatShortBrDate(entry.occurredOn),
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </p>
                             </div>
                           </div>
@@ -1406,6 +1433,23 @@ export function IncomeScreen({
               onSubmit={(event) => void handleSubmitModal(event)}
               className="mt-4 flex flex-col gap-3.5"
             >
+              {modal.kind === "edit-entry" && (
+                <EntryOriginBanner
+                  entry={modal.entry}
+                  accountOrigins={accountOrigins}
+                  cardName={
+                    modal.entry.cardId
+                      ? cardById.get(modal.entry.cardId)?.name
+                      : undefined
+                  }
+                  ownerLabel={
+                    showOwnerBadge
+                      ? memberLabels[modal.entry.userId]
+                      : undefined
+                  }
+                />
+              )}
+
               <div>
                 <label
                   htmlFor="income-modal-amount"
@@ -1565,8 +1609,7 @@ export function IncomeScreen({
 
               {modal.kind === "edit-entry" &&
                 !isDemo &&
-                (modal.entry.externalSource != null ||
-                  pluggyConnectionsCount > 0) &&
+                modal.entry.externalSource != null &&
                 (() => {
                   const trimmedDesc = formDescription.trim();
                   const baselineDesc = (
