@@ -1066,6 +1066,12 @@ export interface SyncPluggyConnectionParams {
   from?: string;
   to?: string;
   now?: Date;
+  /**
+   * Antes de ler, pede ao Meu Pluggy para buscar dados novos no banco.
+   * Usado pelo botão Sincronizar; webhook e cron já leem dados recém-atualizados.
+   * Falhas aqui não interrompem a sincronização.
+   */
+  refreshItem?: boolean;
 }
 
 /**
@@ -1088,6 +1094,7 @@ export async function syncPluggyConnection(
     from,
     to,
     now = new Date(),
+    refreshItem = false,
   } = params;
 
   const connection =
@@ -1121,6 +1128,14 @@ export async function syncPluggyConnection(
       clientId: connection.pluggyClientId,
       clientSecret,
     };
+
+    if (refreshItem && pluggyAdapter.refreshItem) {
+      try {
+        await pluggyAdapter.refreshItem(credentials, connection.pluggyItemId);
+      } catch {
+        // Segue com os dados que o Meu Pluggy já tem (ex.: limite de atualizações).
+      }
+    }
 
     const remoteAccounts = await pluggyAdapter.listAccounts(
       credentials,

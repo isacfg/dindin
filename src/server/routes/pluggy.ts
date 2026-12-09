@@ -521,6 +521,7 @@ export function createPluggyRoutes(): Hono<AppBindings> {
         from: parsed.data.from,
         to: parsed.data.to,
         now,
+        refreshItem: true,
       });
       results.push(result);
     }

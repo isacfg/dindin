@@ -628,6 +628,74 @@ describe("Seam 1 · Conexões Open Finance Meu Pluggy (/api/pluggy/connections e
     });
   });
 
+  it("HttpPluggyAdapter.refreshItem envia PATCH /items/{id}, aguarda executionStatus sair de UPDATING e respeita tempo limite", async () => {
+    const calls: string[] = [];
+    let polls = 0;
+    let nowMs = 0;
+    const adapter = new HttpPluggyAdapter({
+      baseUrl: "https://api.pluggy.test",
+      now: () => nowMs,
+      sleep: async (ms) => {
+        nowMs += ms;
+      },
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        calls.push(`${method} ${url}`);
+        if (url.endsWith("/auth")) {
+          return new Response(JSON.stringify({ apiKey: "k" }), { status: 200 });
+        }
+        if (url.endsWith("/items/item-ok") && method === "PATCH") {
+          return new Response(
+            JSON.stringify({ id: "item-ok", status: "UPDATING", executionStatus: "CREATED" }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/items/item-ok")) {
+          polls += 1;
+          const done = polls >= 3;
+          return new Response(
+            JSON.stringify({
+              id: "item-ok",
+              status: done ? "UPDATED" : "UPDATING",
+              executionStatus: done ? "SUCCESS" : "TRANSACTIONS_IN_PROGRESS",
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/items/item-slow") && method === "PATCH") {
+          return new Response(JSON.stringify({ id: "item-slow", status: "UPDATING" }), { status: 200 });
+        }
+        if (url.endsWith("/items/item-slow")) {
+          return new Response(
+            JSON.stringify({ id: "item-slow", status: "UPDATING", executionStatus: "ACCOUNTS_IN_PROGRESS" }),
+            { status: 200 },
+          );
+        }
+        if (url.endsWith("/items/item-limited")) {
+          return new Response(JSON.stringify({ message: "Too many requests" }), { status: 429 });
+        }
+        return new Response("?", { status: 500 });
+      },
+    });
+    const creds = { clientId: "c", clientSecret: "s" };
+
+    const item = await adapter.refreshItem(creds, "item-ok");
+    expect(item.executionStatus).toBe("SUCCESS");
+    expect(calls).toContain("PATCH https://api.pluggy.test/items/item-ok");
+    expect(polls).toBe(3);
+
+    const startMs = nowMs;
+    const slow = await adapter.refreshItem(creds, "item-slow");
+    expect(slow.status).toBe("UPDATING");
+    expect(nowMs - startMs).toBeLessThanOrEqual(20_000);
+
+    await expect(adapter.refreshItem(creds, "item-limited")).rejects.toMatchObject({
+      code: "PLUGGY_UPSTREAM_ERROR",
+      status: 429,
+    });
+  });
+
   it("HttpPluggyAdapter faz cache de apiKey, pagina /v2/transactions por cursor e mapeia erros 401/404/410", async () => {
     let nowMs = 1_000_000;
     let authCalls = 0;
