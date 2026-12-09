@@ -599,6 +599,22 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return results;
   }
 
+  async listEntriesByExternalSource(
+    userId: string,
+    externalSource: string,
+  ): Promise<Entry[]> {
+    const results: Entry[] = [];
+    for (const entry of this.entries.values()) {
+      if (
+        entry.userId === userId &&
+        entry.externalSource === externalSource
+      ) {
+        results.push({ ...entry });
+      }
+    }
+    return results;
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -636,6 +652,9 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       occurredOn: input.occurredOn,
       competencia: input.competencia,
       description: input.description.trim(),
+      ...(input.originalDescription !== undefined
+        ? { originalDescription: input.originalDescription }
+        : {}),
       categoryId: input.categoryId,
       cardId: input.cardId,
       recurrenceId: input.recurrenceId ?? null,
@@ -723,6 +742,9 @@ export class InMemoryStorageAdapter implements StorageAdapter {
         : {}),
       ...(patch.description !== undefined
         ? { description: patch.description.trim() }
+        : {}),
+      ...(patch.originalDescription !== undefined
+        ? { originalDescription: patch.originalDescription }
         : {}),
       ...(patch.categoryId !== undefined
         ? { categoryId: patch.categoryId }
@@ -1257,20 +1279,37 @@ export class InMemoryStorageAdapter implements StorageAdapter {
   async upsertPluggyCategoryRule(
     userId: string,
     matchPattern: string,
-    categoryId: string,
+    categoryId: string | null | undefined,
     now: Date = new Date(),
+    customDescription?: string | null | undefined,
   ): Promise<PluggyCategoryRule> {
     const trimmed = matchPattern.trim();
     const normalized = trimmed.toLowerCase();
+    const normalizedCustom =
+      customDescription === undefined
+        ? undefined
+        : customDescription === null
+          ? null
+          : customDescription.trim() || null;
+
     for (const [id, existing] of this.pluggyCategoryRules.entries()) {
       if (
         existing.userId === userId &&
         existing.matchPattern.trim().toLowerCase() === normalized
       ) {
+        const nextCategoryId =
+          categoryId !== undefined ? categoryId : existing.categoryId;
+        const nextCustomDescription =
+          normalizedCustom !== undefined
+            ? normalizedCustom
+            : (existing.customDescription ?? null);
         const updated: PluggyCategoryRule = {
           ...existing,
           matchPattern: trimmed,
-          categoryId,
+          categoryId: nextCategoryId,
+          ...(nextCustomDescription !== null
+            ? { customDescription: nextCustomDescription }
+            : { customDescription: null }),
         };
         this.pluggyCategoryRules.set(id, updated);
         return { ...updated };
@@ -1281,7 +1320,8 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       id: crypto.randomUUID(),
       userId,
       matchPattern: trimmed,
-      categoryId,
+      categoryId: categoryId ?? null,
+      customDescription: normalizedCustom ?? null,
       createdAt: now.toISOString(),
     };
     this.pluggyCategoryRules.set(created.id, created);

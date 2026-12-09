@@ -283,13 +283,25 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       }
     }
 
-    if (input.description !== undefined) {
+    if (input.restoreOriginalDescription === true) {
+      if (existing.originalDescription) {
+        patch.description = existing.originalDescription;
+      }
+    } else if (input.description !== undefined) {
       const trimmed = input.description.trim();
       const defaultDescription =
         existing.kind === "expense"
           ? (resolvedCategoryName ?? "Gasto")
           : "Renda";
-      patch.description = trimmed || defaultDescription;
+      const nextDescription = trimmed || defaultDescription;
+      patch.description = nextDescription;
+      if (
+        existing.externalSource != null &&
+        existing.originalDescription == null &&
+        nextDescription !== existing.description
+      ) {
+        patch.originalDescription = existing.description;
+      }
     }
 
     if (input.isIgnored !== undefined) {
@@ -471,24 +483,90 @@ export function createEntriesRoutes(): Hono<AppBindings> {
 
     const resolvedCategoryIdForRule =
       patch.categoryId !== undefined ? patch.categoryId : updated.categoryId;
-    if (
+    const shouldApplyCategoryRule =
       input.applyCategoryRule === true &&
       updated.kind === "expense" &&
-      resolvedCategoryIdForRule
-    ) {
-      const candidatePattern =
-        input.rulePattern ??
-        (existing.description.trim().length >= 2
-          ? existing.description
-          : updated.description);
+      Boolean(resolvedCategoryIdForRule);
+    const shouldApplyDescriptionRule =
+      input.applyDescriptionRule === true &&
+      input.restoreOriginalDescription !== true &&
+      updated.description.trim().length > 0;
+
+    if (shouldApplyCategoryRule || shouldApplyDescriptionRule) {
+      const basePatternSource =
+        existing.originalDescription &&
+        existing.originalDescription.trim().length >= 2
+          ? existing.originalDescription
+          : existing.description.trim().length >= 2
+            ? existing.description
+            : updated.description;
+      const candidatePattern = input.rulePattern ?? basePatternSource;
       const pattern = candidatePattern.trim().slice(0, 80);
+
       if (pattern.length >= 2) {
+        const ruleCategoryId = shouldApplyCategoryRule
+          ? resolvedCategoryIdForRule
+          : undefined;
+        const ruleCustomDescription = shouldApplyDescriptionRule
+          ? updated.description.trim().slice(0, 120)
+          : undefined;
+
         await storage.upsertPluggyCategoryRule(
           existing.userId,
           pattern,
-          resolvedCategoryIdForRule,
+          ruleCategoryId,
           now,
+          ruleCustomDescription,
         );
+
+        const normalizedPattern = normalizeCategoryName(pattern);
+        if (normalizedPattern.length >= 2) {
+          const pluggyEntries = await storage.listEntriesByExternalSource(
+            existing.userId,
+            "pluggy",
+          );
+          const bulkUpdates: Array<{
+            existing: Entry;
+            patch: UpdateEntryStoragePatch;
+          }> = [];
+
+          for (const candidate of pluggyEntries) {
+            if (candidate.id === updated.id) continue;
+            if (candidate.manualOverride === true) continue;
+            const sourceText = normalizeCategoryName(
+              candidate.originalDescription ?? candidate.description,
+            );
+            if (!sourceText.includes(normalizedPattern)) continue;
+
+            const candidatePatch: UpdateEntryStoragePatch = {};
+            if (
+              ruleCustomDescription !== undefined &&
+              candidate.kind === updated.kind &&
+              candidate.description !== ruleCustomDescription
+            ) {
+              candidatePatch.description = ruleCustomDescription;
+              if (candidate.originalDescription == null) {
+                candidatePatch.originalDescription = candidate.description;
+              }
+            }
+            if (
+              ruleCategoryId !== undefined &&
+              ruleCategoryId !== null &&
+              candidate.kind === "expense" &&
+              candidate.categoryId !== ruleCategoryId
+            ) {
+              candidatePatch.categoryId = ruleCategoryId;
+            }
+
+            if (Object.keys(candidatePatch).length > 0) {
+              bulkUpdates.push({ existing: candidate, patch: candidatePatch });
+            }
+          }
+
+          if (bulkUpdates.length > 0) {
+            await storage.updateEntriesBulk(existing.userId, bulkUpdates, now);
+          }
+        }
       }
     }
 

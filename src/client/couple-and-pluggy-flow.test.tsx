@@ -637,4 +637,140 @@ describe("Seam 2 · Open Finance (Meu Pluggy), Revisão de Ignorados e Regras (U
       "R$ 5.000,00",
     );
   });
+
+  it("permite renomear um Pix recebido na tela de Renda com regra lembrada e exibe a regra de nome em Open Finance", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage, pluggyAdapter } =
+      setupPluggyE2EHarness();
+
+    const rawIncomePix = "Pix recebido CLEIDE FERREIRA";
+    pluggyAdapter.seedTransactions("pluggy-acc-checking", [
+      {
+        id: "tx-pix-cleide-1",
+        accountId: "pluggy-acc-checking",
+        date: "2026-12-05T10:00:00.000Z",
+        description: rawIncomePix,
+        amount: 300.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ryan@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("panel-sobra-value")).toBeInTheDocument();
+    });
+
+    // Conectar e sincronizar Pluggy
+    await user.click(
+      screen.getByRole("button", { name: /Preferências e conta/i }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /Open Finance \(Meu Pluggy\)/i }),
+    );
+    const ofDialog = await screen.findByRole("dialog", {
+      name: /Open Finance \(Meu Pluggy\)/i,
+    });
+    await user.click(
+      within(ofDialog).getByRole("button", { name: /\+?\s*Conectar banco/i }),
+    );
+    const formDialog = screen.getByRole("dialog", { name: /Conectar banco/i });
+    await user.type(
+      within(formDialog).getByLabelText(/Apelido da conexão/i),
+      "Meu Nubank",
+    );
+    await user.type(
+      within(formDialog).getByLabelText(/Client ID/i),
+      "client-ryan-1234",
+    );
+    await user.type(
+      within(formDialog).getByLabelText(/Client Secret/i),
+      "super-secret-xyz-999",
+    );
+    await user.type(
+      within(formDialog).getByLabelText(/Item ID/i),
+      "item-nubank-01",
+    );
+    await user.click(
+      within(formDialog).getByRole("button", { name: /^Conectar banco$/i }),
+    );
+    await waitFor(() => {
+      expect(within(ofDialog).getByText("Meu Nubank")).toBeInTheDocument();
+    });
+    await user.click(
+      within(ofDialog).getByRole("button", { name: /Sincronizar agora/i }),
+    );
+    await waitFor(() => {
+      expect(
+        within(ofDialog).getByText(/Sincronizado/i),
+      ).toBeInTheDocument();
+    });
+    await user.click(
+      within(ofDialog).getByRole("button", { name: /Fechar Open Finance/i }),
+    );
+
+    // Ir para Renda e editar o Pix recebido
+    await user.click(screen.getByRole("button", { name: /Renda/i }));
+    const incomeList = await screen.findByTestId("income-sources-list");
+    await user.click(
+      within(incomeList).getByRole("button", {
+        name: /Pix recebido CLEIDE FERREIRA/i,
+      }),
+    );
+
+    const editDialog = await screen.findByRole("dialog", {
+      name: /Editar lançamento/i,
+    });
+    const descInput = within(editDialog).getByLabelText(/^Descrição$/i);
+    await user.clear(descInput);
+    await user.type(descInput, "Mãe");
+
+    expect(
+      within(editDialog).getByText(`Extrato: ${rawIncomePix}`),
+    ).toBeInTheDocument();
+
+    const rememberNameCheckbox = within(editDialog).getByRole("checkbox", {
+      name: /Lembrar este nome para próximos lançamentos iguais/i,
+    });
+    await user.click(rememberNameCheckbox);
+    expect(rememberNameCheckbox).toBeChecked();
+
+    await user.click(
+      within(editDialog).getByRole("button", { name: /^Salvar$/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Editar lançamento/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    // Renda agora exibe o apelido "Mãe"
+    expect(
+      within(screen.getByTestId("income-sources-list")).getByText("Mãe"),
+    ).toBeInTheDocument();
+
+    // Abrir Open Finance e verificar a regra de nome sem categoria em "Regras aprendidas"
+    await user.click(
+      screen.getByRole("button", { name: /Open Finance \(Meu Pluggy\)/i }),
+    );
+    const ofDialog2 = await screen.findByRole("dialog", {
+      name: /Open Finance \(Meu Pluggy\)/i,
+    });
+    const rulesList = within(ofDialog2).getByTestId("pluggy-rules-list");
+    expect(within(rulesList).getByText(rawIncomePix)).toBeInTheDocument();
+    expect(within(rulesList).getByText("Nome: Mãe")).toBeInTheDocument();
+  });
 });

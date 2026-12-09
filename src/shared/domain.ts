@@ -117,6 +117,7 @@ export interface Entry {
   occurredOn: string;
   competencia: Competencia;
   description: string;
+  originalDescription?: string | null;
   categoryId: string | null;
   cardId: string | null;
   recurrenceId: string | null;
@@ -225,6 +226,7 @@ export interface CreateEntryInput {
   occurredOn: string;
   competencia: Competencia;
   description: string;
+  originalDescription?: string | null;
   categoryId: string | null;
   cardId: string | null;
   recurrenceId?: string | null;
@@ -439,6 +441,7 @@ export const entrySchema = z.object({
   occurredOn: isoDateSchema,
   competencia: competenciaSchema,
   description: z.string(),
+  originalDescription: z.string().nullable().optional(),
   categoryId: z.string().nullable(),
   cardId: z.string().nullable(),
   recurrenceId: z.string().nullable(),
@@ -516,6 +519,8 @@ export const updateEntryRequestSchema = z
     scope: recurrenceScopeSchema.optional(),
     isIgnored: z.boolean().optional(),
     applyCategoryRule: z.boolean().optional(),
+    applyDescriptionRule: z.boolean().optional(),
+    restoreOriginalDescription: z.boolean().optional(),
     rulePattern: z
       .string()
       .trim()
@@ -530,7 +535,8 @@ export const updateEntryRequestSchema = z
       data.categoryId !== undefined ||
       data.cardId !== undefined ||
       data.description !== undefined ||
-      data.isIgnored !== undefined,
+      data.isIgnored !== undefined ||
+      data.restoreOriginalDescription === true,
     { message: "Informe ao menos um campo para atualizar." },
   );
 
@@ -569,6 +575,7 @@ export interface UpdateEntryStoragePatch {
   occurredOn?: string;
   competencia?: Competencia;
   description?: string;
+  originalDescription?: string | null;
   categoryId?: string | null;
   cardId?: string | null;
   recurrenceId?: string | null;
@@ -805,8 +812,9 @@ export const pluggyCategoryRuleSchema = z.object({
   id: z.string(),
   userId: z.string(),
   matchPattern: z.string(),
-  categoryId: z.string(),
+  categoryId: z.string().nullable(),
   categoryName: z.string().optional(),
+  customDescription: z.string().nullable().optional(),
   createdAt: z.string(),
 });
 

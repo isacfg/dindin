@@ -904,4 +904,144 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
       "R$ 1.840,00",
     );
   });
+
+  it("permite dar apelido a um Pix no Painel com regra lembrada, exibe o texto original do extrato e permite restaurar", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage, storageAdapter } =
+      await createSeededHarness();
+
+    const [outrosCat] = await storageAdapter.createCategories(
+      "user-ana",
+      [
+        {
+          name: "Outros",
+          icon: "tag",
+          flavor: "cupuacu",
+          isDefault: false,
+          sortOrder: 99,
+        },
+      ],
+      FIXED_NOW,
+    );
+
+    const rawPix = "Pagamento com Pix MATHEUS KLLEBER";
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-05",
+        competencia: "2026-12",
+        description: rawPix,
+        originalDescription: rawPix,
+        categoryId: outrosCat!.id,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "ext-pix-matheus-1",
+      },
+      FIXED_NOW,
+    );
+    await storageAdapter.createEntry(
+      "user-ana",
+      {
+        kind: "expense",
+        amountCents: 4500,
+        occurredOn: "2026-12-12",
+        competencia: "2026-12",
+        description: rawPix,
+        originalDescription: rawPix,
+        categoryId: outrosCat!.id,
+        cardId: null,
+        externalSource: "pluggy",
+        externalId: "ext-pix-matheus-2",
+      },
+      FIXED_NOW,
+    );
+
+    render(
+      <App
+        apiClient={apiClient}
+        authClient={authClient}
+        storage={storage}
+        now={() => FIXED_NOW}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Painel$/i }));
+    await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
+    await user.type(screen.getByLabelText(/^Senha/i), "segredo123");
+    await user.click(screen.getByRole("button", { name: /Entrar no dindin/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("category-breakdown-list")).toBeInTheDocument();
+    });
+
+    const outrosRow = within(screen.getByTestId("category-breakdown-list"))
+      .getAllByTestId("category-breakdown-row")
+      .find((el) => el.getAttribute("data-category-name") === "Outros");
+    await user.click(within(outrosRow!).getByRole("button", { name: /Outros/i }));
+
+    const pixButtons = within(outrosRow!).getAllByRole("button", {
+      name: /Pagamento com Pix MATHEUS KLLEBER/i,
+    });
+    expect(pixButtons).toHaveLength(2);
+    await user.click(pixButtons[0]!);
+
+    const dialog = screen.getByRole("dialog", { name: /Categorizar gasto/i });
+    const nameInput = within(dialog).getByLabelText(/^Nome$/i);
+    expect(nameInput).toHaveValue(rawPix);
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "Barbearia Matheus");
+    await user.click(within(dialog).getByRole("button", { name: /^Lazer$/i }));
+
+    // Legenda com texto original do extrato + checkbox dinâmico de nome e categoria
+    expect(within(dialog).getByText(`Extrato: ${rawPix}`)).toBeInTheDocument();
+    const rememberCheckbox = within(dialog).getByRole("checkbox", {
+      name: /Lembrar nome e categoria para lançamentos iguais/i,
+    });
+    expect(rememberCheckbox).toBeChecked();
+
+    await user.click(within(dialog).getByRole("button", { name: /^Salvar$/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Categorizar gasto/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    // Ambos os lançamentos de Outros passaram a "Barbearia Matheus" dentro de Lazer
+    const lazerRow = within(screen.getByTestId("category-breakdown-list"))
+      .getAllByTestId("category-breakdown-row")
+      .find((el) => el.getAttribute("data-category-name") === "Lazer");
+    await user.click(within(lazerRow!).getByRole("button", { name: /Lazer/i }));
+
+    const aliasedButtons = within(lazerRow!).getAllByRole("button", {
+      name: /Barbearia Matheus/i,
+    });
+    expect(aliasedButtons).toHaveLength(2);
+
+    // Reabre o primeiro e restaura o texto original do banco
+    await user.click(aliasedButtons[0]!);
+    const dialog2 = screen.getByRole("dialog", { name: /Categorizar gasto/i });
+    expect(within(dialog2).getByText(`Extrato: ${rawPix}`)).toBeInTheDocument();
+    await user.click(
+      within(dialog2).getByRole("button", { name: /^Restaurar$/i }),
+    );
+    expect(within(dialog2).getByLabelText(/^Nome$/i)).toHaveValue(rawPix);
+    await user.click(
+      within(dialog2).getByRole("button", { name: /^Salvar$/i }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: /Categorizar gasto/i }),
+      ).not.toBeInTheDocument();
+    });
+
+    expect(within(lazerRow!).getByText(rawPix)).toBeInTheDocument();
+    expect(
+      within(lazerRow!).getAllByRole("button", { name: /Barbearia Matheus/i }),
+    ).toHaveLength(1);
+  });
 });

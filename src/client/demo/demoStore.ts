@@ -794,13 +794,25 @@ export function updateDemoEntry(
   ) as Competencia;
 
   let nextDescription = existing.description;
-  if (parsed.description !== undefined) {
+  let nextOriginalDescription = existing.originalDescription ?? null;
+  if (parsed.restoreOriginalDescription === true) {
+    if (existing.originalDescription) {
+      nextDescription = existing.originalDescription;
+    }
+  } else if (parsed.description !== undefined) {
     const trimmed = parsed.description.trim();
     const defaultDescription =
       existing.kind === "expense"
         ? (resolvedCategoryName ?? "Gasto")
         : "Renda";
     nextDescription = trimmed || defaultDescription;
+    if (
+      existing.externalSource != null &&
+      existing.originalDescription == null &&
+      nextDescription !== existing.description
+    ) {
+      nextOriginalDescription = existing.description;
+    }
   }
 
   const nextAmountCents = parsed.amountCents ?? existing.amountCents;
@@ -949,6 +961,7 @@ export function updateDemoEntry(
     occurredOn: nextOccurredOn,
     competencia: nextCompetencia,
     description: nextDescription,
+    originalDescription: nextOriginalDescription,
     categoryId: nextCategoryId,
     cardId: nextCardId,
     recurrenceId: nextRecurrenceId,

@@ -455,6 +455,9 @@ function resolveCategoryForRule(
   userCategoryByName: ReadonlyMap<string, Category>,
   coupleCategoryById: ReadonlyMap<string, Category>,
 ): string | null {
+  if (!rule.categoryId) {
+    return null;
+  }
   const direct = userCategoryById.get(rule.categoryId);
   if (direct) {
     return direct.id;
@@ -464,6 +467,30 @@ function resolveCategoryForRule(
     return null;
   }
   return userCategoryByName.get(normalizeText(partnerCat.name))?.id ?? null;
+}
+
+function resolveDescriptionFromRules(params: {
+  rawBankDescription: string;
+  tx: PluggyRemoteTransaction;
+  sortedRules: readonly PluggyCategoryRule[];
+}): string | null {
+  const { rawBankDescription, tx, sortedRules } = params;
+  const haystacks = [
+    normalizeText(rawBankDescription),
+    normalizeText(tx.description ?? ""),
+    normalizeText(tx.merchant?.name ?? ""),
+  ].filter(Boolean);
+
+  for (const rule of sortedRules) {
+    const alias = rule.customDescription?.trim();
+    if (!alias) continue;
+    const pattern = normalizeText(rule.matchPattern);
+    if (!pattern) continue;
+    if (haystacks.some((text) => text.includes(pattern))) {
+      return alias.slice(0, 120);
+    }
+  }
+  return null;
 }
 
 async function ensureOutrosCategory(
@@ -678,6 +705,10 @@ function shareMerchantTokens(a: string, b: string): boolean {
   return tokenize(b).some((token) => tokensA.has(token));
 }
 
+function rawEntryDescription(entry: Entry): string {
+  return entry.originalDescription ?? entry.description;
+}
+
 function parseIsoDayUtcMs(isoDate: string): number {
   const [y, m, d] = isoDate.slice(0, 10).split("-").map(Number);
   return Date.UTC(y!, m! - 1, d!);
@@ -730,16 +761,16 @@ async function detectAndMarkInternalTransfers(params: {
       // 1. Transferência interna entre duas contas BANK diferentes (ex.: Pix entre bancos do casal)
       if (inc.pluggyAccountId !== exp.pluggyAccountId) {
         return (
-          hasTransferIndicator(exp.description) ||
-          hasTransferIndicator(inc.description)
+          hasTransferIndicator(rawEntryDescription(exp)) ||
+          hasTransferIndicator(rawEntryDescription(inc))
         );
       }
 
       // 2. Movimentação espelhada de Cofrinho/Reserva na mesma conta (ex.: Mercado Pago "Dinheiro retirado")
       if (inc.userId === exp.userId) {
         return (
-          hasReserveIndicator(exp.description) &&
-          hasReserveIndicator(inc.description)
+          hasReserveIndicator(rawEntryDescription(exp)) &&
+          hasReserveIndicator(rawEntryDescription(inc))
         );
       }
 
@@ -782,7 +813,8 @@ async function detectAndMarkInternalTransfers(params: {
   const refundIncomes = bankPluggyEntries.filter(
     (entry) =>
       entry.kind === "income" &&
-      (entry.ignoreReason === "refund" || isRefundDescription(entry.description)),
+      (entry.ignoreReason === "refund" ||
+        isRefundDescription(rawEntryDescription(entry))),
   );
   const refundDebitPool = bankPluggyEntries.filter(
     (entry) =>
@@ -824,10 +856,16 @@ async function detectAndMarkInternalTransfers(params: {
         if (aAlready !== bAlready) return aAlready - bAlready;
 
         // Depois prioriza mesmo estabelecimento e data mais próxima do reembolso
-        const aMerchant = shareMerchantTokens(a.description, refund.description)
+        const aMerchant = shareMerchantTokens(
+          rawEntryDescription(a),
+          rawEntryDescription(refund),
+        )
           ? 0
           : 1;
-        const bMerchant = shareMerchantTokens(b.description, refund.description)
+        const bMerchant = shareMerchantTokens(
+          rawEntryDescription(b),
+          rawEntryDescription(refund),
+        )
           ? 0
           : 1;
         if (aMerchant !== bMerchant) return aMerchant - bMerchant;
@@ -1117,6 +1155,7 @@ export async function syncPluggyConnection(
     const sortedRules = [...rules].sort(
       (a, b) =>
         b.matchPattern.trim().length - a.matchPattern.trim().length ||
+        (a.userId === userId ? 0 : 1) - (b.userId === userId ? 0 : 1) ||
         b.createdAt.localeCompare(a.createdAt),
     );
     const userCategoryById = new Map(userCategories.map((c) => [c.id, c]));
@@ -1233,9 +1272,15 @@ export async function syncPluggyConnection(
 
         const occurredOn = tx.date.slice(0, 10);
         const rawDescription = (tx.description || tx.merchant?.name || "").trim();
-        const description = (
+        const rawBankDescription = (
           rawDescription || "Lançamento Open Finance"
         ).slice(0, 120);
+        const resolvedDescription =
+          resolveDescriptionFromRules({
+            rawBankDescription,
+            tx,
+            sortedRules,
+          }) ?? rawBankDescription;
 
         let kind: Entry["kind"];
         let cardId: string | null = null;
@@ -1260,7 +1305,7 @@ export async function syncPluggyConnection(
           kind = "income";
           pluggyBillId = tx.creditCardMetadata?.billId ?? null;
           isIgnored = true;
-          ignoreReason = isCreditCardPaymentDescription(description)
+          ignoreReason = isCreditCardPaymentDescription(rawBankDescription)
             ? "credit_card_payment"
             : "credit_card_credit";
         } else if (account.type === "BANK" && tx.type === "DEBIT") {
@@ -1270,12 +1315,15 @@ export async function syncPluggyConnection(
           kind = "expense";
         } else {
           kind = "income";
-          if (account.type === "BANK" && isRefundDescription(description)) {
+          if (
+            account.type === "BANK" &&
+            isRefundDescription(rawBankDescription)
+          ) {
             isIgnored = true;
             ignoreReason = "refund";
           } else if (
             account.type === "BANK" &&
-            isMicroAccountYieldDescription(description)
+            isMicroAccountYieldDescription(rawBankDescription)
           ) {
             isIgnored = true;
             ignoreReason = "account_yield";
@@ -1287,7 +1335,7 @@ export async function syncPluggyConnection(
             ? await resolveExpenseCategoryId({
                 storage,
                 userId,
-                description,
+                description: rawBankDescription,
                 tx,
                 sortedRules,
                 userCategories,
@@ -1311,7 +1359,8 @@ export async function syncPluggyConnection(
             amountCents,
             occurredOn,
             competencia,
-            description,
+            description: resolvedDescription,
+            originalDescription: rawBankDescription,
             categoryId,
             cardId,
             externalSource: "pluggy",
@@ -1329,13 +1378,20 @@ export async function syncPluggyConnection(
         }
 
         if (existing.manualOverride === true) {
+          const overridePatch: UpdateEntryStoragePatch = {};
           if (existing.pluggyBillId == null && pluggyBillId !== null) {
+            overridePatch.pluggyBillId = pluggyBillId;
+            if (competencia !== existing.competencia) {
+              overridePatch.competencia = competencia;
+            }
+          }
+          if (existing.originalDescription == null) {
+            overridePatch.originalDescription = rawBankDescription;
+          }
+          if (Object.keys(overridePatch).length > 0) {
             entriesToUpdate.push({
               existing,
-              patch: {
-                pluggyBillId,
-                ...(competencia !== existing.competencia ? { competencia } : {}),
-              },
+              patch: overridePatch,
             });
           } else {
             skippedCount += 1;
@@ -1350,10 +1406,14 @@ export async function syncPluggyConnection(
             : null;
         const effectiveIsIgnored = preservedPairReason !== null ? true : isIgnored;
         const effectiveIgnoreReason = preservedPairReason ?? ignoreReason;
+        const nextOriginalDescription =
+          existing.originalDescription ?? rawBankDescription;
 
         const hasChanges =
           amountCents !== existing.amountCents ||
           competencia !== existing.competencia ||
+          resolvedDescription !== existing.description ||
+          nextOriginalDescription !== (existing.originalDescription ?? null) ||
           (pluggyBillId ?? null) !== (existing.pluggyBillId ?? null) ||
           (categoryId ?? null) !== (existing.categoryId ?? null) ||
           Boolean(effectiveIsIgnored) !== Boolean(existing.isIgnored) ||
@@ -1365,6 +1425,8 @@ export async function syncPluggyConnection(
             patch: {
               amountCents,
               competencia,
+              description: resolvedDescription,
+              originalDescription: nextOriginalDescription,
               pluggyBillId,
               categoryId,
               isIgnored: effectiveIsIgnored,

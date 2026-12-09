@@ -149,6 +149,8 @@ export function PanelScreen({
   const [categorizingEntry, setCategorizingEntry] = useState<Entry | null>(
     null,
   );
+  const [entryDescription, setEntryDescription] = useState<string>("");
+  const [restoreOriginal, setRestoreOriginal] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
   const [rememberRule, setRememberRule] = useState(false);
   const [ignoreInTotals, setIgnoreInTotals] = useState(false);
@@ -236,6 +238,8 @@ export function PanelScreen({
       return;
     }
     setCategorizingEntry(entry);
+    setEntryDescription(entry.description);
+    setRestoreOriginal(false);
     setSelectedCategoryId(entry.categoryId ?? "");
     setRememberRule(
       !isDemo &&
@@ -259,12 +263,35 @@ export function PanelScreen({
     if (!categorizingEntry || !onUpdateEntry || isSavingCategory) {
       return;
     }
+    const trimmedDescription = entryDescription.trim();
+    const baselineDescription = (
+      categorizingEntry.originalDescription ?? categorizingEntry.description
+    ).trim();
+    const shouldRestore =
+      restoreOriginal &&
+      Boolean(categorizingEntry.originalDescription) &&
+      trimmedDescription === categorizingEntry.originalDescription?.trim() &&
+      categorizingEntry.description.trim() !==
+        categorizingEntry.originalDescription?.trim();
+    const descriptionChanged =
+      !shouldRestore &&
+      trimmedDescription.length > 0 &&
+      trimmedDescription !== categorizingEntry.description.trim();
+    const isCustomAlias =
+      !shouldRestore &&
+      trimmedDescription.length > 0 &&
+      trimmedDescription !== baselineDescription;
     const categoryChanged =
       selectedCategoryId.length > 0 &&
       selectedCategoryId !== (categorizingEntry.categoryId ?? "");
     const ignoreChanged = ignoreInTotals !== Boolean(categorizingEntry.isIgnored);
 
-    if (!categoryChanged && !ignoreChanged) {
+    if (
+      !categoryChanged &&
+      !ignoreChanged &&
+      !descriptionChanged &&
+      !shouldRestore
+    ) {
       setCategorizingEntry(null);
       return;
     }
@@ -273,10 +300,18 @@ export function PanelScreen({
     setCategorizeError(null);
     try {
       const patch: UpdateEntryRequest = {
+        ...(shouldRestore
+          ? { restoreOriginalDescription: true }
+          : descriptionChanged
+            ? { description: trimmedDescription }
+            : {}),
         ...(categoryChanged ? { categoryId: selectedCategoryId } : {}),
         ...(ignoreChanged ? { isIgnored: ignoreInTotals } : {}),
         ...(!isDemo && categoryChanged && rememberRule
           ? { applyCategoryRule: true }
+          : {}),
+        ...(!isDemo && isCustomAlias && rememberRule
+          ? { applyDescriptionRule: true }
           : {}),
         ...(categorizingEntry.recurrenceId !== null
           ? { scope: "single_month" }
@@ -288,7 +323,7 @@ export function PanelScreen({
       setCategorizeError(
         error instanceof Error
           ? error.message
-          : "Não foi possível salvar a categoria.",
+          : "Não foi possível salvar as alterações.",
       );
     } finally {
       setIsSavingCategory(false);
@@ -747,7 +782,7 @@ export function PanelScreen({
                                             </span>
                                           ) : (
                                             <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-ink-soft">
-                                              Trocar
+                                              Editar
                                               <ChevronRight
                                                 className="h-3 w-3"
                                                 strokeWidth={2}
@@ -1086,158 +1121,222 @@ export function PanelScreen({
         onQuickAdd={() => onOpenQuickAdd?.()}
       />
 
-      {/* Bottom Sheet de Categorização rápida de gasto no Painel */}
-      {categorizingEntry && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Categorizar gasto"
-          className="absolute inset-0 z-30 flex flex-col justify-end bg-ink/40"
-        >
-          <div className="dindin-safe-bottom-sheet max-h-[88%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="font-display text-[20px] font-bold tracking-[-0.02em] text-ink">
-                  Categorizar gasto
-                </h2>
-                <p className="mt-1 truncate text-[13px] font-medium text-ink">
-                  {categorizingEntry.description}
-                </p>
-                <p className="mt-0.5 text-[12px] font-semibold text-ink-muted tabular-nums">
-                  {formatDayMonth(categorizingEntry.occurredOn)}
-                  {categorizingEntry.cardId &&
-                  cardNameById.get(categorizingEntry.cardId)
-                    ? ` · ${cardNameById.get(categorizingEntry.cardId)}`
-                    : ""}{" "}
-                  · {formatCurrencyBRL(categorizingEntry.amountCents)}
-                </p>
+      {/* Bottom Sheet de Edição e Categorização rápida de gasto no Painel */}
+      {categorizingEntry && (() => {
+        const trimmedDesc = entryDescription.trim();
+        const baselineDesc = (
+          categorizingEntry.originalDescription ?? categorizingEntry.description
+        ).trim();
+        const isCustomAlias =
+          trimmedDesc.length > 0 && trimmedDesc !== baselineDesc;
+        const categoryChanged =
+          selectedCategoryId.length > 0 &&
+          selectedCategoryId !== (categorizingEntry.categoryId ?? "");
+        const showOriginalCaption = Boolean(
+          categorizingEntry.originalDescription &&
+            categorizingEntry.originalDescription.trim() !== trimmedDesc,
+        );
+        const rememberLabel =
+          isCustomAlias && categoryChanged
+            ? "Lembrar nome e categoria para lançamentos iguais"
+            : isCustomAlias
+              ? "Lembrar este nome para próximos lançamentos iguais"
+              : "Lembrar esta categoria para este estabelecimento";
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Categorizar gasto"
+            className="absolute inset-0 z-30 flex flex-col justify-end bg-ink/40"
+          >
+            <div className="dindin-safe-bottom-sheet max-h-[88%] overflow-y-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="font-display text-[20px] font-bold tracking-[-0.02em] text-ink">
+                    Editar gasto
+                  </h2>
+                  <p className="mt-0.5 text-[12px] font-semibold text-ink-muted tabular-nums">
+                    {formatDayMonth(categorizingEntry.occurredOn)}
+                    {categorizingEntry.cardId &&
+                    cardNameById.get(categorizingEntry.cardId)
+                      ? ` · ${cardNameById.get(categorizingEntry.cardId)}`
+                      : ""}{" "}
+                    · {formatCurrencyBRL(categorizingEntry.amountCents)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeCategorizeSheet}
+                  aria-label="Fechar categorização"
+                  className="dindin-card-frost inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink"
+                >
+                  <X className="h-4 w-4" strokeWidth={2} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={closeCategorizeSheet}
-                aria-label="Fechar categorização"
-                className="dindin-card-frost inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink"
+
+              <form
+                onSubmit={(event) => void handleSaveCategorization(event)}
+                className="mt-4 flex flex-col gap-3.5"
               >
-                <X className="h-4 w-4" strokeWidth={2} />
-              </button>
-            </div>
-
-            <form
-              onSubmit={(event) => void handleSaveCategorization(event)}
-              className="mt-4 flex flex-col gap-3.5"
-            >
-              <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-ink-muted">
-                    Escolha a categoria
-                  </span>
-                  {onOpenCategories && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCategorizingEntry(null);
-                        onOpenCategories();
-                      }}
-                      className="text-[12px] font-semibold text-accent-limao-text hover:opacity-80"
-                    >
-                      + Gerenciar
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  {ownerCategoriesForSheet.map((cat) => {
-                    const catPalette = CATEGORY_FLAVORS[cat.flavor][theme];
-                    const isSelected = selectedCategoryId === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          setSelectedCategoryId(cat.id);
-                          setCategorizeError(null);
-                        }}
-                        className={`flex items-center gap-2.5 rounded-[14px] border px-3 py-2.5 text-left transition-all ${
-                          isSelected
-                            ? "border-accent-limao bg-accent-limao-soft/50"
-                            : "border-border bg-ground hover:border-border-strong"
-                        }`}
-                      >
-                        <span
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px]"
-                          style={{ backgroundColor: catPalette.softBg }}
-                        >
-                          <CategoryIcon
-                            icon={cat.icon}
-                            color={catPalette.iconColor}
-                            className="h-3.5 w-3.5"
-                          />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
-                          {cat.name}
-                        </span>
-                        {isSelected && (
-                          <Check
-                            className="h-3.5 w-3.5 shrink-0 text-accent-limao-text"
-                            strokeWidth={2.5}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {!isDemo &&
-                (categorizingEntry.externalSource != null ||
-                  hasPluggyConnections) && (
-                  <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
-                    <input
-                      type="checkbox"
-                      checked={rememberRule}
-                      onChange={(event) =>
-                        setRememberRule(event.target.checked)
-                      }
-                      className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
-                    />
-                    <span>
-                      Lembrar esta categoria para este estabelecimento
-                    </span>
+                <div>
+                  <label
+                    htmlFor="panel-entry-description"
+                    className="mb-1.5 block text-[12px] font-semibold text-ink-muted"
+                  >
+                    Nome
                   </label>
+                  <div className="dindin-auth-input flex h-[46px] items-center rounded-[14px] px-3.5">
+                    <input
+                      id="panel-entry-description"
+                      type="text"
+                      maxLength={120}
+                      placeholder="Ex.: Barbearia, Almoço, Mercado..."
+                      value={entryDescription}
+                      onChange={(event) => {
+                        setEntryDescription(event.target.value);
+                        setRestoreOriginal(false);
+                        setCategorizeError(null);
+                      }}
+                      className="w-full bg-transparent text-[14px] font-medium text-ink outline-none placeholder:text-ink-muted"
+                    />
+                  </div>
+                  {showOriginalCaption &&
+                    categorizingEntry.originalDescription && (
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                        <span className="min-w-0 truncate">
+                          Extrato: {categorizingEntry.originalDescription}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEntryDescription(
+                              categorizingEntry.originalDescription ?? "",
+                            );
+                            setRestoreOriginal(true);
+                            setCategorizeError(null);
+                          }}
+                          className="shrink-0 font-semibold text-accent-limao-text hover:underline"
+                        >
+                          Restaurar
+                        </button>
+                      </div>
+                    )}
+                </div>
+
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[12px] font-semibold text-ink-muted">
+                      Escolha a categoria
+                    </span>
+                    {onOpenCategories && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCategorizingEntry(null);
+                          onOpenCategories();
+                        }}
+                        className="text-[12px] font-semibold text-accent-limao-text hover:opacity-80"
+                      >
+                        + Gerenciar
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {ownerCategoriesForSheet.map((cat) => {
+                      const catPalette = CATEGORY_FLAVORS[cat.flavor][theme];
+                      const isSelected = selectedCategoryId === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            setSelectedCategoryId(cat.id);
+                            setCategorizeError(null);
+                          }}
+                          className={`flex items-center gap-2.5 rounded-[14px] border px-3 py-2.5 text-left transition-all ${
+                            isSelected
+                              ? "border-accent-limao bg-accent-limao-soft/50"
+                              : "border-border bg-ground hover:border-border-strong"
+                          }`}
+                        >
+                          <span
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px]"
+                            style={{ backgroundColor: catPalette.softBg }}
+                          >
+                            <CategoryIcon
+                              icon={cat.icon}
+                              color={catPalette.iconColor}
+                              className="h-3.5 w-3.5"
+                            />
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink">
+                            {cat.name}
+                          </span>
+                          {isSelected && (
+                            <Check
+                              className="h-3.5 w-3.5 shrink-0 text-accent-limao-text"
+                              strokeWidth={2.5}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {!isDemo &&
+                  (categorizingEntry.externalSource != null ||
+                    hasPluggyConnections) && (
+                    <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
+                      <input
+                        type="checkbox"
+                        checked={rememberRule}
+                        onChange={(event) =>
+                          setRememberRule(event.target.checked)
+                        }
+                        className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
+                      />
+                      <span>{rememberLabel}</span>
+                    </label>
+                  )}
+
+                <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
+                  <input
+                    type="checkbox"
+                    checked={ignoreInTotals}
+                    onChange={(event) =>
+                      setIgnoreInTotals(event.target.checked)
+                    }
+                    className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
+                  />
+                  <span>Ignorar nos totais (transferência ou estorno)</span>
+                </label>
+
+                {categorizeError && (
+                  <div
+                    role="alert"
+                    className="dindin-error-banner flex items-center gap-2 rounded-[14px] px-3.5 py-2.5 text-[12px] font-medium"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2} />
+                    <span>{categorizeError}</span>
+                  </div>
                 )}
 
-              <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
-                <input
-                  type="checkbox"
-                  checked={ignoreInTotals}
-                  onChange={(event) => setIgnoreInTotals(event.target.checked)}
-                  className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
-                />
-                <span>Ignorar nos totais (transferência ou estorno)</span>
-              </label>
-
-              {categorizeError && (
-                <div
-                  role="alert"
-                  className="dindin-error-banner flex items-center gap-2 rounded-[14px] px-3.5 py-2.5 text-[12px] font-medium"
+                <button
+                  type="submit"
+                  disabled={isSavingCategory}
+                  className="dindin-cta-primary mt-1 flex h-[50px] w-full items-center justify-center rounded-full text-[14px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-60"
                 >
-                  <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2} />
-                  <span>{categorizeError}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={isSavingCategory}
-                className="dindin-cta-primary mt-1 flex h-[50px] w-full items-center justify-center rounded-full text-[14px] font-semibold transition-opacity hover:opacity-95 disabled:opacity-60"
-              >
-                {isSavingCategory ? "Salvando..." : "Salvar"}
-              </button>
-            </form>
+                  {isSavingCategory ? "Salvando..." : "Salvar"}
+                </button>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

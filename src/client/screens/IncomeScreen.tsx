@@ -238,7 +238,8 @@ export function IncomeScreen({
   const [formCardId, setFormCardId] = useState("");
   const [formIsFixed, setFormIsFixed] = useState(false);
   const [formIsIgnored, setFormIsIgnored] = useState(false);
-  const [formApplyCategoryRule, setFormApplyCategoryRule] = useState(false);
+  const [formApplyRule, setFormApplyRule] = useState(false);
+  const [formRestoreOriginal, setFormRestoreOriginal] = useState(false);
   const [formScope, setFormScope] = useState<RecurrenceScope>("single_month");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmittingModal, setIsSubmittingModal] = useState(false);
@@ -314,7 +315,8 @@ export function IncomeScreen({
     setFormCardId("");
     setFormIsFixed(false);
     setFormIsIgnored(false);
-    setFormApplyCategoryRule(false);
+    setFormApplyRule(false);
+    setFormRestoreOriginal(false);
     setFormError(null);
     setModal({ kind: "create-income" });
   };
@@ -326,7 +328,8 @@ export function IncomeScreen({
     setFormCategoryId(entry.categoryId ?? "");
     setFormCardId(entry.cardId ?? "");
     setFormIsIgnored(Boolean(entry.isIgnored));
-    setFormApplyCategoryRule(false);
+    setFormApplyRule(false);
+    setFormRestoreOriginal(false);
     setFormScope("single_month");
     setFormError(null);
     setModal({ kind: "edit-entry", entry });
@@ -404,10 +407,29 @@ export function IncomeScreen({
         });
       } else {
         const entry = modal.entry;
+        const trimmedDesc = formDescription.trim();
+        const baselineDesc = (
+          entry.originalDescription ?? entry.description
+        ).trim();
+        const shouldRestore =
+          formRestoreOriginal &&
+          Boolean(entry.originalDescription) &&
+          trimmedDesc === entry.originalDescription?.trim();
+        const isCustomAlias =
+          !shouldRestore &&
+          trimmedDesc.length > 0 &&
+          trimmedDesc !== baselineDesc;
+        const categoryChanged =
+          entry.kind === "expense" &&
+          formCategoryId.length > 0 &&
+          formCategoryId !== (entry.categoryId ?? "");
+
         const patch: UpdateEntryRequest = {
           amountCents,
           occurredOn: formOccurredOn,
-          description: formDescription.trim(),
+          ...(shouldRestore
+            ? { restoreOriginalDescription: true }
+            : { description: trimmedDesc }),
           ...(entry.kind === "expense" && formCategoryId
             ? { categoryId: formCategoryId }
             : {}),
@@ -417,8 +439,14 @@ export function IncomeScreen({
           ...(formIsIgnored !== Boolean(entry.isIgnored)
             ? { isIgnored: formIsIgnored }
             : {}),
-          ...(entry.kind === "expense" && formApplyCategoryRule
+          ...(!isDemo &&
+          formApplyRule &&
+          entry.kind === "expense" &&
+          (categoryChanged || !isCustomAlias)
             ? { applyCategoryRule: true }
+            : {}),
+          ...(!isDemo && formApplyRule && isCustomAlias
+            ? { applyDescriptionRule: true }
             : {}),
           ...(entry.recurrenceId !== null ? { scope: formScope } : {}),
         };
@@ -1422,10 +1450,34 @@ export function IncomeScreen({
                     onChange={(event) => {
                       setFormError(null);
                       setFormDescription(event.target.value);
+                      setFormRestoreOriginal(false);
                     }}
                     className="w-full bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-muted"
                   />
                 </div>
+                {modal.kind === "edit-entry" &&
+                  modal.entry.originalDescription &&
+                  modal.entry.originalDescription.trim() !==
+                    formDescription.trim() && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                      <span className="min-w-0 truncate">
+                        Extrato: {modal.entry.originalDescription}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormDescription(
+                            modal.entry.originalDescription ?? "",
+                          );
+                          setFormRestoreOriginal(true);
+                          setFormError(null);
+                        }}
+                        className="shrink-0 font-semibold text-accent-limao-text hover:underline"
+                      >
+                        Restaurar
+                      </button>
+                    </div>
+                  )}
               </div>
 
               {modal.kind === "edit-entry" &&
@@ -1508,26 +1560,47 @@ export function IncomeScreen({
                         </select>
                       </div>
                     </div>
-
-                    {!isDemo &&
-                      (modal.entry.externalSource != null ||
-                        pluggyConnectionsCount > 0) && (
-                        <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
-                          <input
-                            type="checkbox"
-                            checked={formApplyCategoryRule}
-                            onChange={(event) =>
-                              setFormApplyCategoryRule(event.target.checked)
-                            }
-                            className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
-                          />
-                          <span>
-                            Lembrar esta categoria para este estabelecimento
-                          </span>
-                        </label>
-                      )}
                   </>
                 )}
+
+              {modal.kind === "edit-entry" &&
+                !isDemo &&
+                (modal.entry.externalSource != null ||
+                  pluggyConnectionsCount > 0) &&
+                (() => {
+                  const trimmedDesc = formDescription.trim();
+                  const baselineDesc = (
+                    modal.entry.originalDescription ?? modal.entry.description
+                  ).trim();
+                  const isCustomAlias =
+                    trimmedDesc.length > 0 && trimmedDesc !== baselineDesc;
+                  const categoryChanged =
+                    modal.entry.kind === "expense" &&
+                    formCategoryId.length > 0 &&
+                    formCategoryId !== (modal.entry.categoryId ?? "");
+                  const label =
+                    modal.entry.kind === "income"
+                      ? "Lembrar este nome para próximos lançamentos iguais"
+                      : isCustomAlias && categoryChanged
+                        ? "Lembrar nome e categoria para lançamentos iguais"
+                        : isCustomAlias
+                          ? "Lembrar este nome para próximos lançamentos iguais"
+                          : "Lembrar esta categoria para este estabelecimento";
+
+                  return (
+                    <label className="dindin-card-frost flex cursor-pointer items-center gap-2.5 rounded-[14px] px-3.5 py-2.5 text-[13px] font-medium text-ink">
+                      <input
+                        type="checkbox"
+                        checked={formApplyRule}
+                        onChange={(event) =>
+                          setFormApplyRule(event.target.checked)
+                        }
+                        className="h-4 w-4 shrink-0 rounded accent-[var(--dindin-accent-limao)]"
+                      />
+                      <span>{label}</span>
+                    </label>
+                  );
+                })()}
 
               <div>
                 <label

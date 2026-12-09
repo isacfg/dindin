@@ -195,6 +195,10 @@ export interface StorageAdapter {
     externalSource: string,
     externalIds: readonly string[],
   ): Promise<Entry[]>;
+  listEntriesByExternalSource(
+    userId: string,
+    externalSource: string,
+  ): Promise<Entry[]>;
   createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -313,8 +317,9 @@ export interface StorageAdapter {
   upsertPluggyCategoryRule(
     userId: string,
     matchPattern: string,
-    categoryId: string,
+    categoryId: string | null | undefined,
     now?: Date,
+    customDescription?: string | null | undefined,
   ): Promise<PluggyCategoryRule>;
   deletePluggyCategoryRule(userId: string, ruleId: string): Promise<boolean>;
   listReservesForUsers(userIds: readonly string[]): Promise<Reserve[]>;

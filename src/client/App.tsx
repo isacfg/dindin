@@ -847,7 +847,7 @@ export function App({
           summary.cards.filter((card) => card.userId === account.user.id),
         );
       }
-      if (patch.applyCategoryRule) {
+      if (patch.applyCategoryRule || patch.applyDescriptionRule) {
         const rulesRes = await resolvedClient
           .listPluggyRules(accessToken)
           .catch(() => null);

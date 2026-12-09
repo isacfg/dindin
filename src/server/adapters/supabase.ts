@@ -107,6 +107,7 @@ interface EntryRow {
   occurred_on: string;
   competencia: Competencia;
   description: string;
+  original_description?: string | null;
   category_id: string | null;
   card_id: string | null;
   recurrence_id: string | null;
@@ -159,7 +160,8 @@ interface PluggyCategoryRuleRow {
   id: string;
   user_id: string;
   match_pattern: string;
-  category_id: string;
+  category_id: string | null;
+  custom_description?: string | null;
   created_at: string;
 }
 
@@ -233,6 +235,9 @@ function mapEntryRow(row: EntryRow): Entry {
     occurredOn: row.occurred_on,
     competencia: row.competencia,
     description: row.description,
+    ...(row.original_description !== undefined
+      ? { originalDescription: row.original_description }
+      : {}),
     categoryId: row.category_id,
     cardId: row.card_id,
     recurrenceId: row.recurrence_id,
@@ -306,6 +311,9 @@ function mapPluggyCategoryRuleRow(
     userId: row.user_id,
     matchPattern: row.match_pattern,
     categoryId: row.category_id,
+    ...(row.custom_description !== undefined
+      ? { customDescription: row.custom_description }
+      : {}),
     createdAt: row.created_at,
   };
 }
@@ -1020,6 +1028,27 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     return results;
   }
 
+  async listEntriesByExternalSource(
+    userId: string,
+    externalSource: string,
+  ): Promise<Entry[]> {
+    const { data, error } = await this.client
+      .from("entries")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("external_source", externalSource)
+      .order("occurred_on", { ascending: false })
+      .returns<EntryRow[]>();
+
+    if (error) {
+      throw new Error(
+        `Falha ao listar lançamentos externos por origem: ${error.message}`,
+      );
+    }
+
+    return (data ?? []).map(mapEntryRow);
+  }
+
   async createEntry(
     userId: string,
     input: CreateEntryInput,
@@ -1033,6 +1062,9 @@ export class SupabaseStorageAdapter implements StorageAdapter {
         occurred_on: input.occurredOn,
         competencia: input.competencia,
         description: input.description.trim(),
+        ...(input.originalDescription !== undefined
+          ? { original_description: input.originalDescription }
+          : {}),
         category_id: input.categoryId,
         card_id: input.cardId,
         recurrence_id: input.recurrenceId ?? null,
@@ -1124,6 +1156,7 @@ export class SupabaseStorageAdapter implements StorageAdapter {
         occurred_on: input.occurredOn,
         competencia: input.competencia,
         description: input.description.trim(),
+        original_description: input.originalDescription ?? null,
         category_id: input.categoryId,
         card_id: input.cardId,
         recurrence_id: input.recurrenceId ?? null,
@@ -1206,6 +1239,9 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     if (patch.description !== undefined) {
       updatePayload["description"] = patch.description.trim();
     }
+    if (patch.originalDescription !== undefined) {
+      updatePayload["original_description"] = patch.originalDescription;
+    }
     if (patch.categoryId !== undefined) {
       updatePayload["category_id"] = patch.categoryId;
     }
@@ -1271,6 +1307,10 @@ export class SupabaseStorageAdapter implements StorageAdapter {
         occurred_on: patch.occurredOn ?? existing.occurredOn,
         competencia: patch.competencia ?? existing.competencia,
         description: (patch.description ?? existing.description).trim(),
+        original_description:
+          patch.originalDescription !== undefined
+            ? patch.originalDescription
+            : (existing.originalDescription ?? null),
         category_id:
           patch.categoryId !== undefined ? patch.categoryId : existing.categoryId,
         card_id: patch.cardId !== undefined ? patch.cardId : existing.cardId,
@@ -1932,10 +1972,18 @@ export class SupabaseStorageAdapter implements StorageAdapter {
   async upsertPluggyCategoryRule(
     userId: string,
     matchPattern: string,
-    categoryId: string,
+    categoryId: string | null | undefined,
+    _now?: Date,
+    customDescription?: string | null | undefined,
   ): Promise<PluggyCategoryRule> {
     const trimmed = matchPattern.trim();
     const normalized = trimmed.toLowerCase();
+    const normalizedCustom =
+      customDescription === undefined
+        ? undefined
+        : customDescription === null
+          ? null
+          : customDescription.trim() || null;
 
     const { data: existingList, error: lookupError } = await this.client
       .from("pluggy_category_rules")
@@ -1954,11 +2002,19 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     );
 
     if (existing) {
+      const nextCategoryId =
+        categoryId !== undefined ? categoryId : existing.category_id;
+      const nextCustomDescription =
+        normalizedCustom !== undefined
+          ? normalizedCustom
+          : (existing.custom_description ?? null);
+
       const { data: updated, error: updateError } = await this.client
         .from("pluggy_category_rules")
         .update({
           match_pattern: trimmed,
-          category_id: categoryId,
+          category_id: nextCategoryId,
+          custom_description: nextCustomDescription,
         })
         .eq("id", existing.id)
         .eq("user_id", userId)
@@ -1979,7 +2035,8 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       .insert({
         user_id: userId,
         match_pattern: trimmed,
-        category_id: categoryId,
+        category_id: categoryId ?? null,
+        custom_description: normalizedCustom ?? null,
       })
       .select("*")
       .single<PluggyCategoryRuleRow>();
