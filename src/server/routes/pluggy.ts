@@ -28,6 +28,7 @@ import {
 import { ensureUserOnboarding } from "../services/onboarding.ts";
 import {
   syncDiscoveredAccounts,
+  refreshPluggyItems,
   syncPluggyConnection,
 } from "../services/pluggy-sync.ts";
 import { errorResponse, parseJsonBody } from "./http-helpers.ts";
@@ -508,6 +509,12 @@ export function createPluggyRoutes(): Hono<AppBindings> {
       targets = [target];
     }
 
+    const itemStatusByConnection = await refreshPluggyItems({
+      pluggyAdapter,
+      encryptionKey,
+      connections: targets,
+    });
+
     const results: PluggySyncConnectionResult[] = [];
     for (const conn of targets) {
       const result = await syncPluggyConnection({
@@ -522,7 +529,8 @@ export function createPluggyRoutes(): Hono<AppBindings> {
         to: parsed.data.to,
         now,
       });
-      results.push(result);
+      const itemStatus = itemStatusByConnection.get(conn.id);
+      results.push(itemStatus ? { ...result, itemStatus } : result);
     }
 
     const body: PluggySyncResponse = {

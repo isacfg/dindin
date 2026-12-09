@@ -116,12 +116,23 @@ export interface PluggyAdapter {
     credentials: PluggyCredentials,
     itemId: string,
   ): Promise<PluggyRemoteInvestment[]>;
+  /**
+   * Pede ao Meu Pluggy que busque dados novos no banco (PATCH /items/{id})
+   * e aguarda a execução terminar, até um tempo limite.
+   */
+  refreshItem(
+    credentials: PluggyCredentials,
+    itemId: string,
+    options: { timeoutMs: number },
+  ): Promise<PluggyRemoteItem>;
 }
 
 const DEFAULT_PLUGGY_BASE_URL = "https://api.pluggy.ai";
 const API_KEY_TTL_MS = 100 * 60 * 1000;
 const BILLS_PAGE_SIZE = 100;
 const MAX_CURSOR_PAGES = 100;
+const REFRESH_POLL_INTERVAL_MS = 2_000;
+const REFRESH_IN_PROGRESS_STATUSES = new Set(["UPDATING"]);
 
 interface CachedApiKey {
   apiKey: string;
@@ -190,6 +201,7 @@ export interface HttpPluggyAdapterOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export class HttpPluggyAdapter implements PluggyAdapter {
@@ -199,6 +211,7 @@ export class HttpPluggyAdapter implements PluggyAdapter {
     init?: RequestInit,
   ) => Promise<Response>;
   private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
   private readonly apiKeyCache = new Map<string, CachedApiKey>();
 
   constructor(options: HttpPluggyAdapterOptions = {}) {
@@ -211,6 +224,9 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       ? (input, init) => customFetch.call(globalThis, input, init)
       : (input, init) => globalThis.fetch(input, init);
     this.now = options.now ?? (() => Date.now());
+    this.sleep =
+      options.sleep ??
+      ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   private async authenticate(
@@ -283,6 +299,7 @@ export class HttpPluggyAdapter implements PluggyAdapter {
     credentials: PluggyCredentials,
     path: string,
     notFoundMessage: string,
+    method: "GET" | "PATCH" = "GET",
   ): Promise<T> {
     const cacheKey = await computeCredentialsCacheKey(credentials);
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -292,11 +309,15 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       let response: Response;
       try {
         response = await this.fetchImpl(`${this.baseUrl}${path}`, {
-          method: "GET",
+          method,
           headers: {
             Accept: "application/json",
             "X-API-KEY": apiKey,
+            ...(method === "PATCH"
+              ? { "Content-Type": "application/json" }
+              : {}),
           },
+          ...(method === "PATCH" ? { body: "{}" } : {}),
         });
       } catch (error) {
         throw new PluggyAdapterError(
@@ -368,6 +389,34 @@ export class HttpPluggyAdapter implements PluggyAdapter {
       `/items/${encodeURIComponent(itemId)}`,
       "Item do Meu Pluggy não encontrado para estas credenciais.",
     );
+  }
+
+  async refreshItem(
+    credentials: PluggyCredentials,
+    itemId: string,
+    options: { timeoutMs: number },
+  ): Promise<PluggyRemoteItem> {
+    const path = `/items/${encodeURIComponent(itemId)}`;
+    const notFound = "Item do Meu Pluggy não encontrado para estas credenciais.";
+    const deadline = this.now() + options.timeoutMs;
+    let item = await this.requestJson<PluggyRemoteItem>(
+      credentials,
+      path,
+      notFound,
+      "PATCH",
+    );
+    while (
+      REFRESH_IN_PROGRESS_STATUSES.has(item.status ?? "") &&
+      this.now() + REFRESH_POLL_INTERVAL_MS <= deadline
+    ) {
+      await this.sleep(REFRESH_POLL_INTERVAL_MS);
+      item = await this.requestJson<PluggyRemoteItem>(
+        credentials,
+        path,
+        notFound,
+      );
+    }
+    return item;
   }
 
   async listAccounts(
@@ -536,6 +585,12 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
     string,
     PluggyRemoteInvestment[]
   >();
+  private readonly pendingTransactionsByAccount = new Map<
+    string,
+    PluggyRemoteTransaction[]
+  >();
+  private refreshError: Error | null = null;
+  private refreshOutcomeStatus = "UPDATED";
 
   registerCredentials(clientId: string, clientSecret: string): void {
     this.credentials.set(clientId.trim(), clientSecret);
@@ -582,7 +637,61 @@ export class InMemoryPluggyAdapter implements PluggyAdapter {
     );
   }
 
+  /** Transações que só ficam visíveis depois de `refreshItem`. */
+  seedTransactionsAvailableAfterRefresh(
+    accountId: string,
+    transactions: readonly PluggyRemoteTransaction[],
+  ): void {
+    this.pendingTransactionsByAccount.set(
+      accountId,
+      transactions.map((tx) => ({ ...tx })),
+    );
+  }
+
+  failRefreshWith(error: Error | null): void {
+    this.refreshError = error;
+  }
+
+  /** Status final do item após `refreshItem` (ex.: LOGIN_ERROR). */
+  setRefreshOutcomeStatus(status: string): void {
+    this.refreshOutcomeStatus = status;
+  }
+
+  async refreshItem(
+    credentials: PluggyCredentials,
+    itemId: string,
+    _options: { timeoutMs: number },
+  ): Promise<PluggyRemoteItem> {
+    this.assertCredentials(credentials);
+    if (this.refreshError) {
+      throw this.refreshError;
+    }
+    const item = this.items.get(itemId);
+    if (!item) {
+      throw new PluggyAdapterError(
+        "PLUGGY_ITEM_NOT_FOUND",
+        "Item do Meu Pluggy não encontrado.",
+        404,
+      );
+    }
+    const accountIds = new Set(
+      (this.accountsByItem.get(itemId) ?? []).map((acc) => acc.id),
+    );
+    for (const [accountId, pending] of this.pendingTransactionsByAccount) {
+      if (!accountIds.has(accountId)) continue;
+      const current = this.transactionsByAccount.get(accountId) ?? [];
+      this.transactionsByAccount.set(accountId, [...current, ...pending]);
+      this.pendingTransactionsByAccount.delete(accountId);
+    }
+    const updated = { ...item, status: this.refreshOutcomeStatus };
+    this.items.set(itemId, updated);
+    return { ...updated };
+  }
+
   reset(): void {
+    this.pendingTransactionsByAccount.clear();
+    this.refreshError = null;
+    this.refreshOutcomeStatus = "UPDATED";
     this.credentials.clear();
     this.items.clear();
     this.accountsByItem.clear();

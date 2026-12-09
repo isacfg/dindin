@@ -1068,6 +1068,55 @@ export interface SyncPluggyConnectionParams {
   now?: Date;
 }
 
+/** Status do item que indicam que o banco não entregou dados novos. */
+const ITEM_STATUSES_NEEDING_ATTENTION = new Set([
+  "LOGIN_ERROR",
+  "WAITING_USER_INPUT",
+  "OUTDATED",
+]);
+export const REFRESH_TIMEOUT_MS = 20_000;
+
+/**
+ * Pede ao Meu Pluggy que busque dados novos no banco para cada conexão, todas
+ * em paralelo e com o mesmo prazo. Usado pelo botão Sincronizar; webhook e cron
+ * já recebem dados recém-atualizados. Falhas não interrompem a sincronização.
+ *
+ * Retorna, por connectionId, o status do item quando ele exige atenção.
+ */
+export async function refreshPluggyItems(params: {
+  pluggyAdapter: PluggyAdapter;
+  encryptionKey: string;
+  connections: readonly PluggyConnectionRecord[];
+  timeoutMs?: number;
+}): Promise<Map<string, string>> {
+  const {
+    pluggyAdapter,
+    encryptionKey,
+    connections,
+    timeoutMs = REFRESH_TIMEOUT_MS,
+  } = params;
+
+  const statusByConnection = new Map<string, string>();
+  await Promise.allSettled(
+    connections.map(async (conn) => {
+      const clientSecret = await decryptSecret(
+        conn.encryptedClientSecret,
+        conn.secretIv,
+        encryptionKey,
+      );
+      const item = await pluggyAdapter.refreshItem(
+        { clientId: conn.pluggyClientId, clientSecret },
+        conn.pluggyItemId,
+        { timeoutMs },
+      );
+      if (item.status && ITEM_STATUSES_NEEDING_ATTENTION.has(item.status)) {
+        statusByConnection.set(conn.id, item.status);
+      }
+    }),
+  );
+  return statusByConnection;
+}
+
 /**
  * Executa sincronização idempotente em lote de uma Conexão Open Finance (Meu Pluggy),
  * mapeando faturas, aplicando regras de categorização, respeitando manualOverride

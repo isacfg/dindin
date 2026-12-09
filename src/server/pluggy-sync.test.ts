@@ -10,7 +10,10 @@ import {
   InMemoryAuthAdapter,
   InMemoryStorageAdapter,
 } from "./adapters/in-memory.ts";
-import { InMemoryPluggyAdapter } from "./adapters/pluggy.ts";
+import {
+  InMemoryPluggyAdapter,
+  PluggyAdapterError,
+} from "./adapters/pluggy.ts";
 import { createApp } from "./app.ts";
 import { signPluggyWebhookPayload } from "./services/crypto.ts";
 import {
@@ -1768,4 +1771,79 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(restored.description).toBe(rawExpenseDesc);
     expect(restored.originalDescription).toBe(rawExpenseDesc);
   });
+  it("botão Sincronizar (POST /api/pluggy/sync) pede atualização do item ao banco e traz transações recém-recebidas", async () => {
+    const { app, pluggyAdapter, storageAdapter } = setupSyncTestHarness();
+    await createRyanConnection(app);
+
+    pluggyAdapter.seedTransactionsAvailableAfterRefresh("acc-ryan-bank", [
+      {
+        id: "tx-pix-recebido-agora",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-15T13:30:00.000Z",
+        description: "Pix recebido Julia",
+        amount: 120.0,
+        type: "CREDIT",
+      },
+    ]);
+
+    const res = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PluggySyncResponse;
+    expect(body.createdCount).toBe(1);
+
+    const entries = await storageAdapter.listEntriesByDateRange(
+      ["user-ryan"],
+      "2026-12-01",
+      "2026-12-31",
+    );
+    expect(entries.map((e) => e.description)).toContain("Pix recebido Julia");
+  });
+
+  it("falha ao atualizar o item no Meu Pluggy não impede a sincronização dos dados já disponíveis", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+    await createRyanConnection(app);
+
+    pluggyAdapter.seedTransactions("acc-ryan-bank", [
+      {
+        id: "tx-ja-disponivel",
+        accountId: "acc-ryan-bank",
+        date: "2026-12-14T10:00:00.000Z",
+        description: "Padaria",
+        amount: 15.0,
+        type: "DEBIT",
+      },
+    ]);
+    pluggyAdapter.failRefreshWith(
+      new PluggyAdapterError("PLUGGY_UPSTREAM_ERROR", "rate limit", 429),
+    );
+
+    const res = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PluggySyncResponse;
+    expect(body.syncedConnections).toBe(1);
+    expect(body.createdCount).toBe(1);
+  });
+  it("botão Sincronizar informa quando o banco exige novo login (LOGIN_ERROR) e segue com os dados disponíveis", async () => {
+    const { app, pluggyAdapter } = setupSyncTestHarness();
+    await createRyanConnection(app);
+    pluggyAdapter.setRefreshOutcomeStatus("LOGIN_ERROR");
+
+    const res = await app.request("/api/pluggy/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer token-ryan" },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PluggySyncResponse;
+    expect(body.results[0]).toMatchObject({
+      status: "ok",
+      itemStatus: "LOGIN_ERROR",
+    });
+  });
+
 });
