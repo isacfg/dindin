@@ -1032,21 +1032,38 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     userId: string,
     externalSource: string,
   ): Promise<Entry[]> {
-    const { data, error } = await this.client
-      .from("entries")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("external_source", externalSource)
-      .order("occurred_on", { ascending: false })
-      .returns<EntryRow[]>();
+    const PAGE_SIZE = 1000;
+    const MAX_PAGES = 5;
+    const entries: Entry[] = [];
 
-    if (error) {
-      throw new Error(
-        `Falha ao listar lançamentos externos por origem: ${error.message}`,
-      );
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const from = page * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await this.client
+        .from("entries")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("external_source", externalSource)
+        .order("occurred_on", { ascending: false })
+        .range(from, to)
+        .returns<EntryRow[]>();
+
+      if (error) {
+        throw new Error(
+          `Falha ao listar lançamentos externos por origem: ${error.message}`,
+        );
+      }
+
+      const batch = data ?? [];
+      for (const row of batch) {
+        entries.push(mapEntryRow(row));
+      }
+      if (batch.length < PAGE_SIZE) {
+        break;
+      }
     }
 
-    return (data ?? []).map(mapEntryRow);
+    return entries;
   }
 
   async createEntry(
@@ -2152,69 +2169,91 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       return [];
     }
 
-    const externalIds = inputs.map((item) => item.externalId);
-    const { data: existingRows, error: lookupError } = await this.client
-      .from("reserves")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("external_source", "pluggy")
-      .in("external_id", externalIds)
-      .returns<ReserveRow[]>();
-
-    if (lookupError) {
-      throw new Error(
-        `Falha ao consultar reservas Pluggy existentes: ${lookupError.message}`,
-      );
-    }
-
+    const CHUNK_SIZE = 200;
+    const externalIds = Array.from(
+      new Set(inputs.map((item) => item.externalId)),
+    );
     const existingByExternalId = new Map<string, ReserveRow>();
-    for (const row of existingRows ?? []) {
-      if (row.external_id) {
-        existingByExternalId.set(row.external_id, row);
+
+    for (let i = 0; i < externalIds.length; i += CHUNK_SIZE) {
+      const chunk = externalIds.slice(i, i + CHUNK_SIZE);
+      const { data: existingRows, error: lookupError } = await this.client
+        .from("reserves")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("external_source", "pluggy")
+        .in("external_id", chunk)
+        .returns<ReserveRow[]>();
+
+      if (lookupError) {
+        throw new Error(
+          `Falha ao consultar reservas Pluggy existentes: ${lookupError.message}`,
+        );
+      }
+
+      for (const row of existingRows ?? []) {
+        if (row.external_id) {
+          existingByExternalId.set(row.external_id, row);
+        }
       }
     }
 
     const results: Reserve[] = [];
+    const toUpdate: Array<Record<string, unknown>> = [];
     const toInsert: Array<Record<string, unknown>> = [];
 
     for (const input of inputs) {
+      const nextName = input.name.trim();
+      const nextInstitution = input.institutionName.trim();
+      const nextSubtype = input.investmentSubtype.trim();
+      const nextRateLabel = input.rateLabel.trim();
       const existing = existingByExternalId.get(input.externalId);
-      if (existing) {
-        const { data: updated, error: updateError } = await this.client
-          .from("reserves")
-          .update({
-            connection_id: input.connectionId,
-            name: input.name.trim(),
-            institution_name: input.institutionName.trim(),
-            investment_type: input.investmentType,
-            investment_subtype: input.investmentSubtype.trim(),
-            rate_label: input.rateLabel.trim(),
-            balance_cents: input.balanceCents,
-            synced_at: input.syncedAt,
-          })
-          .eq("id", existing.id)
-          .eq("user_id", userId)
-          .select("*")
-          .single<ReserveRow>();
 
-        if (updateError) {
-          throw new Error(
-            `Falha ao atualizar reserva Pluggy: ${updateError.message}`,
-          );
+      if (existing) {
+        const unchanged =
+          existing.connection_id === input.connectionId &&
+          existing.name === nextName &&
+          existing.institution_name === nextInstitution &&
+          existing.investment_type === input.investmentType &&
+          existing.investment_subtype === nextSubtype &&
+          existing.rate_label === nextRateLabel &&
+          existing.balance_cents === input.balanceCents;
+
+        if (unchanged) {
+          results.push(mapReserveRow(existing));
+          continue;
         }
-        results.push(mapReserveRow(updated));
+
+        toUpdate.push({
+          id: existing.id,
+          user_id: userId,
+          connection_id: input.connectionId,
+          external_source: existing.external_source,
+          external_id: existing.external_id,
+          name: nextName,
+          custom_name: existing.custom_name,
+          institution_name: nextInstitution,
+          investment_type: input.investmentType,
+          investment_subtype: nextSubtype,
+          rate_label: nextRateLabel,
+          balance_cents: input.balanceCents,
+          goal_cents: existing.goal_cents,
+          flavor: existing.flavor,
+          is_hidden: existing.is_hidden,
+          synced_at: input.syncedAt,
+        });
       } else {
         toInsert.push({
           user_id: userId,
           connection_id: input.connectionId,
           external_source: "pluggy",
           external_id: input.externalId,
-          name: input.name.trim(),
+          name: nextName,
           custom_name: null,
-          institution_name: input.institutionName.trim(),
+          institution_name: nextInstitution,
           investment_type: input.investmentType,
-          investment_subtype: input.investmentSubtype.trim(),
-          rate_label: input.rateLabel.trim(),
+          investment_subtype: nextSubtype,
+          rate_label: nextRateLabel,
           balance_cents: input.balanceCents,
           goal_cents: null,
           flavor: input.flavor,
@@ -2224,10 +2263,29 @@ export class SupabaseStorageAdapter implements StorageAdapter {
       }
     }
 
-    if (toInsert.length > 0) {
+    for (let i = 0; i < toUpdate.length; i += CHUNK_SIZE) {
+      const chunk = toUpdate.slice(i, i + CHUNK_SIZE);
+      const { data: updatedRows, error: updateError } = await this.client
+        .from("reserves")
+        .upsert(chunk, { onConflict: "id" })
+        .select("*")
+        .returns<ReserveRow[]>();
+
+      if (updateError) {
+        throw new Error(
+          `Falha ao atualizar reservas Pluggy em lote: ${updateError.message}`,
+        );
+      }
+      for (const row of updatedRows ?? []) {
+        results.push(mapReserveRow(row));
+      }
+    }
+
+    for (let i = 0; i < toInsert.length; i += CHUNK_SIZE) {
+      const chunk = toInsert.slice(i, i + CHUNK_SIZE);
       const { data: insertedRows, error: insertError } = await this.client
         .from("reserves")
-        .insert(toInsert)
+        .insert(chunk)
         .select("*")
         .returns<ReserveRow[]>();
 

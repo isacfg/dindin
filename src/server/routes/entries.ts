@@ -20,8 +20,8 @@ import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
 import { errorResponse, parseJsonBody } from "./http-helpers.ts";
 
-function normalizeCategoryName(name: string): string {
-  return name
+function normalizeText(value: string): string {
+  return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -45,16 +45,16 @@ async function resolveOwnerCategory(params: {
   const ownerCategories = allowedCategories.filter(
     (cat) => cat.userId === ownerUserId,
   );
-  const targetName = normalizeCategoryName(selectedCategory.name);
+  const targetName = normalizeText(selectedCategory.name);
   const homonym = ownerCategories.find(
-    (cat) => normalizeCategoryName(cat.name) === targetName,
+    (cat) => normalizeText(cat.name) === targetName,
   );
   if (homonym) {
     return homonym;
   }
 
   const existingOutros = ownerCategories.find(
-    (cat) => normalizeCategoryName(cat.name) === "outros",
+    (cat) => normalizeText(cat.name) === "outros",
   );
   if (existingOutros) {
     return existingOutros;
@@ -519,7 +519,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
           ruleCustomDescription,
         );
 
-        const normalizedPattern = normalizeCategoryName(pattern);
+        const normalizedPattern = normalizeText(pattern);
         if (normalizedPattern.length >= 2) {
           const pluggyEntries = await storage.listEntriesByExternalSource(
             existing.userId,
@@ -533,7 +533,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
           for (const candidate of pluggyEntries) {
             if (candidate.id === updated.id) continue;
             if (candidate.manualOverride === true) continue;
-            const sourceText = normalizeCategoryName(
+            const sourceText = normalizeText(
               candidate.originalDescription ?? candidate.description,
             );
             if (!sourceText.includes(normalizedPattern)) continue;

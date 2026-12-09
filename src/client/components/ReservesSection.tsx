@@ -631,7 +631,7 @@ export function ReservesSection({
               {formError && (
                 <div
                   role="alert"
-                  className="flex items-center gap-2 rounded-[12px] bg-flavor-goiaba-soft px-3 py-2 text-[12px] font-medium text-flavor-goiaba"
+                  className="dindin-error-banner flex items-center gap-2 rounded-[12px] px-3 py-2 text-[12px] font-medium"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>{formError}</span>
@@ -647,7 +647,7 @@ export function ReservesSection({
                       disabled={isSubmitting}
                       onClick={() => void handleDelete(modal.reserve.id)}
                       aria-label="Excluir reserva"
-                      className="inline-flex h-12 items-center justify-center gap-1.5 rounded-full border border-border px-4 text-[13px] font-semibold text-flavor-goiaba hover:opacity-80 disabled:opacity-50"
+                      className="dindin-badge-goiaba inline-flex h-12 items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />
                       <span>Excluir</span>
