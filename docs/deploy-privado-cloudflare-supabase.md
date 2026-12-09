@@ -99,6 +99,8 @@ Anote a URL pública publicada pelo Worker (ex.: `https://dindin.seu-subdominio.
 
 ## Passo 6 · Conectar bancos no Meu Pluggy e cadastrar no dindin
 
+> Para um guia detalhado voltado ao uso no dia a dia (incluindo múltiplos bancos, apelidos, regras e solução de problemas), veja [**Como conectar seus bancos via Open Finance (Meu Pluggy)**](./conectar-meu-pluggy.md).
+
 1. Acesse **`https://meu.pluggy.ai`** e conecte suas instituições financeiras (Nubank, Itaú, Inter, etc.) via Open Finance Brasil.
 2. Acesse **`https://dashboard.pluggy.ai`** e obtenha:
    - `clientId`

@@ -58,6 +58,8 @@ Escolha a opção que faz mais sentido para você:
 | **Ideal para** | Testar o dindin agora ou usar sem gerenciar infraestrutura | Máxima privacidade e autonomia total sobre banco e credenciais Open Finance |
 
 > **Quer testar agora em 10 segundos?** Abra [**dindin.ryanpaulista2610.workers.dev**](https://dindin.ryanpaulista2610.workers.dev/) e toque em **Ver painel com exemplo** para explorar todas as telas com dados fictícios salvos apenas no seu navegador.
+>
+> **Já criou sua conta e quer sincronizar seus bancos?** Siga o passo a passo completo em [**Como conectar seus bancos via Open Finance (Meu Pluggy)**](docs/conectar-meu-pluggy.md).
 
 ---
 
@@ -65,11 +67,12 @@ Escolha a opção que faz mais sentido para você:
 
 - **Tubo de Sobra e fechamento do mês:** visualize em um olhar quanto entrou, quanto foi gasto por categoria (com expansão direta das transações no Painel), a média diária e quanto realmente sobra na competência.
 - **Visão de Casal (`Casal | Meu | Parceiro(a)`):** compartilhe um *Espaço do Casal (Household)* de até 2 contas vinculadas por código de convite e alterne entre a visão conjunta e a individual sem precisar ter conta conjunta no banco.
-- **Open Finance Brasil (Meu Pluggy):** sincronização automática de contas correntes e cartões de crédito via webhook em tempo real e Cron Trigger periódico (`10h` e `22h` UTC), com paginação em lote na API v2.
+- **Open Finance Brasil (Meu Pluggy):** sincronização automática de contas correntes e cartões de crédito via webhook em tempo real e Cron Trigger periódico (`10h` e `22h` UTC), com paginação em lote na API v2. Veja o [**guia passo a passo para conectar seus bancos**](docs/conectar-meu-pluggy.md).
 - **Anti-dupla-contagem inteligente:** transferências internas entre contas do casal, cofrinhos/reservas, créditos na fatura e estornos são detectados e marcados como ignorados (`is_ignored`). Qualquer categorização ou ajuste manual ativa `manual_override` e nunca é sobrescrito em novas sincronizações.
+- **Apelidos, regras automáticas e origem transparente:** dê apelidos amigáveis a Pix e estabelecimentos preservando o texto original do extrato bancário (*Extrato: ...* com botão **Restaurar**), salve regras automáticas de nome e/ou categoria aplicadas em lote e veja em cada lista e modal se o item é **Manual** ou de qual **conta/cartão do Open Finance** ele veio.
 - **Fatura destrinchada por categoria e recorrências fixas:** compras no cartão ficam agrupadas exclusivamente no detalhamento de **Faturas** — com gráfico/ranking por categoria, filtro e categorização rápida dentro da própria fatura (sem inflar `Outros` ou o total de gastos do mês) — enquanto o pagamento da fatura na conta bancária entra normalmente nos gastos do mês; receitas e despesas fixas são projetadas mês a mês preservando o histórico passado.
 - **Reservas & Cofrinhos (Open Finance + Manual):** sincroniza automaticamente RDBs, CDBs e caixinhas via `GET /investments` do Meu Pluggy (separados da Sobra mensal), com opção de apelidar cada reserva, definir metas com barra de progresso e cadastrar reservas manuais.
-- **Lançamento manual ultra-rápido e regras:** teclado numérico tátil para registrar gastos ou ganhos avulsos em segundos, além de regras determinísticas de categorização automática por descrição.
+- **Lançamento manual ultra-rápido:** teclado numérico tátil para registrar gastos ou ganhos avulsos em segundos, integrado aos demais lançamentos do mês.
 - **Modo Exemplo isolado:** explore todas as telas no navegador usando dados fictícios em `localStorage`, sem criar conta nem conectar banco.
 - **PWA Mobile-First + Android opcional:** desenhado para celular (`390×844`) nos temas claro (*Gelado Fosco*) e escuro (*Companion Noturno*), instalável como PWA e empacotável para Android via Capacitor.
 
@@ -196,8 +199,9 @@ O guia completo passo a passo para configurar **Supabase Auth + migrations SQL**
 
 ## Documentação
 
-- [Arquitetura e Stack](docs/arquitetura-e-stack.md) — decisões técnicas, estrutura de rotas e estratégia de testes.
+- [**Como conectar seus bancos com o Meu Pluggy**](docs/conectar-meu-pluggy.md) — guia passo a passo para gerar `Client ID`, `Client Secret`, `Item ID` e sincronizar suas contas e cartões no dindin.
 - [Guia de Deploy Privado](docs/deploy-privado-cloudflare-supabase.md) — passo a passo para subir sua instância em produção.
+- [Arquitetura e Stack](docs/arquitetura-e-stack.md) — decisões técnicas, estrutura de rotas e estratégia de testes.
 - [ADR-0003 · Modo Privado, Casal e Meu Pluggy](docs/adr/0003-modo-privado-casal-e-integracao-meu-pluggy.md) — contexto arquitetural da modelagem de *households*, criptografia e sincronização idempotente.
 - [DESIGN.md](DESIGN.md) — tokens visuais, tipografia, temas Claro/Escuro e regras do sistema de design.
 - [GLOSSARY.md](GLOSSARY.md) — vocabulário canônico do domínio (*Competência*, *Lançamento*, *Sobra*, *Tubo de Sobra*, *Fatura*, etc.).
