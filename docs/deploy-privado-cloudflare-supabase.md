@@ -15,7 +15,7 @@ Passo a passo prático para publicar o **dindin** como aplicativo **privado do c
 
 ## Prepare as contas e o banco
 
-Aplique as migrations do Supabase até `0009_better_auth.sql`. Em um app existente, faça o backup antes de aplicar a migration. Ela importa as contas, hashes de senhas e vínculos Google e preserva os UUIDs que identificam os dados financeiros. As sessões antigas precisam de um novo login.
+Aplique as migrations do Supabase até `0010_agent_auth.sql`. A migration `0009_better_auth.sql` importa contas e a `0010_agent_auth.sql` cria as tabelas de agentes e de proteção contra reutilização de tokens. Em um app existente, faça o backup antes de aplicar a migration. A importação inclui os hashes das senhas e os vínculos Google. Os UUIDs que identificam os dados financeiros são preservados. As sessões antigas precisam de um novo login.
 
 Para fechar o cadastro desde a primeira publicação, crie as contas autorizadas no painel **Authentication → Users** do Supabase antes de aplicar a migration. Se o banco já estiver migrado, configure o envio de e-mail, preencha `ALLOWED_EMAILS` com as contas autorizadas e mantenha `BETTER_AUTH_DISABLE_SIGNUP=false` durante o cadastro. Depois que os usuários confirmarem seus e-mails, defina `BETTER_AUTH_DISABLE_SIGNUP=true`.
 
@@ -29,6 +29,7 @@ Para um projeto existente, desative novas inscrições no Supabase Auth durante 
 - Gere uma chave com `npx supabase gen signing-key --algorithm ES256` e importe-a na aba **JWT Signing Keys** do Supabase. Ative a chave e guarde o JWK privado com o mesmo `kid` no segredo `SUPABASE_RLS_JWK`. [Importar uma chave de assinatura no Supabase](https://supabase.com/docs/guides/auth/signing-keys)
 - Configure `SUPABASE_URL`, `SUPABASE_ANON_KEY` e, para o webhook e a sincronização agendada, `SUPABASE_SERVICE_ROLE_KEY`. Se você ativar o Meu Pluggy, configure também `PLUGGY_ENCRYPTION_KEY` e `PLUGGY_WEBHOOK_SECRET`. Gere a chave de criptografia com `openssl rand -base64 32`.
 - Para permitir apenas as contas do casal, configure `ALLOWED_EMAILS` e `BETTER_AUTH_DISABLE_SIGNUP=true`.
+- Para habilitar sugestões de emoji e categoria, configure `GEMINI_API_KEY` como segredo do Worker. O Gemini Decision 1 recebe a descrição e as opções de classificação. [Documentação do modelo](https://aistudio.google.com/docs/models/gemini-decision-1)
 - Para habilitar o Google, configure `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` e cadastre `/api/auth/callback/google` na origem do app como URI de redirecionamento.
 - Para habilitar confirmação de cadastro e recuperação de senha por e-mail, configure `RESEND_API_KEY` e `AUTH_EMAIL_FROM` com um remetente verificado.
 
@@ -44,6 +45,15 @@ npx wrangler deploy
 ```
 
 Entre com a senha existente ou pelo Google, se configurado. Abra **Preferências e conta** e selecione **Adicionar passkey**. Saia e use **Entrar com passkey** no mesmo domínio. Confira se as contas continuam vendo os lançamentos esperados antes de encerrar os acessos legados.
+
+## Delegue acesso a um agente
+
+1. Na sua conta, abra **Preferências e conta → Agentes da minha conta**. Dê um nome ao dispositivo do agente e selecione **Gerar código de pareamento**.
+2. Configure o agente para descobrir o serviço em `/.well-known/agent-configuration` na origem do dindin. Use o código de uso único para parear a chave pública do dispositivo em `/api/auth/host/enroll`. [Protocolo Agent Auth e configuração do cliente](https://better-auth.com/docs/plugins/agent-auth)
+3. Depois que o agente solicitar acesso, abra o link de aprovação fornecido por ele. Compare o código, confira o nome e selecione as permissões que você quer conceder.
+4. Para interromper o acesso, volte a **Agentes da minha conta** e selecione **Revogar**.
+
+As permissões disponíveis dão acesso à consulta das próprias contas a pagar, à classificação de uma despesa por descrição e ao registro de uma conta pendente. Os agentes ficam vinculados à conta que aprovou o acesso. Cada chamada usa um token assinado de curta duração. As permissões concedidas pela tela expiram em uma hora.
 
 ## Conecte os bancos pelo Meu Pluggy
 

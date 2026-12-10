@@ -6,10 +6,13 @@ import { HttpPluggyAdapter } from "./adapters/pluggy.ts";
 import { PostgresDialect } from "kysely";
 import { Pool } from "pg";
 import { SupabaseStorageAdapter } from "./adapters/supabase.ts";
+import { guardAgentRoute } from "./auth/agents.ts";
+import { createAuthSecondaryStorage } from "./auth/secondary-storage.ts";
 import { createDindinAuth } from "./auth/better-auth.ts";
 import { createSupabaseTokenSigner } from "./auth/supabase-token.ts";
 import type { StorageAdapter } from "./adapters/types.ts";
 import { createApp, DEFAULT_CORS_ORIGINS } from "./app.ts";
+import { createExpenseClassifier } from "./services/expense-classifier.ts";
 import { syncAllActivePluggyConnections } from "./services/pluggy-sync.ts";
 
 export interface WorkerEnv {
@@ -23,6 +26,7 @@ export interface WorkerEnv {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   RESEND_API_KEY?: string;
+  GEMINI_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;
   SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -81,6 +85,7 @@ function createWorkerApp(env: WorkerEnv, authenticateRequest?: Parameters<typeof
     };
     return createApp({
       authenticateRequest,
+      classifyExpense: env.GEMINI_API_KEY ? createExpenseClassifier(env.GEMINI_API_KEY) : undefined,
       storageAdapter: new SupabaseStorageAdapter(config),
       adminStorageAdapter: createAdminStorage(env),
       createStorageForToken: (accessToken) =>
@@ -122,13 +127,15 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
   if (url.pathname === "/api/auth/config" && request.method === "GET") {
     return Response.json({
       passkey: configured,
+      agentAuth: configured,
       google: configured && Boolean(google),
       passwordReset: configured && Boolean(mail),
       signUp: configured && !disableSignUp && Boolean(mail),
     });
   }
 
-  const authRoute = url.pathname.startsWith("/api/auth/");
+  const discovery = url.pathname === "/.well-known/agent-configuration";
+  const authRoute = discovery || url.pathname.startsWith("/api/auth/");
   if (!configured || !baseURL || !secret || !connectionString || !env.SUPABASE_URL || !env.SUPABASE_RLS_JWK) {
     return authRoute
       ? Response.json({ message: "Autenticação ainda não configurada neste ambiente." }, { status: 503 })
@@ -149,11 +156,22 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
 
   const pool = new Pool({ connectionString, max: 2, connectionTimeoutMillis: 5000 });
   try {
+    const sign = createSupabaseTokenSigner(env.SUPABASE_URL, env.SUPABASE_RLS_JWK);
     const auth = createDindinAuth({
       database: { dialect: new PostgresDialect({ pool }), type: "postgres", schemaName: "dindin_auth", transaction: true },
       baseURL: origin,
       secret,
       disableSignUp,
+      secondaryStorage: createAuthSecondaryStorage(pool),
+      async agentApi(user, path, body) {
+        const accessToken = await sign(user.id);
+        const app = createWorkerApp(env, async () => ({ user, accessToken }));
+        return app.request(path, body ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        } : undefined);
+      },
       allowedEmails: resolveAllowedEmails(env.ALLOWED_EMAILS),
       google,
       sendEmail: mail ? async (to, subject, link) => {
@@ -168,12 +186,12 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
       runInBackground: promise => ctx.waitUntil(promise),
     });
 
-    if (authRoute) return await auth.handler(request);
+    if (discovery && request.method === "GET") return Response.json(await auth.api.getAgentConfiguration());
+    if (authRoute) return await guardAgentRoute(request) ?? await auth.handler(request);
     const app = createWorkerApp(env, async (incoming) => {
       if (!incoming.headers.has("Cookie")) return null;
       const session = await auth.api.getSession({ headers: incoming.headers, query: { disableRefresh: true } });
       if (!session) return null;
-      const sign = createSupabaseTokenSigner(env.SUPABASE_URL!, env.SUPABASE_RLS_JWK!);
       return {
         user: { id: session.user.id, email: session.user.email, displayName: session.user.name },
         accessToken: await sign(session.user.id),
@@ -192,7 +210,7 @@ export default {
     ctx: ExecutionContext,
   ): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/") || url.pathname === "/api") {
+    if (url.pathname.startsWith("/api/") || url.pathname === "/api" || url.pathname === "/.well-known/agent-configuration") {
       return handleApi(request, env, ctx);
     }
 

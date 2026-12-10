@@ -112,6 +112,7 @@ export interface Recurrence {
 
 export const payableDetailsSchema = z.object({
   emoji: z.enum(payableEmojis).nullable().optional(),
+  suggestedEmoji: z.enum(payableEmojis).optional(),
   dueOn: isoDateSchema,
   purchasedOn: isoDateSchema.nullable(),
   paidOn: isoDateSchema.nullable(),
@@ -120,10 +121,10 @@ export const payableDetailsSchema = z.object({
 
 export type PayableDetails = z.infer<typeof payableDetailsSchema>;
 
-export const savePayableSchema = payableDetailsSchema.extend({
+export const savePayableSchema = payableDetailsSchema.omit({ suggestedEmoji: true }).extend({
   description: z.string().trim().min(1, "Informe a despesa.").max(120),
   amountCents: amountCentsSchema.max(2_147_483_647),
-  categoryId: z.string().min(1, "Selecione uma categoria."),
+  categoryId: z.string().min(1).optional(),
 });
 
 export type SavePayable = z.infer<typeof savePayableSchema>;

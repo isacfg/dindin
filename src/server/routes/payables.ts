@@ -1,5 +1,6 @@
 import { Hono, type Handler } from "hono";
-import { savePayableSchema, type Competencia } from "../../shared/domain.ts";
+import { z } from "zod";
+import { competenciaSchema, savePayableSchema, type Competencia } from "../../shared/domain.ts";
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
@@ -11,7 +12,26 @@ export function createPayablesRoutes(): Hono<AppBindings> {
   router.get("/payables", requireAuth, async (c) => {
     const user = c.get("user");
     const storage = c.get("getStorage")(c.get("accessToken"));
-    return c.json({ entries: await storage.listPayables(user.id) });
+    const filter = competenciaSchema.optional().safeParse(c.req.query("month"));
+    if (!filter.success) return c.json(errorResponse("VALIDATION_ERROR", "Mês inválido."), 400);
+    const month = filter.data;
+    const entries = await storage.listPayables(user.id);
+    return c.json({ entries: month ? entries.filter(entry => entry.payable?.dueOn.startsWith(month)) : entries });
+  });
+
+  router.post("/expense-classification", requireAuth, async c => {
+    const input = await parseJsonBody(c.req.raw, z.object({ description: z.string().trim().min(1).max(120) }));
+    if (!input.ok) return c.json(errorResponse("VALIDATION_ERROR", input.message), 400);
+    const classify = c.get("classifyExpense");
+    if (!classify) return c.json(errorResponse("CLASSIFIER_UNAVAILABLE", "Gemini Decision não está configurado."), 503);
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const { categories } = await ensureUserOnboarding(storage, user, { now: c.get("now")() });
+    try {
+      return c.json(await classify(input.data.description, categories));
+    } catch {
+      return c.json(errorResponse("CLASSIFIER_UNAVAILABLE", "Gemini Decision está indisponível."), 503);
+    }
   });
 
   const savePayable: Handler<AppBindings> = async (c) => {
@@ -28,20 +48,32 @@ export function createPayablesRoutes(): Hono<AppBindings> {
     if (payable.paidOn && payable.paidOn > now.toISOString().slice(0, 10)) {
       return c.json(errorResponse("VALIDATION_ERROR", "A data do pagamento deve ser hoje ou anterior."), 400);
     }
-    if (entryId && !(await storage.getEntryById(user.id, entryId))?.payable) {
+    const existing = entryId ? await storage.getEntryById(user.id, entryId) : null;
+    if (entryId && !existing?.payable) {
       return c.json(errorResponse("ENTRY_NOT_FOUND", "Conta não encontrada."), 404);
     }
     const { categories } = await ensureUserOnboarding(storage, user, { now });
-    if (!categories.some(category => category.id === categoryId)) {
+    if (categoryId && !categories.some(category => category.id === categoryId)) {
       return c.json(errorResponse("INVALID_CATEGORY", "Categoria não encontrada."), 400);
     }
+
+    const classify = c.get("classifyExpense");
+    const previousSuggestion = existing?.description === description ? existing.payable?.suggestedEmoji : undefined;
+    const decision = classify && (!categoryId || (!payable.emoji && !previousSuggestion))
+      ? await classify(description, categoryId ? [] : categories).catch(() => null)
+      : null;
+    const selectedCategory = categoryId ?? decision?.categoryId;
+    if (!selectedCategory || !categories.some(category => category.id === selectedCategory)) {
+      return c.json(errorResponse("INVALID_CATEGORY", "Selecione uma categoria. O Gemini não encontrou uma opção adequada ou está indisponível."), 400);
+    }
+    const suggestedEmoji = decision?.emoji ?? previousSuggestion;
 
     const occurredOn = payable.paidOn ?? payable.dueOn;
     const values = {
       description,
-      categoryId,
+      categoryId: selectedCategory,
       amountCents,
-      payable,
+      payable: { ...payable, ...(suggestedEmoji ? { suggestedEmoji } : {}) },
       occurredOn,
       competencia: occurredOn.slice(0, 7) as Competencia,
     };

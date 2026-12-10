@@ -16,6 +16,7 @@ import { createPayablesRoutes } from "./routes/payables.ts";
 import { createPluggyRoutes } from "./routes/pluggy.ts";
 import { createProfileRoutes } from "./routes/profile.ts";
 import { createReservesRoutes } from "./routes/reserves.ts";
+import type { ExpenseClassifier } from "./services/expense-classifier.ts";
 import { createSessionRoutes } from "./routes/session.ts";
 
 export const DEFAULT_CORS_ORIGINS = [
@@ -29,6 +30,7 @@ export interface CreateAppOptions {
     user: AuthenticatedUser;
     accessToken: string;
   } | null>;
+  classifyExpense?: ExpenseClassifier;
   storageAdapter?: StorageAdapter;
   adminStorageAdapter?: StorageAdapter;
   createStorageForToken?: (accessToken: string) => StorageAdapter;
@@ -44,6 +46,7 @@ export interface AppBindings {
   Variables: {
     authAdapter: AuthAdapter | undefined;
     authenticateRequest: CreateAppOptions["authenticateRequest"];
+    classifyExpense: ExpenseClassifier | undefined;
     pluggyAdapter: PluggyAdapter;
     pluggyEncryptionKey: string | undefined;
     pluggyWebhookSecret: string | undefined;
@@ -89,6 +92,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
   app.use("/api/*", async (c, next) => {
     c.set("authAdapter", options.authAdapter);
     c.set("authenticateRequest", options.authenticateRequest);
+    c.set("classifyExpense", options.classifyExpense);
     c.set("pluggyAdapter", pluggyAdapter);
     c.set("pluggyEncryptionKey", options.pluggyEncryptionKey);
     c.set("pluggyWebhookSecret", options.pluggyWebhookSecret);

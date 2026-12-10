@@ -47,6 +47,7 @@ import {
 } from "./components/CategoriesManager.tsx";
 import type { DockTab } from "./components/FloatingDock.tsx";
 import { OpenFinanceManager } from "./components/OpenFinanceManager.tsx";
+import { PasskeySetup } from "./components/PasskeySetup.tsx";
 import { PreferencesSheet } from "./components/PreferencesSheet.tsx";
 import {
   addDemoEntry,
@@ -76,6 +77,7 @@ import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
 import { HomeScreen } from "./screens/HomeScreen.tsx";
 import { IncomeScreen } from "./screens/IncomeScreen.tsx";
 import { PanelScreen } from "./screens/PanelScreen.tsx";
+import { AgentApprovalScreen } from "./screens/AgentApprovalScreen.tsx";
 import { PayablesScreen } from "./screens/PayablesScreen.tsx";
 import { QuickAddScreen } from "./screens/QuickAddScreen.tsx";
 
@@ -215,7 +217,8 @@ export function App({
   const [activeFlavor, setActiveFlavor] = useState<MascotFlavorId>(() =>
     readInitialMascotFlavor(resolvedStorage),
   );
-  const [screen, setScreen] = useState<AppScreen>({ kind: "home" });
+  const isAgentApproval = typeof window !== "undefined" && window.location.pathname === "/device/capabilities";
+  const [screen, setScreen] = useState<AppScreen>(() => isAgentApproval ? { kind: "auth", mode: "login" } : { kind: "home" });
   const [demoState, setDemoState] = useState<DemoState | null>(null);
 
   const [account, setAccount] = useState<MeResponse | null>(null);
@@ -1516,6 +1519,7 @@ export function App({
       email={account?.user.email}
       isAuthenticated={Boolean(account)}
       passkeys={authCapabilities?.passkey ? resolvedAuthClient.passkeys : undefined}
+      agentAuth={authCapabilities?.agentAuth}
       isSigningOut={signingOut}
       errorMessage={preferencesError}
       household={household}
@@ -1556,6 +1560,14 @@ export function App({
     />
   ) : null;
 
+  const passkeySetup = account && authCapabilities?.passkey && resolvedAuthClient.passkeys
+    ? <PasskeySetup key={account.user.id} accountId={account.user.id} client={resolvedAuthClient.passkeys} />
+    : null;
+
+  if (account && isAgentApproval) {
+    return <AppShell><AgentApprovalScreen /></AppShell>;
+  }
+
   if (account && accessToken && screen.kind === "payables" && resolvedClient.payables) {
     return (
       <AppShell>
@@ -1576,6 +1588,7 @@ export function App({
         />
         {openFinanceManager}
         {preferencesSheet}
+        {passkeySetup}
       </AppShell>
     );
   }
@@ -1722,6 +1735,7 @@ export function App({
           </div>
         )}
         {preferencesSheet}
+        {passkeySetup}
         </AppShell>
       );
     }
@@ -1800,6 +1814,7 @@ export function App({
           </div>
         )}
         {preferencesSheet}
+        {passkeySetup}
       </AppShell>
     );
   }

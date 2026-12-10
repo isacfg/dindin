@@ -3,9 +3,12 @@ import { compare } from "bcryptjs";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
+import { dindinAgentAuth, type AgentApi } from "./agents.ts";
 
 export interface BetterAuthConfig {
   database: BetterAuthOptions["database"];
+  agentApi?: AgentApi;
+  secondaryStorage?: BetterAuthOptions["secondaryStorage"];
   baseURL: string;
   secret: string;
   allowedEmails?: readonly string[];
@@ -31,6 +34,7 @@ export function createDindinAuth(config: BetterAuthConfig) {
     basePath: "/api/auth",
     secret: config.secret,
     database: config.database,
+    ...(config.secondaryStorage ? { secondaryStorage: config.secondaryStorage, session: { storeSessionInDatabase: true } } : {}),
     advanced: {
       database: { generateId: "uuid" },
       ...(config.ipAddressHeaders ? { ipAddress: { ipAddressHeaders: config.ipAddressHeaders } } : {}),
@@ -82,7 +86,7 @@ export function createDindinAuth(config: BetterAuthConfig) {
       rpName: "dindin",
       origin: site.origin,
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
-    })],
+    }), ...(config.agentApi ? [dindinAgentAuth(config.agentApi)] : [])],
   });
 }
 

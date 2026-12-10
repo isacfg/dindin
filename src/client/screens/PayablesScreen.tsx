@@ -129,6 +129,7 @@ export function PayablesScreen({
     const parsed = savePayableSchema.safeParse({
       ...values,
       emoji: values.emoji || null,
+      categoryId: values.categoryId || undefined,
       amountCents: parseBRLInputToCents(values.amount),
       purchasedOn: values.purchasedOn || null,
       paidOn: values.paidOn || null,
@@ -301,7 +302,7 @@ export function PayablesScreen({
                     )}
                     {rows.map(entry => {
                       const values = payableRowValues(entry);
-                      return <PayableRow key={entry.id} values={values} categories={categories} today={today} saving={saving || draft !== null}
+                      return <PayableRow key={entry.id} suggestedEmoji={entry.payable.suggestedEmoji} values={values} categories={categories} today={today} saving={saving || draft !== null}
                         onChange={(key, value) => void save({ ...values, [key]: value }, entry.id)} />;
                     })}
                     {visible.length === 0 && !draft && <tr><td colSpan={9} className="py-3 text-center text-ink-muted">Nenhuma conta para os filtros selecionados.</td></tr>}

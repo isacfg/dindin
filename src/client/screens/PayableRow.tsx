@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Category, Entry, PayableDetails } from "../../shared/domain.ts";
 import { formatCentsForInput, formatCurrencyBRL } from "../../shared/currency.ts";
-import { payableEmojis, suggestPayableEmoji } from "../../shared/payable-emoji.ts";
+import { payableEmojis } from "../../shared/payable-emoji.ts";
 
 export type PayableEntry = Entry & { payable: PayableDetails };
 
@@ -34,6 +34,7 @@ interface PayableRowProps {
   categories: readonly Category[];
   today: string;
   draft?: boolean;
+  suggestedEmoji?: PayableDetails["suggestedEmoji"];
   saving: boolean;
   onChange: (key: keyof PayableRowValues, value: string) => void;
 }
@@ -154,23 +155,24 @@ function dateLabel(date: string) {
   return date ? date.split("-").reverse().join("/") : "";
 }
 
-export function PayableRow({ values, categories, today, draft = false, saving, onChange }: PayableRowProps) {
+export function PayableRow({ values, categories, today, draft = false, suggestedEmoji, saving, onChange }: PayableRowProps) {
   const category = categories.find(item => item.id === values.categoryId);
-  const suggestion = suggestPayableEmoji(values.description, category?.name);
+  const suggestion = suggestedEmoji ?? "🧾";
   const labelSuffix = draft ? "da nova conta" : `de ${values.description}`;
   const common = { draft, saving };
   const set = (key: keyof PayableRowValues) => (value: string) => onChange(key, value);
 
   return (
     <tr className={draft ? "bg-accent-limao-soft" : "hover:bg-ground"}>
-      <td><Cell {...common} label={`emoji ${labelSuffix}`} value={values.emoji} text={values.emoji || suggestion} onChange={set("emoji")} options={[
+      <td><Cell {...common} label={`emoji ${labelSuffix}`} value={values.emoji} text={values.emoji || suggestion} onChange={value => onChange("emoji", value === "gemini" ? "" : value)} options={[
         { value: "", label: `${suggestion} Auto` },
+        ...(!draft && !suggestedEmoji ? [{ value: "gemini", label: "Sugerir emoji com Gemini" }] : []),
         ...payableEmojis.map(emoji => ({ value: emoji, label: emoji })),
       ]} /></td>
       <th scope="row" className="font-semibold"><Cell {...common} label={`despesa ${labelSuffix}`} value={values.description} onChange={set("description")} maxLength={120} autofocus /></th>
       <td className="tabular-nums"><Cell {...common} label={`valor ${labelSuffix}`} value={values.amount} text={draft ? "" : formatCurrencyBRL(Math.round(Number(values.amount.replace(",", ".")) * 100))} onChange={set("amount")} decimal /></td>
       <td><Cell {...common} label={`categoria ${labelSuffix}`} value={values.categoryId} text={category?.name ?? ""} onChange={set("categoryId")} badge={category ? categoryBadge : undefined} options={[
-        { value: "", label: "Escolher" },
+        { value: "", label: "Classificar com Gemini" },
         ...categories.map(item => ({ value: item.id, label: item.name })),
       ]} /></td>
       <td className="tabular-nums"><Cell {...common} label={`vencimento ${labelSuffix}`} value={values.dueOn} text={dateLabel(values.dueOn)} onChange={set("dueOn")} type="date" /></td>
