@@ -13,66 +13,28 @@ Passo a passo prático para publicar o **dindin** como aplicativo **privado do c
 
 ---
 
-## Passo 1 · Criar as 2 contas no Supabase Auth e fechar cadastros públicos
+## Prepare as contas e o banco
 
-1. Acesse o painel do seu projeto no **Supabase** → **Authentication → Users**.
-2. Clique em **Add user → Create new user** para criar manualmente as **2 contas autorizadas do casal** (ou garanta que apenas esses 2 e-mails existam em *Users*).
-3. Vá em **Authentication → Providers → Email** (e configurações gerais de Auth) e **desligue** a opção **"Allow new users to sign up"**.
-4. *(Opcional)* Se for usar **Continuar com Google**, mantenha o provider Google configurado — mesmo que alguém fora do casal tente entrar via Google, a trava `ALLOWED_EMAILS` da API Hono bloqueará o acesso com HTTP `403 ACCESS_RESTRICTED` e encerrará a sessão imediatamente.
+Aplique as migrations do Supabase até `0009_better_auth.sql`. Em um app existente, faça o backup antes de aplicar a migration. Ela importa as contas, hashes de senhas e vínculos Google e preserva os UUIDs que identificam os dados financeiros. As sessões antigas precisam de um novo login.
 
----
+Para fechar o cadastro desde a primeira publicação, crie as contas autorizadas no painel **Authentication → Users** do Supabase antes de aplicar a migration. Se o banco já estiver migrado, configure o envio de e-mail, preencha `ALLOWED_EMAILS` com as contas autorizadas e mantenha `BETTER_AUTH_DISABLE_SIGNUP=false` durante o cadastro. Depois que os usuários confirmarem seus e-mails, defina `BETTER_AUTH_DISABLE_SIGNUP=true`.
 
-## Passo 2 · Gerar a chave de criptografia AES-256-GCM
+Para um projeto existente, desative novas inscrições no Supabase Auth durante a migração. Revise os provedores e as sessões legadas após validar o acesso pelo Better Auth.
 
-Gere uma chave aleatória de 32 bytes em Base64 para cifrar o `clientSecret` do Meu Pluggy em repouso no banco:
+## Configure o Worker
 
-```bash
-openssl rand -base64 32
-```
+- Defina `BETTER_AUTH_URL` como a origem HTTPS do app. Para desenvolvimento no navegador, use `http://localhost:5173`. As passkeys ficam vinculadas ao domínio. [Configuração de passkeys no Better Auth](https://better-auth.com/docs/plugins/passkey)
+- Gere `BETTER_AUTH_SECRET` com `openssl rand -base64 32`.
+- Aponte `BETTER_AUTH_DATABASE_URL` para a conexão PostgreSQL do Supabase ou configure o binding Hyperdrive `AUTH_DB`. O usuário do banco precisa de acesso de leitura e escrita ao esquema `dindin_auth`. Mantenha o esquema fora da lista de schemas expostos pela Data API.
+- Gere uma chave com `npx supabase gen signing-key --algorithm ES256` e importe-a na aba **JWT Signing Keys** do Supabase. Ative a chave e guarde o JWK privado com o mesmo `kid` no segredo `SUPABASE_RLS_JWK`. [Importar uma chave de assinatura no Supabase](https://supabase.com/docs/guides/auth/signing-keys)
+- Configure `SUPABASE_URL`, `SUPABASE_ANON_KEY` e, para o webhook e a sincronização agendada, `SUPABASE_SERVICE_ROLE_KEY`. Se você ativar o Meu Pluggy, configure também `PLUGGY_ENCRYPTION_KEY` e `PLUGGY_WEBHOOK_SECRET`. Gere a chave de criptografia com `openssl rand -base64 32`.
+- Para permitir apenas as contas do casal, configure `ALLOWED_EMAILS` e `BETTER_AUTH_DISABLE_SIGNUP=true`.
+- Para habilitar o Google, configure `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` e cadastre `/api/auth/callback/google` na origem do app como URI de redirecionamento.
+- Para habilitar confirmação de cadastro e recuperação de senha por e-mail, configure `RESEND_API_KEY` e `AUTH_EMAIL_FROM` com um remetente verificado.
 
-Guarde o valor gerado com segurança — ele será usado em `PLUGGY_ENCRYPTION_KEY` no próximo passo (e nunca deve ser commitado no repositório).
+Em produção, use `npx wrangler secret put NOME_DO_SEGREDO` para configurar segredos. No ambiente local, preencha `.dev.vars` a partir de [`.env.example`](../.env.example). O frontend web e a API precisam compartilhar a mesma origem.
 
----
-
-## Passo 3 · Configurar os secrets do Worker na Cloudflare
-
-Configure cada secret diretamente na Cloudflare via Wrangler (substituindo pelos valores do seu projeto):
-
-```bash
-npx wrangler secret put SUPABASE_URL
-npx wrangler secret put SUPABASE_ANON_KEY
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-npx wrangler secret put ALLOWED_EMAILS
-npx wrangler secret put PLUGGY_ENCRYPTION_KEY
-npx wrangler secret put PLUGGY_WEBHOOK_SECRET
-```
-
-Referência do que informar em cada secret:
-
-| Secret | O que informar |
-| :--- | :--- |
-| `SUPABASE_URL` | URL do projeto Supabase (ex.: `https://seu-projeto.supabase.co`) |
-| `SUPABASE_ANON_KEY` | Chave pública `anon` do Supabase |
-| `SUPABASE_SERVICE_ROLE_KEY` | Chave privada `service_role` do Supabase (usada apenas no servidor para webhook/cron) |
-| `ALLOWED_EMAILS` | Os 2 e-mails autorizados separados por vírgula (ex.: `voce@exemplo.com,parceiro@exemplo.com`) |
-| `PLUGGY_ENCRYPTION_KEY` | Chave Base64 de 32 bytes gerada com `openssl rand -base64 32` |
-| `PLUGGY_WEBHOOK_SECRET` | Segredo forte compartilhado para validar o header `X-Pluggy-Signature` |
-
-> **Desenvolvimento local:** para testar localmente com `wrangler dev`, copie `.env.example` para `.dev.vars` (nunca commitado) e preencha essas mesmas variáveis.
-
----
-
-## Passo 4 · Configurar variáveis do frontend (`VITE_*`), compilar e fazer deploy
-
-As variáveis `VITE_*` são embutidas no bundle estático durante o `npm run build`. Configure-as no ambiente de build (por exemplo, em `.env.production` local fora do Git ou exportadas no terminal antes do build):
-
-```bash
-export VITE_SUPABASE_URL="https://seu-projeto.supabase.co"
-export VITE_SUPABASE_ANON_KEY="sua-chave-anon-publica"
-# Em Web/PWA deixe VITE_API_BASE_URL vazio para usar a mesma origem do Worker.
-```
-
-Em seguida, valide tipos, testes, gere o build de produção e publique na Cloudflare:
+## Valide e publique
 
 ```bash
 npm run typecheck
@@ -81,23 +43,9 @@ npm run build
 npx wrangler deploy
 ```
 
-Anote a URL pública publicada pelo Worker (ex.: `https://dindin.seu-subdominio.workers.dev` ou seu domínio customizado).
+Entre com a senha existente ou pelo Google, se configurado. Abra **Preferências e conta** e selecione **Adicionar passkey**. Saia e use **Entrar com passkey** no mesmo domínio. Confira se as contas continuam vendo os lançamentos esperados antes de encerrar os acessos legados.
 
----
-
-## Passo 5 · Configurar Redirect URLs no Supabase Auth
-
-1. No painel do **Supabase**, abra **Authentication → URL Configuration**.
-2. Em **Site URL**, informe a URL pública do seu Worker (ex.: `https://dindin.seu-subdominio.workers.dev`).
-3. Em **Redirect URLs**, adicione:
-   - `https://dindin.seu-subdominio.workers.dev`
-   - `https://dindin.seu-subdominio.workers.dev/**`
-   - `http://localhost:5173/**` *(se quiser testar login/recuperação localmente)*
-4. Salve as alterações para garantir que **Continuar com Google** e os links de **Esqueci minha senha** redirecionem corretamente de volta para o dindin.
-
----
-
-## Passo 6 · Conectar bancos no Meu Pluggy e cadastrar no dindin
+## Conecte os bancos pelo Meu Pluggy
 
 > Para um guia detalhado voltado ao uso no dia a dia (incluindo múltiplos bancos, apelidos, regras e solução de problemas), veja [**Como conectar seus bancos via Open Finance (Meu Pluggy)**](./conectar-meu-pluggy.md).
 

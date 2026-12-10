@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   Lock,
   Mail,
@@ -19,6 +20,7 @@ import {
 import {
   AuthClientError,
   type AuthAdapterClient,
+  type AuthCapabilities,
   type AuthSession,
 } from "../adapters/auth.ts";
 import { DindinBot } from "../components/DindinBot.tsx";
@@ -31,6 +33,7 @@ export interface AuthScreenProps {
   mascotFlavor?: MascotFlavorId;
   allowSignUp?: boolean;
   authClient: AuthAdapterClient;
+  capabilities?: AuthCapabilities;
   onModeChange: (nextMode: AuthScreenMode) => void;
   onBack: () => void;
   onAuthenticated: (
@@ -123,6 +126,7 @@ export function AuthScreen({
   mascotFlavor = "limao",
   allowSignUp = true,
   authClient,
+  capabilities,
   onModeChange,
   onBack,
   onAuthenticated,
@@ -145,9 +149,10 @@ export function AuthScreen({
   );
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [confirmationSent, setConfirmationSent] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<
-    "idle" | "email" | "google" | "recovery" | "update-password"
+    "idle" | "email" | "google" | "passkey" | "recovery" | "update-password"
   >("idle");
 
   const effectiveMode: AuthScreenMode =
@@ -155,6 +160,23 @@ export function AuthScreen({
   const isSignup = effectiveMode === "signup";
   const isPasswordResetMode = effectiveMode === "recovery";
   const isBusy = submitting !== "idle";
+  const showPasskey = !isSignup && capabilities?.passkey && Boolean(authClient.signInWithPasskey);
+  const showGoogle = capabilities?.google ?? !authClient.getCapabilities;
+  const showPasswordReset = capabilities?.passwordReset ?? !authClient.getCapabilities;
+
+  const handlePasskeyAuth = async () => {
+    if (isBusy || !authClient.signInWithPasskey) return;
+    setFormError(null);
+    setFieldErrors({});
+    setSubmitting("passkey");
+    try {
+      await onAuthenticated(await authClient.signInWithPasskey());
+    } catch (error) {
+      setFormError(resolveAuthErrorMessage(error, "Não foi possível entrar com a passkey."));
+    } finally {
+      setSubmitting("idle");
+    }
+  };
 
   const switchMode = (nextMode: AuthScreenMode) => {
     const resolvedNextMode: AuthScreenMode =
@@ -163,6 +185,7 @@ export function AuthScreen({
     setFormError(null);
     setIsRecoveryOpen(false);
     setRecoverySentEmail(null);
+    setConfirmationSent(false);
     setPassword("");
     setNewPassword("");
     setConfirmPassword("");
@@ -223,10 +246,11 @@ export function AuthScreen({
           email: email.trim(),
           password,
         });
-        await onAuthenticated(session, {
-          isSignUp: true,
-          displayName: trimmedName,
-        });
+        if (session) {
+          await onAuthenticated(session, { isSignUp: true, displayName: trimmedName });
+        } else {
+          setConfirmationSent(true);
+        }
       } else {
         const session = await authClient.signInWithEmail({
           email: email.trim(),
@@ -308,11 +332,12 @@ export function AuthScreen({
 
     setFormError(null);
     const errors: FieldErrors = {};
+    const minPasswordLength = authClient.getCapabilities ? 8 : 6;
     if (!newPassword) {
       errors.newPassword = "Informe a nova senha.";
-    } else if (newPassword.length < 6) {
+    } else if (newPassword.length < minPasswordLength) {
       errors.newPassword =
-        "A nova senha precisa ter pelo menos 6 caracteres.";
+        `A nova senha precisa ter pelo menos ${minPasswordLength} caracteres.`;
     }
 
     if (!confirmPassword) {
@@ -727,8 +752,18 @@ export function AuthScreen({
           </form>
         ) : (
           <>
-            {/* Botão Google OAuth */}
-            <button
+            {showPasskey && (
+              <button
+                type="button"
+                onClick={() => void handlePasskeyAuth()}
+                disabled={isBusy}
+                className="dindin-cta-primary mb-2 flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-4 text-sm font-semibold disabled:opacity-60"
+              >
+                {submitting === "passkey" ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+                Entrar com passkey
+              </button>
+            )}
+            {showGoogle && <button
               type="button"
               onClick={handleGoogleAuth}
               disabled={isBusy}
@@ -740,16 +775,21 @@ export function AuthScreen({
                 <GoogleMark />
               )}
               <span>Continuar com Google</span>
-            </button>
+            </button>}
 
-            {/* Divisor hairline */}
-            <div className="my-4 flex items-center gap-3">
+            {(showPasskey || showGoogle) && <div className="my-4 flex items-center gap-3">
               <span className="h-px flex-1 bg-border" />
               <span className="text-[12px] font-medium text-ink-muted">
                 ou com e-mail
               </span>
               <span className="h-px flex-1 bg-border" />
-            </div>
+            </div>}
+
+            {confirmationSent && (
+              <p role="status" className="mb-3 rounded-xl bg-accent-limao-soft p-3 text-sm text-accent-limao-text">
+                Confirme o cadastro pelo link enviado ao seu e-mail.
+              </p>
+            )}
 
             {/* Formulário e-mail/senha */}
             <form
@@ -847,7 +887,7 @@ export function AuthScreen({
                   >
                     Senha
                   </label>
-                  {!isSignup && (
+                  {!isSignup && showPasswordReset && (
                     <button
                       type="button"
                       onClick={openRecovery}

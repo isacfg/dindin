@@ -1,4 +1,3 @@
-import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import type { AuthenticatedSessionUser } from "../../shared/index.ts";
 
 export interface AuthSession {
@@ -36,9 +35,27 @@ export interface SignInInput {
   password: string;
 }
 
+export const AUTH_COOKIE_SESSION_PREFIX = "cookie-session:";
+
+export interface AuthCapabilities {
+  passkey: boolean;
+  google: boolean;
+  passwordReset: boolean;
+  signUp: boolean;
+}
+
+export interface PasskeysClient {
+  list(): Promise<{ id: string; name?: string | null }[]>;
+  add(): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
 export interface AuthAdapterClient {
+  getCapabilities?(): Promise<AuthCapabilities | null>;
+  signInWithPasskey?(): Promise<AuthSession>;
+  passkeys?: PasskeysClient;
   getSession(): Promise<AuthSession | null>;
-  signUpWithEmail(input: SignUpInput): Promise<AuthSession>;
+  signUpWithEmail(input: SignUpInput): Promise<AuthSession | null>;
   signInWithEmail(input: SignInInput): Promise<AuthSession>;
   signInWithGoogle(): Promise<AuthSession | null>;
   requestPasswordReset(email: string): Promise<void>;
@@ -46,241 +63,6 @@ export interface AuthAdapterClient {
   signOut(): Promise<void>;
   onAuthStateChange(listener: (session: AuthSession | null) => void): () => void;
   onPasswordRecovery?: (callback: () => void) => () => void;
-}
-
-export interface SupabaseAuthConfig {
-  supabaseUrl?: string;
-  supabaseAnonKey?: string;
-  redirectTo?: string;
-}
-
-function mapSupabaseSession(session: Session | null): AuthSession | null {
-  if (!session || !session.access_token || !session.user?.email) {
-    return null;
-  }
-  const metadataName =
-    session.user.user_metadata?.["full_name"] ??
-    session.user.user_metadata?.["name"];
-  return {
-    accessToken: session.access_token,
-    user: {
-      id: session.user.id,
-      email: session.user.email,
-      displayName: typeof metadataName === "string" ? metadataName : undefined,
-    },
-  };
-}
-
-function mapSupabaseError(message: string): AuthClientError {
-  const normalized = message.toLowerCase();
-  if (
-    normalized.includes("already registered") ||
-    normalized.includes("already been registered") ||
-    normalized.includes("user already exists")
-  ) {
-    return new AuthClientError(
-      "EMAIL_ALREADY_IN_USE",
-      "Este e-mail já está cadastrado. Tente entrar ou recuperar sua senha.",
-    );
-  }
-  if (
-    normalized.includes("invalid login credentials") ||
-    normalized.includes("invalid credentials")
-  ) {
-    return new AuthClientError(
-      "INVALID_CREDENTIALS",
-      "E-mail ou senha incorretos. Confira seus dados e tente novamente.",
-    );
-  }
-  if (normalized.includes("password") && normalized.includes("least")) {
-    return new AuthClientError(
-      "WEAK_PASSWORD",
-      "A senha precisa ter pelo menos 8 caracteres.",
-    );
-  }
-  if (normalized.includes("invalid email") || normalized.includes("email")) {
-    return new AuthClientError(
-      "INVALID_EMAIL",
-      "Digite um endereço de e-mail válido.",
-    );
-  }
-  return new AuthClientError(
-    "UNKNOWN",
-    "Não foi possível concluir a autenticação. Tente novamente.",
-  );
-}
-
-function createUnconfiguredAuthClient(): AuthAdapterClient {
-  const notConfigured = () =>
-    new AuthClientError(
-      "NOT_CONFIGURED",
-      "Autenticação ainda não configurada neste ambiente.",
-    );
-
-  return {
-    async getSession() {
-      return null;
-    },
-    async signUpWithEmail() {
-      throw notConfigured();
-    },
-    async signInWithEmail() {
-      throw notConfigured();
-    },
-    async signInWithGoogle() {
-      throw notConfigured();
-    },
-    async requestPasswordReset() {
-      throw notConfigured();
-    },
-    async updatePassword() {
-      throw notConfigured();
-    },
-    async signOut() {
-      // Sem sessão ativa quando não configurado.
-    },
-    onAuthStateChange() {
-      return () => {};
-    },
-    onPasswordRecovery() {
-      return () => {};
-    },
-  };
-}
-
-export function createSupabaseAuthClient(
-  config: SupabaseAuthConfig = {},
-): AuthAdapterClient {
-  const env = (import.meta as ImportMeta & {
-    env?: Record<string, string | undefined>;
-  }).env;
-
-  const supabaseUrl = config.supabaseUrl ?? env?.VITE_SUPABASE_URL;
-  const supabaseAnonKey = config.supabaseAnonKey ?? env?.VITE_SUPABASE_ANON_KEY;
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return createUnconfiguredAuthClient();
-  }
-
-  const client: SupabaseClient = createClient(supabaseUrl, supabaseAnonKey);
-  const redirectTo =
-    config.redirectTo ??
-    (typeof window !== "undefined" ? window.location.origin : undefined);
-
-  return {
-    async getSession() {
-      const { data, error } = await client.auth.getSession();
-      if (error) {
-        return null;
-      }
-      return mapSupabaseSession(data.session);
-    },
-
-    async signUpWithEmail({ name, email, password }) {
-      const { data, error } = await client.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: { full_name: name.trim() },
-          emailRedirectTo: redirectTo,
-        },
-      });
-      if (error) {
-        throw mapSupabaseError(error.message);
-      }
-      const mapped = mapSupabaseSession(data.session);
-      if (!mapped) {
-        throw new AuthClientError(
-          "UNKNOWN",
-          "Conta criada. Confirme seu e-mail para continuar.",
-        );
-      }
-      return mapped;
-    },
-
-    async signInWithEmail({ email, password }) {
-      const { data, error } = await client.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (error) {
-        throw mapSupabaseError(error.message);
-      }
-      const mapped = mapSupabaseSession(data.session);
-      if (!mapped) {
-        throw new AuthClientError(
-          "INVALID_CREDENTIALS",
-          "E-mail ou senha incorretos. Confira seus dados e tente novamente.",
-        );
-      }
-      return mapped;
-    },
-
-    async signInWithGoogle() {
-      const { error } = await client.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo },
-      });
-      if (error) {
-        throw new AuthClientError(
-          "OAUTH_UNAVAILABLE",
-          "Não foi possível iniciar o acesso com Google. Tente novamente.",
-        );
-      }
-      return null;
-    },
-
-    async requestPasswordReset(email) {
-      const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo,
-      });
-      if (error) {
-        throw mapSupabaseError(error.message);
-      }
-    },
-
-    async updatePassword(newPassword) {
-      if (newPassword.length < 6) {
-        throw new AuthClientError(
-          "WEAK_PASSWORD",
-          "A nova senha precisa ter pelo menos 6 caracteres.",
-        );
-      }
-      const { error } = await client.auth.updateUser({
-        password: newPassword,
-      });
-      if (error) {
-        throw mapSupabaseError(error.message);
-      }
-    },
-
-    async signOut() {
-      await client.auth.signOut();
-    },
-
-    onAuthStateChange(listener) {
-      const { data } = client.auth.onAuthStateChange((event, session) => {
-        if (event === "PASSWORD_RECOVERY") {
-          return;
-        }
-        listener(mapSupabaseSession(session));
-      });
-      return () => {
-        data.subscription.unsubscribe();
-      };
-    },
-
-    onPasswordRecovery(callback) {
-      const { data } = client.auth.onAuthStateChange((event) => {
-        if (event === "PASSWORD_RECOVERY") {
-          callback();
-        }
-      });
-      return () => {
-        data.subscription.unsubscribe();
-      };
-    },
-  };
 }
 
 export interface TokenRegistry {

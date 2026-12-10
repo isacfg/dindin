@@ -24,7 +24,11 @@ export const DEFAULT_CORS_ORIGINS = [
 ] as const;
 
 export interface CreateAppOptions {
-  authAdapter: AuthAdapter;
+  authAdapter?: AuthAdapter;
+  authenticateRequest?: (request: Request) => Promise<{
+    user: AuthenticatedUser;
+    accessToken: string;
+  } | null>;
   storageAdapter?: StorageAdapter;
   adminStorageAdapter?: StorageAdapter;
   createStorageForToken?: (accessToken: string) => StorageAdapter;
@@ -38,7 +42,8 @@ export interface CreateAppOptions {
 
 export interface AppBindings {
   Variables: {
-    authAdapter: AuthAdapter;
+    authAdapter: AuthAdapter | undefined;
+    authenticateRequest: CreateAppOptions["authenticateRequest"];
     pluggyAdapter: PluggyAdapter;
     pluggyEncryptionKey: string | undefined;
     pluggyWebhookSecret: string | undefined;
@@ -83,6 +88,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
 
   app.use("/api/*", async (c, next) => {
     c.set("authAdapter", options.authAdapter);
+    c.set("authenticateRequest", options.authenticateRequest);
     c.set("pluggyAdapter", pluggyAdapter);
     c.set("pluggyEncryptionKey", options.pluggyEncryptionKey);
     c.set("pluggyWebhookSecret", options.pluggyWebhookSecret);

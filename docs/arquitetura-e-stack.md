@@ -14,7 +14,7 @@ Referência técnica oficial do **dindin** para o aplicativo **privado do casal*
 | **App Android (opcional)** | **Capacitor** | Empacotamento opcional do mesmo código React/Vite para instalação privada nos aparelhos do casal. |
 | **API Backend** | **Hono (TypeScript)** em **Cloudflare Workers** | API HTTP dedicada (`/api/*`) concentrando trava de acesso (`ALLOWED_EMAILS`), regras de negócio, fechamento mensal, validação Zod, criptografia AES-256-GCM e sincronização/webhooks do **Meu Pluggy**. |
 | **Deploy & Agendamento** | **Cloudflare Workers + Static Assets + Cron Triggers** | Deploy unificado em 1 único Worker: assets estáticos servidos no edge + rotas `/api/*` e handler `scheduled` (Cron Trigger) atendidos pelo Hono/Worker sem necessidade de containers. |
-| **Banco de Dados & Auth** | **Supabase (Postgres + Auth)** | Persistência relacional com Row Level Security (RLS) compartilhado por **Espaço do Casal** (`households` / `household_members` com função `same_household`), além de Auth fechado (cadastro público desativado) com E-mail/Senha e Google OAuth. |
+| **Banco de Dados & Auth** | **Supabase Postgres e Better Auth** | Persistência relacional com Row Level Security (RLS) compartilhado por **Espaço do Casal** (`households` / `household_members` com função `same_household`), além de autenticação com passkeys, e-mail e Google opcional. |
 | **Open Finance Brasil** | **Meu Pluggy (`https://api.pluggy.ai`)** | Sincronização automática de contas e cartões conectados em `meu.pluggy.ai`, com `clientSecret` cifrado em repouso (AES-256-GCM), webhook assinado (`X-Pluggy-Signature`) e reconciliação periódica por Cron Trigger. |
 | **Testes & Qualidade** | **Vitest** (+ testes HTTP `app.request()` e React) | TDD em fatias verticais nas duas seams públicas (Seam 1: API Hono com adapters in-memory; Seam 2: React contra `app.request()` / `localStorage`), seguindo [flow-development.md](./flow-development.md). |
 
@@ -25,7 +25,6 @@ Referência técnica oficial do **dindin** para o aplicativo **privado do casal*
 ```mermaid
 flowchart LR
     Web["Web / PWA (iOS & Android do Casal)"] --> Edge["Cloudflare Worker Único"]
-    App["App Android Privado (Capacitor)"] -->|"/api/* (Bearer JWT)"| Edge
 
     subgraph Cloudflare["Cloudflare Edge"]
         Edge -->|"Arquivos estáticos / SPA"| Assets["Static Assets (React + Vite)"]
@@ -33,8 +32,9 @@ flowchart LR
         Cron["Cloudflare Cron Trigger"] -->|"Sincronização periódica"| API
     end
 
-    Web & App -->|"Login fechado (E-mail / Google)"| SupaAuth["Supabase Auth (Signups OFF)"]
-    API -->|"Valida JWT + Allowlist + RLS same_household"| SupaDB["Supabase Postgres (households, entries, pluggy)"]
+    Edge -->|"Cookie de sessão"| Auth["Better Auth com passkeys"]
+    Auth -->|"Sessões e credenciais"| SupaDB
+    API -->|"JWT assinado pelo Worker + RLS same_household"| SupaDB["Supabase Postgres (households, entries, pluggy)"]
     API <-->|"API + clientSecret AES-256-GCM"| Pluggy["Meu Pluggy (api.pluggy.ai)"]
     Pluggy -->|"Webhook X-Pluggy-Signature"| API
 ```
@@ -60,11 +60,11 @@ dindin/
 
 ## Decisões de arquitetura e segurança
 
-### 1. Acesso privado fechado (`ALLOWED_EMAILS` + Supabase Auth)
-- **Duas travas independentes:**
-  1. No **Supabase Auth**, o cadastro público (*Allow new users to sign up*) permanece **desligado**; apenas as 2 contas do casal são criadas manualmente no painel (*Authentication → Users*).
-  2. Na **API Hono** (`src/server/middleware/auth.ts`), após validar o JWT, o middleware verifica a variável secreta `ALLOWED_EMAILS` (lista separada por vírgula, normalizada com `trim().toLowerCase()`). Qualquer usuário autenticado (inclusive via Google OAuth) cujo e-mail não esteja na allowlist recebe **HTTP `403`** com `error.code = "ACCESS_RESTRICTED"`, e o frontend encerra a sessão automaticamente exibindo o alerta Goiaba na tela de login.
-- **Interface fechada por padrão:** `App` (`allowSignUp = false`), `HomeScreen` (`privateMode = true`) e `AuthScreen` (`allowSignUp = false`) ocultam qualquer fluxo público de cadastro e exibem o selo discreto `"Acesso privado do casal"`.
+### 1. Acesso privado com Better Auth
+
+O Better Auth autentica o navegador na mesma origem do Worker e guarda sessões e credenciais no esquema `dindin_auth`. As passkeys usam WebAuthn e o domínio configurado em `BETTER_AUTH_URL`.
+
+A API valida o cookie de sessão e assina um JWT ES256 de curta duração para consultar o Supabase como `authenticated`. O token usa o UUID do usuário como `sub` para preservar as políticas RLS. Em instalações privadas, `BETTER_AUTH_DISABLE_SIGNUP` bloqueia novos cadastros, e `ALLOWED_EMAILS` restringe a criação de sessões e o acesso à API.
 
 ### 2. Visão de Casal via `households` / `household_members` e RLS (`same_household`)
 - Os dois usuários autorizados pertencem ao mesmo **Espaço do Casal (Household)** nas tabelas `households` e `household_members` (com trava estrutural de até 2 membros por household).

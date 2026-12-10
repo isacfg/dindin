@@ -10,27 +10,18 @@ function extractBearerToken(headerValue: string | undefined): string | null {
   return token ? token : null;
 }
 
-/**
- * Middleware de autenticação Bearer (ADR-0001).
- * Valida o JWT via AuthAdapter e injeta `user` e `accessToken` no contexto.
- */
 export const requireAuth = createMiddleware<AppBindings>(async (c, next) => {
+  const authenticateRequest = c.get("authenticateRequest");
   const token = extractBearerToken(c.req.header("Authorization"));
-  if (!token) {
-    return c.json(
-      {
-        error: {
-          code: "UNAUTHORIZED",
-          message: "Sessão inválida ou expirada.",
-        },
-      },
-      401,
-    );
-  }
+  const session = authenticateRequest
+    ? await authenticateRequest(c.req.raw)
+    : null;
+  const user = authenticateRequest
+    ? session?.user
+    : token && await c.get("authAdapter")?.verifyToken(token);
+  const accessToken = session?.accessToken ?? token;
 
-  const authAdapter = c.get("authAdapter");
-  const user = await authAdapter.verifyToken(token);
-  if (!user) {
+  if (!user || !accessToken) {
     return c.json(
       {
         error: {
@@ -59,6 +50,6 @@ export const requireAuth = createMiddleware<AppBindings>(async (c, next) => {
   }
 
   c.set("user", user);
-  c.set("accessToken", token);
+  c.set("accessToken", accessToken);
   await next();
 });

@@ -7,6 +7,8 @@ import {
   type MascotFlavorId,
   type ThemeMode,
 } from "../../shared/index.ts";
+import type { PasskeysClient } from "../adapters/auth.ts";
+import { PasskeysSettings } from "./PasskeysSettings.tsx";
 import { DindinBot } from "./DindinBot.tsx";
 
 export interface PreferencesSheetProps {
@@ -16,6 +18,7 @@ export interface PreferencesSheetProps {
   displayName: string;
   email?: string;
   isAuthenticated: boolean;
+  passkeys?: PasskeysClient;
   isSigningOut?: boolean;
   errorMessage?: string | null;
   household?: Household | null;
@@ -44,6 +47,7 @@ export function PreferencesSheet({
   displayName,
   email,
   isAuthenticated,
+  passkeys,
   isSigningOut = false,
   errorMessage = null,
   household = null,
@@ -220,6 +224,8 @@ export function PreferencesSheet({
             </button>
           </div>
         </section>
+
+        {isAuthenticated && passkeys && <PasskeysSettings client={passkeys} />}
 
         {/* Seletor dos 10 Sabores oficiais do Dindin Bot */}
         <section className="mt-5">

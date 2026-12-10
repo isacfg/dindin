@@ -84,7 +84,7 @@ Todo o projeto roda em um **único Cloudflare Worker** que serve os arquivos est
 
 ```mermaid
 flowchart LR
-    Client["Web / PWA / Android (Capacitor)"] -->|"SPA + /api/* (Bearer JWT)"| Worker["Cloudflare Worker Único"]
+    Client["Web e PWA"] -->|"SPA + /api/* (cookie de sessão)"| Worker["Cloudflare Worker Único"]
 
     subgraph Edge["Cloudflare Edge"]
         Worker --> Assets["Static Assets (React + Vite)"]
@@ -92,7 +92,8 @@ flowchart LR
         Cron["Cron Trigger (10h / 22h UTC)"] -->|"Sync periódico"| API
     end
 
-    Client -->|"Login / Cadastro (E-mail / Google)"| Auth["Supabase Auth"]
+    Worker -->|"Passkey, e-mail ou Google"| Auth["Better Auth"]
+    Auth -->|"Sessões e credenciais"| DB
     API -->|"JWT + RLS same_household"| DB["Supabase Postgres"]
     API <-->|"API v2 + clientSecret AES-256-GCM"| Pluggy["Meu Pluggy (api.pluggy.ai)"]
     Pluggy -->|"Webhook HMAC-SHA256"| API
@@ -117,7 +118,7 @@ Como o dindin lida com dados bancários reais via Open Finance, a arquitetura fo
 | **Credenciais Open Finance em repouso** | **AES-256-GCM** (Web Crypto API) com chave de 32 bytes (`PLUGGY_ENCRYPTION_KEY`) e **IV aleatório de 12 bytes por registro** + tag de autenticação GCM. O `clientSecret` nunca retorna em respostas da API nem entra no bundle do cliente. | [`src/server/services/crypto.ts`](src/server/services/crypto.ts) |
 | **Autenticidade de webhooks** | Assinatura **HMAC-SHA256** no cabeçalho `X-Pluggy-Signature` (`t=<unix>,v1=<hex>`), validada com comparação em **tempo constante** e janela **anti-replay de 300 segundos**. | [`src/server/services/crypto.ts`](src/server/services/crypto.ts) |
 | **Isolamento no banco (RLS)** | **Row Level Security** ativo em todas as tabelas do Postgres. Dados compartilhados do casal usam `same_household(user_id)` (com *trigger* travando no máximo 2 membros por *household*). A tabela `pluggy_connections` usa RLS estrito `auth.uid() = user_id` — nem o(a) parceiro(a) lê as credenciais cifradas da sua conexão. | [`supabase/migrations/0003_couple_household.sql`](supabase/migrations/0003_couple_household.sql) e [`0004_pluggy_open_finance.sql`](supabase/migrations/0004_pluggy_open_finance.sql) |
-| **Modo privado opcional (self-hosting)** | O cadastro público vem liberado por padrão (`VITE_ALLOW_SIGNUP=true`). Para rodar uma instância privada fechada apenas para você ou seu casal, basta ativar 2 camadas: definir `VITE_ALLOW_SIGNUP=false` + desativar *Signups* no Supabase Auth e configurar `ALLOWED_EMAILS` na API Hono (contas fora da lista recebem `HTTP 403 ACCESS_RESTRICTED` e têm a sessão encerrada). | [`src/server/middleware/auth.ts`](src/server/middleware/auth.ts) e [`src/client/App.tsx`](src/client/App.tsx) |
+| **Modo privado opcional (self-hosting)** | Defina `BETTER_AUTH_DISABLE_SIGNUP=true` e configure `ALLOWED_EMAILS` com os e-mails autorizados. O Better Auth aplica a lista ao criar sessões, e a API a verifica em rotas autenticadas. | [`src/server/middleware/auth.ts`](src/server/middleware/auth.ts) e [`src/client/App.tsx`](src/client/App.tsx) |
 | **Fronteira de segredos** | `SUPABASE_SERVICE_ROLE_KEY`, `PLUGGY_ENCRYPTION_KEY`, `PLUGGY_WEBHOOK_SECRET` e `ALLOWED_EMAILS` existem apenas em `wrangler secret` (produção) ou `.dev.vars` (local, ignorado no Git). Nenhuma chave sensível usa prefixo `VITE_*`. | [`.env.example`](.env.example) e [`src/server/index.ts`](src/server/index.ts) |
 
 > **Dica de self-hosting:** como você hospeda sua própria instância no seu Supabase e na sua conta Cloudflare, **somente você controla a chave `PLUGGY_ENCRYPTION_KEY` e o banco de dados**.
@@ -175,7 +176,7 @@ Para conectar ao seu próprio **Supabase** e testar **Open Finance (Meu Pluggy)*
 cp .env.example .dev.vars
 ```
 
-Preencha `.dev.vars` (backend do Worker) e `.env.local` (variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` do frontend). Gere sua chave de criptografia de 32 bytes com:
+Preencha `.dev.vars` conforme o [guia de configuração](docs/deploy-privado-cloudflare-supabase.md). Para usar o Meu Pluggy, gere também a chave de criptografia de 32 bytes:
 
 ```bash
 openssl rand -base64 32
@@ -191,7 +192,7 @@ npm run build       # Build de produção (SPA + Worker)
 
 ### 3. Deploy da sua instância privada (Self-Hosting)
 
-O guia completo passo a passo para configurar **Supabase Auth + migrations SQL**, gerar a chave **AES-256-GCM**, configurar os segredos no **Cloudflare Workers** e conectar seus bancos pelo **Meu Pluggy** está em:
+O guia completo passo a passo para configurar **Better Auth e as migrations do Supabase**, gerar a chave **AES-256-GCM**, configurar os segredos no **Cloudflare Workers** e conectar seus bancos pelo **Meu Pluggy** está em:
 
 👉 [**Guia de Deploy Privado — Cloudflare Workers + Supabase + Meu Pluggy**](docs/deploy-privado-cloudflare-supabase.md)
 

@@ -1,3 +1,4 @@
+import { AUTH_COOKIE_SESSION_PREFIX } from "./auth.ts";
 import { payablesResponseSchema, type SavePayable } from "../../shared/domain.ts";
 import {
   cardResponseSchema,
@@ -222,7 +223,7 @@ function buildHeaders(
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
   }
-  if (accessToken && !headers.has("Authorization")) {
+  if (accessToken && !accessToken.startsWith(AUTH_COOKIE_SESSION_PREFIX) && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
   return headers;

@@ -28,8 +28,9 @@ import {
   type UpdateProfileRequest,
   type UpdateReserveRequest,
 } from "../shared/index.ts";
+import { createBetterAuthClient } from "./adapters/better-auth.ts";
 import {
-  createSupabaseAuthClient,
+  type AuthCapabilities,
   type AuthAdapterClient,
   type AuthSession,
 } from "./adapters/auth.ts";
@@ -181,7 +182,7 @@ export function App({
   authClient,
   storage,
   now,
-  allowSignUp = resolveAllowSignUp(import.meta.env.VITE_ALLOW_SIGNUP),
+  allowSignUp: allowSignUpByConfig = resolveAllowSignUp(import.meta.env.VITE_ALLOW_SIGNUP),
 }: AppProps) {
   const resolvedStorage = useMemo(() => getSafeStorage(storage), [storage]);
   const resolvedClient = useMemo(
@@ -189,9 +190,20 @@ export function App({
     [apiClient],
   );
   const resolvedAuthClient = useMemo(
-    () => authClient ?? createSupabaseAuthClient(),
+    () => authClient ?? createBetterAuthClient(),
     [authClient],
   );
+  const [authCapabilities, setAuthCapabilities] = useState<AuthCapabilities | null>(null);
+  const allowSignUp = allowSignUpByConfig && (authCapabilities?.signUp !== false);
+
+  useEffect(() => {
+    let active = true;
+    void resolvedAuthClient.getCapabilities?.().then(capabilities => {
+      if (active) setAuthCapabilities(capabilities);
+    });
+    return () => { active = false; };
+  }, [resolvedAuthClient]);
+
   const getNow = useCallback(() => (now ? now() : new Date()), [now]);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -471,7 +483,7 @@ export function App({
         inPasswordRecovery = false;
         clearAuthenticatedState();
         setScreen((prev) =>
-          prev.kind === "panel" ||
+          prev.kind === "panel" || prev.kind === "payables" ||
           ((prev.kind === "income" || prev.kind === "quick-add") &&
             prev.origin === "panel")
             ? { kind: "home" }
@@ -719,6 +731,8 @@ export function App({
       await resolvedAuthClient.signOut();
       clearAuthenticatedState({ resetFlavor: true });
       setScreen({ kind: "home" });
+    } catch (error) {
+      setPreferencesError(error instanceof Error ? error.message : "Não foi possível sair.");
     } finally {
       setSigningOut(false);
     }
@@ -1501,6 +1515,7 @@ export function App({
       displayName={preferencesDisplayName}
       email={account?.user.email}
       isAuthenticated={Boolean(account)}
+      passkeys={authCapabilities?.passkey ? resolvedAuthClient.passkeys : undefined}
       isSigningOut={signingOut}
       errorMessage={preferencesError}
       household={household}
@@ -1522,6 +1537,25 @@ export function App({
     />
   );
 
+  const openFinanceManager = account ? (
+    <OpenFinanceManager
+      open={openFinanceOpen}
+      connections={pluggyConnections}
+      rules={pluggyRules}
+      categories={monthSummary?.categoryCatalog ?? account.categories}
+      isLoading={pluggyLoading}
+      isSyncing={pluggySyncing}
+      errorMessage={pluggyError}
+      lastSyncResult={pluggyLastSyncResult}
+      onClose={() => setOpenFinanceOpen(false)}
+      onCreateConnection={handleCreatePluggyConnection}
+      onDeleteConnection={handleDeletePluggyConnection}
+      onToggleAccountSync={handleTogglePluggyAccount}
+      onSync={handleSyncPluggy}
+      onDeleteRule={handleDeletePluggyRule}
+    />
+  ) : null;
+
   if (account && accessToken && screen.kind === "payables" && resolvedClient.payables) {
     return (
       <AppShell>
@@ -1530,11 +1564,18 @@ export function App({
           getMonthSummary={resolvedClient.getMonthSummary}
           token={accessToken}
           categories={account.categories}
-          initialMonth={activeCompetencia}
+          month={activeCompetencia}
           today={getNow().toISOString().slice(0, 10)}
           onSelectTab={handleDockSelectTab}
+          onMonthChange={setActiveCompetencia}
+          onOpenPreferences={() => {
+            setPreferencesError(null);
+            setPreferencesOpen(true);
+          }}
           onSaved={() => void refreshMonthSummary(accessToken, activeCompetencia)}
         />
+        {openFinanceManager}
+        {preferencesSheet}
       </AppShell>
     );
   }
@@ -1654,22 +1695,7 @@ export function App({
             onUpdateCard={handleAuthUpdateCard}
             onDeleteCard={handleAuthDeleteCard}
           />
-          <OpenFinanceManager
-            open={openFinanceOpen}
-            connections={pluggyConnections}
-            rules={pluggyRules}
-            categories={monthSummary?.categoryCatalog ?? account.categories}
-            isLoading={pluggyLoading}
-            isSyncing={pluggySyncing}
-            errorMessage={pluggyError}
-            lastSyncResult={pluggyLastSyncResult}
-            onClose={() => setOpenFinanceOpen(false)}
-            onCreateConnection={handleCreatePluggyConnection}
-            onDeleteConnection={handleDeletePluggyConnection}
-            onToggleAccountSync={handleTogglePluggyAccount}
-            onSync={handleSyncPluggy}
-            onDeleteRule={handleDeletePluggyRule}
-          />
+          {openFinanceManager}
           {syncToast && !openFinanceOpen && (
           <div
             role="status"
@@ -1747,22 +1773,7 @@ export function App({
           onUpdateCategory={handleAuthUpdateCategory}
           onDeleteCategory={handleAuthDeleteCategory}
         />
-        <OpenFinanceManager
-          open={openFinanceOpen}
-          connections={pluggyConnections}
-          rules={pluggyRules}
-          categories={monthSummary?.categoryCatalog ?? account.categories}
-          isLoading={pluggyLoading}
-          isSyncing={pluggySyncing}
-          errorMessage={pluggyError}
-          lastSyncResult={pluggyLastSyncResult}
-          onClose={() => setOpenFinanceOpen(false)}
-          onCreateConnection={handleCreatePluggyConnection}
-          onDeleteConnection={handleDeletePluggyConnection}
-          onToggleAccountSync={handleTogglePluggyAccount}
-          onSync={handleSyncPluggy}
-          onDeleteRule={handleDeletePluggyRule}
-        />
+        {openFinanceManager}
         {syncToast && !openFinanceOpen && (
           <div
             role="status"
@@ -1800,6 +1811,7 @@ export function App({
           theme={theme}
           mascotFlavor={activeFlavor}
           privateMode={!allowSignUp}
+          isAuthenticated={Boolean(account)}
           onToggleTheme={toggleTheme}
           onStartMonth={() =>
             account
@@ -2085,6 +2097,7 @@ export function App({
           mascotFlavor={activeFlavor}
           allowSignUp={allowSignUp}
           authClient={resolvedAuthClient}
+          capabilities={authCapabilities ?? undefined}
           onModeChange={(nextMode) =>
             setScreen({
               kind: "auth",

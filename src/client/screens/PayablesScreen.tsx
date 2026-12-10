@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatCurrencyBRL, parseBRLInputToCents } from "../../shared/currency.ts";
 import {
@@ -17,10 +17,12 @@ interface PayablesScreenProps {
   getMonthSummary: ApiClient["getMonthSummary"];
   token: string;
   categories: readonly Category[];
-  initialMonth: Competencia;
+  month: Competencia;
   today: string;
   onSelectTab: (tab: DockTab) => void;
   onSaved: () => void;
+  onMonthChange: (month: Competencia) => void;
+  onOpenPreferences: () => void;
 }
 
 const pageSize = 50;
@@ -34,10 +36,9 @@ function errorMessage(error: unknown): string {
 }
 
 export function PayablesScreen({
-  api, getMonthSummary, token, categories, initialMonth, today, onSelectTab, onSaved,
+  api, getMonthSummary, token, categories, month, today, onSelectTab, onSaved, onMonthChange, onOpenPreferences,
 }: PayablesScreenProps) {
   const [entries, setEntries] = useState<PayableEntry[] | null>(null);
-  const [month, setMonth] = useState(initialMonth);
   const [allMonths, setAllMonths] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -150,7 +151,7 @@ export function PayablesScreen({
         : [...(current ?? []), updated]);
       if (!id) {
         setDraft(null);
-        setMonth(updated.payable.dueOn.slice(0, 7) as Competencia);
+        onMonthChange(updated.payable.dueOn.slice(0, 7) as Competencia);
         setCategoryId("");
         setSearch("");
         setStatus("all");
@@ -167,8 +168,11 @@ export function PayablesScreen({
 
   return (
     <div className="dindin-dashboard flex min-h-0 flex-1 flex-col">
-      <header className="mx-auto w-full max-w-[1440px] px-3 pt-4 pb-2 lg:px-5">
+      <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-3 pt-4 pb-2 lg:px-5">
         <h1 className="font-display text-xl font-extrabold tracking-tight">Contas a pagar</h1>
+        <button type="button" aria-label="Preferências e conta" className="rounded-full bg-surface-frost p-2" onClick={onOpenPreferences}>
+          <Settings2 className="size-4" />
+        </button>
       </header>
 
       <div className="dindin-dashboard-content dindin-payables-content flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-2 lg:px-5">
@@ -179,7 +183,7 @@ export function PayablesScreen({
               type="button"
               className={`${monthButtonClass} first-letter:uppercase`}
               aria-pressed={!allMonths && option === month}
-              onClick={() => { setMonth(option); setAllMonths(false); showPage(0); }}
+              onClick={() => { onMonthChange(option); setAllMonths(false); showPage(0); }}
             >
               {monthFormat.format(new Date(`${option}-01T00:00:00Z`))}
             </button>
@@ -199,7 +203,7 @@ export function PayablesScreen({
             value={month}
             onChange={event => {
               const parsed = competenciaSchema.safeParse(event.target.value);
-              if (parsed.success) { setMonth(parsed.data); setAllMonths(false); showPage(0); }
+              if (parsed.success) { onMonthChange(parsed.data); setAllMonths(false); showPage(0); }
             }}
           />
         </div>

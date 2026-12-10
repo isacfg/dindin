@@ -3,16 +3,27 @@ import {
   InMemoryStorageAdapter,
 } from "./adapters/in-memory.ts";
 import { HttpPluggyAdapter } from "./adapters/pluggy.ts";
-import {
-  SupabaseAuthAdapter,
-  SupabaseStorageAdapter,
-} from "./adapters/supabase.ts";
+import { PostgresDialect } from "kysely";
+import { Pool } from "pg";
+import { SupabaseStorageAdapter } from "./adapters/supabase.ts";
+import { createDindinAuth } from "./auth/better-auth.ts";
+import { createSupabaseTokenSigner } from "./auth/supabase-token.ts";
 import type { StorageAdapter } from "./adapters/types.ts";
 import { createApp, DEFAULT_CORS_ORIGINS } from "./app.ts";
 import { syncAllActivePluggyConnections } from "./services/pluggy-sync.ts";
 
 export interface WorkerEnv {
   SUPABASE_URL?: string;
+  SUPABASE_RLS_JWK?: string;
+  BETTER_AUTH_URL?: string;
+  BETTER_AUTH_SECRET?: string;
+  BETTER_AUTH_DATABASE_URL?: string;
+  AUTH_DB?: Hyperdrive;
+  BETTER_AUTH_DISABLE_SIGNUP?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  RESEND_API_KEY?: string;
+  AUTH_EMAIL_FROM?: string;
   SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   ALLOWED_EMAILS?: string;
@@ -59,7 +70,7 @@ function createAdminStorage(env: WorkerEnv): StorageAdapter | undefined {
   return undefined;
 }
 
-function createWorkerApp(env: WorkerEnv) {
+function createWorkerApp(env: WorkerEnv, authenticateRequest?: Parameters<typeof createApp>[0]["authenticateRequest"]) {
   const hasSupabase = Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY);
   const allowedEmails = resolveAllowedEmails(env.ALLOWED_EMAILS);
 
@@ -69,7 +80,7 @@ function createWorkerApp(env: WorkerEnv) {
       supabaseAnonKey: env.SUPABASE_ANON_KEY!,
     };
     return createApp({
-      authAdapter: new SupabaseAuthAdapter(config),
+      authenticateRequest,
       storageAdapter: new SupabaseStorageAdapter(config),
       adminStorageAdapter: createAdminStorage(env),
       createStorageForToken: (accessToken) =>
@@ -94,6 +105,86 @@ function createWorkerApp(env: WorkerEnv) {
   });
 }
 
+async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext) {
+  const url = new URL(request.url);
+  const baseURL = env.BETTER_AUTH_URL;
+  const secret = env.BETTER_AUTH_SECRET;
+  const connectionString = env.AUTH_DB?.connectionString ?? env.BETTER_AUTH_DATABASE_URL;
+  const configured = Boolean(baseURL && secret && connectionString && env.SUPABASE_URL && env.SUPABASE_ANON_KEY && env.SUPABASE_RLS_JWK);
+  const disableSignUp = env.BETTER_AUTH_DISABLE_SIGNUP === "true";
+  const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+    ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
+    : undefined;
+  const mail = env.RESEND_API_KEY && env.AUTH_EMAIL_FROM
+    ? { key: env.RESEND_API_KEY, from: env.AUTH_EMAIL_FROM }
+    : undefined;
+
+  if (url.pathname === "/api/auth/config" && request.method === "GET") {
+    return Response.json({
+      passkey: configured,
+      google: configured && Boolean(google),
+      passwordReset: configured && Boolean(mail),
+      signUp: configured && !disableSignUp && Boolean(mail),
+    });
+  }
+
+  const authRoute = url.pathname.startsWith("/api/auth/");
+  if (!configured || !baseURL || !secret || !connectionString || !env.SUPABASE_URL || !env.SUPABASE_RLS_JWK) {
+    return authRoute
+      ? Response.json({ message: "Autenticação ainda não configurada neste ambiente." }, { status: 503 })
+      : createWorkerApp(env).fetch(request, env, ctx);
+  }
+
+  const origin = new URL(baseURL).origin;
+  const requestOrigin = request.headers.get("Origin");
+  const usesSessionCookie = request.headers.has("Cookie");
+  if ((authRoute || usesSessionCookie) && (
+    url.origin !== origin || (requestOrigin && requestOrigin !== origin) ||
+    (request.headers.get("Sec-Fetch-Site") === "cross-site" && !["GET", "HEAD"].includes(request.method))
+  )) {
+    return Response.json({ message: "Origem não autorizada." }, { status: 403 });
+  }
+
+  if (!authRoute && !usesSessionCookie) return createWorkerApp(env).fetch(request, env, ctx);
+
+  const pool = new Pool({ connectionString, max: 2, connectionTimeoutMillis: 5000 });
+  try {
+    const auth = createDindinAuth({
+      database: { dialect: new PostgresDialect({ pool }), type: "postgres", schemaName: "dindin_auth", transaction: true },
+      baseURL: origin,
+      secret,
+      disableSignUp,
+      allowedEmails: resolveAllowedEmails(env.ALLOWED_EMAILS),
+      google,
+      sendEmail: mail ? async (to, subject, link) => {
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${mail.key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ from: mail.from, to: [to], subject, text: link }),
+        });
+        if (!response.ok) throw new Error(`Não foi possível enviar o e-mail de autenticação (${response.status}).`);
+      } : undefined,
+      ipAddressHeaders: ["cf-connecting-ip"],
+      runInBackground: promise => ctx.waitUntil(promise),
+    });
+
+    if (authRoute) return await auth.handler(request);
+    const app = createWorkerApp(env, async (incoming) => {
+      if (!incoming.headers.has("Cookie")) return null;
+      const session = await auth.api.getSession({ headers: incoming.headers, query: { disableRefresh: true } });
+      if (!session) return null;
+      const sign = createSupabaseTokenSigner(env.SUPABASE_URL!, env.SUPABASE_RLS_JWK!);
+      return {
+        user: { id: session.user.id, email: session.user.email, displayName: session.user.name },
+        accessToken: await sign(session.user.id),
+      };
+    });
+    return await app.fetch(request, env, ctx);
+  } finally {
+    await pool.end();
+  }
+}
+
 export default {
   async fetch(
     request: Request,
@@ -102,8 +193,7 @@ export default {
   ): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/") || url.pathname === "/api") {
-      const app = createWorkerApp(env);
-      return app.fetch(request, env, ctx);
+      return handleApi(request, env, ctx);
     }
 
     if (env.ASSETS) {

@@ -17,6 +17,7 @@ export interface HomeScreenProps {
   theme: ThemeMode;
   mascotFlavor?: MascotFlavorId;
   privateMode?: boolean;
+  isAuthenticated?: boolean;
   onToggleTheme: () => void;
   onStartMonth: () => void;
   onOpenPanel: () => void;
@@ -30,6 +31,7 @@ export function HomeScreen({
   theme,
   mascotFlavor = "limao",
   privateMode = false,
+  isAuthenticated = false,
   onToggleTheme,
   onStartMonth,
   onOpenPanel,
@@ -64,13 +66,13 @@ export function HomeScreen({
             )}
           </button>
 
-          <button
+          {!isAuthenticated && <button
             type="button"
             onClick={onOpenPanel}
             className="dindin-card-frost rounded-full px-[13px] py-[7px] text-[12px] font-semibold text-ink transition-opacity hover:opacity-85 active:scale-95"
           >
             Painel
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -91,25 +93,29 @@ export function HomeScreen({
 
       {/* Painel inferior ancorado (Single-Elevation Rule: apenas hairline superior 1px) */}
       <section className="dindin-split-card dindin-safe-bottom-sheet rounded-t-[30px] border-t border-border bg-surface px-6 pt-[22px]">
-        <div className="mb-2.5 flex items-baseline justify-between">
-          <span className="text-[12px] font-semibold text-ink-muted">
-            Prévia · Dezembro
-          </span>
-          <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-accent-limao-text">
-            R$ 1.840 livres
-          </span>
-        </div>
+        {!isAuthenticated && (
+          <>
+            <div className="mb-2.5 flex items-baseline justify-between">
+              <span className="text-[12px] font-semibold text-ink-muted">
+                Prévia · Dezembro
+              </span>
+              <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-accent-limao-text">
+                R$ 1.840 livres
+              </span>
+            </div>
 
-        <TuboDeSobra
-          segments={HOME_PREVIEW_SEGMENTS}
-          incomeCents={HOME_PREVIEW_INCOME_CENTS}
-          size="preview"
-        />
+            <TuboDeSobra
+              segments={HOME_PREVIEW_SEGMENTS}
+              incomeCents={HOME_PREVIEW_INCOME_CENTS}
+              size="preview"
+            />
 
-        <div className="mt-2 flex items-center justify-between text-[11px] text-ink-muted">
-          <span className="font-medium">Moradia · Mercado · Lazer</span>
-          <span className="font-semibold">Entra R$ 5.200</span>
-        </div>
+            <div className="mt-2 flex items-center justify-between text-[11px] text-ink-muted">
+              <span className="font-medium">Moradia · Mercado · Lazer</span>
+              <span className="font-semibold">Entra R$ 5.200</span>
+            </div>
+          </>
+        )}
 
         <button
           type="button"
@@ -118,7 +124,7 @@ export function HomeScreen({
             isDark ? "text-ground" : "text-surface"
           }`}
         >
-          <span>{privateMode ? "Entrar no dindin" : "Começar meu mês"}</span>
+          <span>{isAuthenticated ? "Abrir meu painel" : privateMode ? "Entrar no dindin" : "Começar meu mês"}</span>
           <span
             className={`flex h-8 w-8 items-center justify-center rounded-full ${
               isDark
@@ -130,7 +136,7 @@ export function HomeScreen({
           </span>
         </button>
 
-        <div className="mt-3 flex justify-center">
+        {!isAuthenticated && <div className="mt-3 flex justify-center">
           <button
             type="button"
             onClick={onOpenDemo}
@@ -138,7 +144,7 @@ export function HomeScreen({
           >
             Ver painel com exemplo
           </button>
-        </div>
+        </div>}
       </section>
     </div>
   );

@@ -35,8 +35,6 @@ import type {
   UpsertRecurrenceExceptionInput,
 } from "../../shared/index.ts";
 import type {
-  AuthAdapter,
-  AuthenticatedUser,
   CreatePluggyConnectionStorageInput,
   CreateReserveStorageInput,
   JoinHouseholdResult,
@@ -349,39 +347,6 @@ function mapRecurrenceExceptionRow(
     overrideEntryId: row.override_entry_id,
     createdAt: row.created_at,
   };
-}
-
-export class SupabaseAuthAdapter implements AuthAdapter {
-  private readonly client: SupabaseClient;
-
-  constructor(config: SupabaseConfig) {
-    this.client = createClient(config.supabaseUrl, config.supabaseAnonKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    });
-  }
-
-  async verifyToken(token: string): Promise<AuthenticatedUser | null> {
-    if (!token) {
-      return null;
-    }
-
-    const { data, error } = await this.client.auth.getUser(token);
-    if (error || !data.user || !data.user.email) {
-      return null;
-    }
-
-    const metadataName = data.user.user_metadata?.["full_name"] ??
-      data.user.user_metadata?.["name"];
-
-    return {
-      id: data.user.id,
-      email: data.user.email,
-      displayName: typeof metadataName === "string" ? metadataName : undefined,
-    };
-  }
 }
 
 export class SupabaseStorageAdapter implements StorageAdapter {
