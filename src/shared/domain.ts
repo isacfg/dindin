@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { payableEmojis } from "./payable-emoji.ts";
 import {
   CARD_COLOR_IDS,
   CATEGORY_FLAVOR_IDS,
@@ -110,6 +111,7 @@ export interface Recurrence {
 }
 
 export const payableDetailsSchema = z.object({
+  emoji: z.enum(payableEmojis).nullable().optional(),
   dueOn: isoDateSchema,
   purchasedOn: isoDateSchema.nullable(),
   paidOn: isoDateSchema.nullable(),

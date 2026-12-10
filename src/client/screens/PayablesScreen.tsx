@@ -1,18 +1,16 @@
-import { Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatCentsForInput, formatCurrencyBRL, parseBRLInputToCents } from "../../shared/currency.ts";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { formatCurrencyBRL, parseBRLInputToCents } from "../../shared/currency.ts";
 import {
   competenciaSchema,
   savePayableSchema,
   type Category,
   type Competencia,
-  type Entry,
-  type PayableDetails,
-  type SavePayable,
 } from "../../shared/domain.ts";
 import { shiftCompetencia } from "../../shared/summary.ts";
 import type { ApiClient, PayablesClient } from "../adapters/http.ts";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
+import { PayableRow, payableRowValues, type PayableEntry, type PayableRowValues } from "./PayableRow.tsx";
 
 interface PayablesScreenProps {
   api: PayablesClient;
@@ -25,14 +23,11 @@ interface PayablesScreenProps {
   onSaved: () => void;
 }
 
-type PayableEntry = Entry & { payable: PayableDetails };
+const pageSize = 50;
 
 const monthFormat = new Intl.DateTimeFormat("pt-BR", { month: "short", year: "numeric", timeZone: "UTC" });
-const controlClass = "w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink";
-
-function dateLabel(date: string | null): string {
-  return date ? date.split("-").reverse().join("/") : "·";
-}
+const controlClass = "h-7 rounded-md border border-border bg-surface px-2 text-xs text-ink";
+const monthButtonClass = "h-7 rounded-md border border-border px-2 text-xs aria-pressed:bg-surface-frost aria-pressed:font-bold";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Não foi possível carregar ou salvar a conta.";
@@ -52,7 +47,13 @@ export function PayablesScreen({
   const [listError, setListError] = useState("");
   const [balance, setBalance] = useState<{ month: Competencia; cents: number; pendingCents: number } | null>(null);
   const [balanceError, setBalanceError] = useState("");
-  const [editor, setEditor] = useState<{ entry?: PayableEntry } | null>(null);
+  const [page, setPage] = useState(0);
+  const [draft, setDraft] = useState<PayableRowValues | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [listRetry, setListRetry] = useState(0);
+  const pendingSave = useRef(false);
+  const tableScroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -66,7 +67,7 @@ export function PayablesScreen({
       error => { if (active) setListError(errorMessage(error)); },
     );
     return () => { active = false; };
-  }, [api, token, revision]);
+  }, [api, token, listRetry]);
 
   useEffect(() => {
     if (allMonths) return;
@@ -83,7 +84,6 @@ export function PayablesScreen({
     return () => { active = false; };
   }, [getMonthSummary, token, month, allMonths, revision]);
 
-  const categoriesById = new Map(categories.map(category => [category.id, category]));
   const normalizedSearch = search.trim().toLocaleLowerCase("pt-BR");
   const visible = (entries ?? []).filter(entry => {
     const { dueOn, paidOn, note } = entry.payable;
@@ -98,273 +98,229 @@ export function PayablesScreen({
   const months = [shiftCompetencia(month, -1), month, shiftCompetencia(month, 1)]
     .filter(option => competenciaSchema.safeParse(option).success);
 
-  async function save(input: SavePayable) {
-    await api.save(token, input, editor?.entry?.id);
-    setEditor(null);
-    setMonth(input.dueOn.slice(0, 7) as Competencia);
-    setCategoryId("");
-    setSearch("");
-    setStatus("all");
-    setRevision(value => value + 1);
-    onSaved();
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const currentPage = Math.min(page, pageCount - 1);
+  const rows = visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+  function showPage(next: number) {
+    setPage(next);
+    if (tableScroller.current) tableScroller.current.scrollTop = 0;
+  }
+
+  function startDraft() {
+    if (pendingSave.current || draft) return;
+    setSaveError("");
+    setDraft({
+      emoji: "",
+      description: "",
+      amount: "",
+      categoryId: "",
+      purchasedOn: "",
+      dueOn: today.startsWith(month) ? today : `${month}-01`,
+      note: "",
+      paidOn: "",
+    });
+    showPage(0);
+  }
+
+  async function save(values: PayableRowValues, id?: string) {
+    if (pendingSave.current) return;
+    const parsed = savePayableSchema.safeParse({
+      ...values,
+      emoji: values.emoji || null,
+      amountCents: parseBRLInputToCents(values.amount),
+      purchasedOn: values.purchasedOn || null,
+      paidOn: values.paidOn || null,
+    });
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      setSaveError(issue?.path[0] === "amountCents" ? "Informe um valor válido maior que zero." : issue?.message ?? "Confira os campos.");
+      return;
+    }
+
+    pendingSave.current = true;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const entry = await api.save(token, parsed.data, id);
+      if (!entry.payable) throw new Error("A conta salva veio sem os dados do pagamento.");
+      const updated = { ...entry, payable: entry.payable };
+      setEntries(current => id
+        ? (current ?? []).map(item => item.id === id ? updated : item)
+        : [...(current ?? []), updated]);
+      if (!id) {
+        setDraft(null);
+        setMonth(updated.payable.dueOn.slice(0, 7) as Competencia);
+        setCategoryId("");
+        setSearch("");
+        setStatus("all");
+      }
+      setRevision(value => value + 1);
+      onSaved();
+    } catch (failure) {
+      setSaveError(errorMessage(failure));
+    } finally {
+      pendingSave.current = false;
+      setSaving(false);
+    }
   }
 
   return (
     <div className="dindin-dashboard flex min-h-0 flex-1 flex-col">
-      <header className="mx-auto flex w-full max-w-[1240px] items-center px-[22px] pt-6 pb-3 lg:px-8 lg:pt-8">
-        <h1 className="font-display text-3xl font-extrabold tracking-tight">Contas a pagar</h1>
+      <header className="mx-auto w-full max-w-[1440px] px-3 pt-4 pb-2 lg:px-5">
+        <h1 className="font-display text-xl font-extrabold tracking-tight">Contas a pagar</h1>
       </header>
 
-      <div className="dindin-dashboard-content dindin-payables-content flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[22px] py-2">
-        <div className="flex flex-wrap items-center gap-2" aria-label="Mês de vencimento">
+      <div className="dindin-dashboard-content dindin-payables-content flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-2 lg:px-5">
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Mês de vencimento">
           {months.map(option => (
             <button
               key={option}
               type="button"
-              className="rounded-xl border border-border px-3 py-2 text-sm first-letter:uppercase aria-pressed:bg-surface-frost aria-pressed:font-bold"
+              className={`${monthButtonClass} first-letter:uppercase`}
               aria-pressed={!allMonths && option === month}
-              onClick={() => { setMonth(option); setAllMonths(false); }}
+              onClick={() => { setMonth(option); setAllMonths(false); showPage(0); }}
             >
               {monthFormat.format(new Date(`${option}-01T00:00:00Z`))}
             </button>
           ))}
           <button
             type="button"
-            className="rounded-xl border border-border px-3 py-2 text-sm aria-pressed:bg-surface-frost aria-pressed:font-bold"
+            className={monthButtonClass}
             aria-pressed={allMonths}
-            onClick={() => setAllMonths(true)}
+            onClick={() => { setAllMonths(true); showPage(0); }}
           >
             Todas
           </button>
           <input
             aria-label="Escolher mês de vencimento"
             type="month"
-            className={`${controlClass} max-w-48`}
+            className={controlClass}
             value={month}
             onChange={event => {
               const parsed = competenciaSchema.safeParse(event.target.value);
-              if (parsed.success) { setMonth(parsed.data); setAllMonths(false); }
+              if (parsed.success) { setMonth(parsed.data); setAllMonths(false); showPage(0); }
             }}
           />
         </div>
 
         {!allMonths && (balance?.month === month && !balanceError ? (
-          <dl className="grid gap-2 sm:grid-cols-3">
-            <div className="rounded-xl bg-surface-frost p-3">
-              <dt className="text-sm font-semibold text-ink-muted">Sobra prevista</dt>
-              <dd className="font-display text-2xl font-bold tabular-nums">{formatCurrencyBRL(balance.cents - balance.pendingCents)}</dd>
+          <dl className="flex flex-wrap gap-x-5 gap-y-1 rounded-md bg-surface-frost px-2.5 py-1.5 text-xs">
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-ink-muted">Sobra prevista</dt>
+              <dd className="font-bold tabular-nums">{formatCurrencyBRL(balance.cents - balance.pendingCents)}</dd>
             </div>
-            <div className="rounded-xl border border-border p-3">
-              <dt className="text-sm font-semibold text-ink-muted">Saldo atual do mês</dt>
-              <dd className="font-display text-2xl font-bold tabular-nums">{formatCurrencyBRL(balance.cents)}</dd>
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-ink-muted">Saldo atual do mês</dt>
+              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(balance.cents)}</dd>
             </div>
-            <div className="rounded-xl border border-border p-3">
-              <dt className="text-sm font-semibold text-ink-muted">A pagar no mês</dt>
-              <dd className="font-display text-2xl font-bold tabular-nums">{formatCurrencyBRL(balance.pendingCents)}</dd>
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-ink-muted">A pagar no mês</dt>
+              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(balance.pendingCents)}</dd>
             </div>
           </dl>
-        ) : balanceError ? <p role="alert">{balanceError}</p> : <p role="status">Calculando o saldo…</p>)}
+        ) : balanceError ? <p role="alert" className="text-xs">{balanceError}</p> : <p role="status" className="text-xs">Calculando o saldo…</p>)}
 
-        <div className="dindin-card-bordered overflow-hidden rounded-2xl">
-          <div className="flex flex-wrap gap-2 border-b border-border p-3">
-            <label className="relative min-w-44 flex-1">
-              <Search aria-hidden="true" className="absolute top-2.5 left-3 size-4 text-ink-muted" />
-              <input className={`${controlClass} pl-9`} aria-label="Buscar contas" placeholder="Buscar contas" type="search" value={search} onChange={event => setSearch(event.target.value)} />
+        <div className="dindin-card-bordered flex min-h-32 flex-1 flex-col overflow-hidden rounded-lg">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border p-1.5">
+            <label className="relative min-w-28 flex-1">
+              <Search aria-hidden="true" className="absolute top-1.5 left-2 size-3.5 text-ink-muted" />
+              <input
+                className={`${controlClass} w-full pl-7`}
+                aria-label="Buscar contas"
+                placeholder="Buscar contas"
+                type="search"
+                value={search}
+                onChange={event => { setSearch(event.target.value); showPage(0); }}
+              />
             </label>
-            <select className={`${controlClass} sm:w-auto`} aria-label="Filtrar por categoria" value={categoryId} onChange={event => setCategoryId(event.target.value)}>
+            <select className={controlClass} aria-label="Filtrar por categoria" value={categoryId} onChange={event => { setCategoryId(event.target.value); showPage(0); }}>
               <option value="">Todas as categorias</option>
               {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
             </select>
-            <select className={`${controlClass} sm:w-auto`} aria-label="Filtrar por status" value={status} onChange={event => setStatus(event.target.value)}>
+            <select className={controlClass} aria-label="Filtrar por status" value={status} onChange={event => { setStatus(event.target.value); showPage(0); }}>
               <option value="all">Todos os status</option>
               <option value="pending">Pendentes</option>
               <option value="paid">Pagas</option>
             </select>
-            <select className={`${controlClass} sm:w-auto`} aria-label="Ordenar contas" value={order} onChange={event => setOrder(event.target.value)}>
+            <select className={controlClass} aria-label="Ordenar contas" value={order} onChange={event => { setOrder(event.target.value); showPage(0); }}>
               <option value="due">Por vencimento</option>
               <option value="name">Por despesa</option>
             </select>
+            {draft && (
+              <div className="flex gap-1.5">
+                <button type="button" disabled={saving} className="dindin-cta-primary h-7 rounded-md px-2 text-xs" onClick={() => void save(draft)}>Salvar conta</button>
+                <button type="button" disabled={saving} className={controlClass} onClick={() => { setDraft(null); setSaveError(""); }}>Cancelar nova conta</button>
+              </div>
+            )}
           </div>
 
+          {saveError && <p role="alert" className="dindin-error-banner shrink-0 px-2 py-1 text-xs">{saveError}</p>}
+
           {listError ? (
-            <div role="alert" className="flex items-center justify-between gap-2 p-4 text-sm">
+            <div role="alert" className="flex items-center justify-between gap-2 p-2 text-xs">
               {listError}
-              <button type="button" className="font-semibold underline" onClick={() => setRevision(value => value + 1)}>Tentar novamente</button>
+              <button type="button" className="font-semibold underline" onClick={() => setListRetry(value => value + 1)}>Tentar novamente</button>
             </div>
-          ) : entries === null ? <p role="status" className="p-4 text-sm">Carregando contas…</p> : (
-            <div className="overflow-x-auto focus-visible:outline focus-visible:outline-accent-limao" tabIndex={0} role="region" aria-label="Tabela de contas a pagar">
-              <table className="w-full min-w-[820px] border-collapse text-left text-sm">
-                <thead className="border-b border-border bg-surface-frost text-xs text-ink-muted">
-                  <tr>
-                    <th scope="col" className="px-4 py-3">Despesa</th>
-                    <th scope="col" className="px-4 py-3 text-right">Valor</th>
-                    <th scope="col" className="px-4 py-3">Categoria</th>
-                    <th scope="col" className="px-4 py-3">Vencimento</th>
-                    <th scope="col" className="px-4 py-3">Data da compra</th>
-                    <th scope="col" className="px-4 py-3">Comentário</th>
-                    <th scope="col" className="px-4 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map(entry => {
-                    const category = entry.categoryId ? categoriesById.get(entry.categoryId) : undefined;
-                    return (
-                      <tr key={entry.id} className="border-b border-border hover:bg-ground">
-                        <th scope="row" className="px-4 py-3 font-semibold">
-                          <button type="button" className="text-left hover:underline" onClick={() => setEditor({ entry })}>{entry.description}</button>
-                        </th>
-                        <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{formatCurrencyBRL(entry.amountCents)}</td>
-                        <td className="px-4 py-3">
-                          {category ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-md bg-surface-frost px-2 py-1 text-xs font-semibold">
-                              <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: `var(--dindin-flavor-${category.flavor})` }} />
-                              {category.name}
-                            </span>
-                          ) : "·"}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">{dateLabel(entry.payable.dueOn)}</td>
-                        <td className="px-4 py-3 whitespace-nowrap tabular-nums">{dateLabel(entry.payable.purchasedOn)}</td>
-                        <td className="max-w-56 px-4 py-3 wrap-anywhere text-ink-muted">{entry.payable.note || "·"}</td>
-                        <td className="px-4 py-3">
-                          <button
-                            type="button"
-                            className={`rounded-md px-2 py-1 text-xs font-semibold ${entry.payable.paidOn ? "bg-accent-limao-soft text-accent-limao-text" : "bg-surface-frost text-ink-muted"}`}
-                            aria-label={`Alterar status de ${entry.description}`}
-                            onClick={() => setEditor({ entry })}
-                          >
-                            {entry.payable.paidOn ? "Pago" : "Pendente"}
-                          </button>
-                          {entry.payable.paidOn && <p className="mt-1 text-xs whitespace-nowrap text-ink-muted">{dateLabel(entry.payable.paidOn)}</p>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {visible.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-ink-muted">Nenhuma conta para os filtros selecionados.</td></tr>}
-                </tbody>
-                <tfoot className="bg-ground text-xs font-semibold">
-                  <tr>
-                    <th scope="row" className="px-4 py-3">Total exibido</th>
-                    <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">{formatCurrencyBRL(visibleTotal)}</td>
-                    <td colSpan={5} className="px-4 py-3 text-ink-muted">{visible.length} {visible.length === 1 ? "conta" : "contas"}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+          ) : entries === null ? <p role="status" className="p-2 text-xs">Carregando contas…</p> : (
+            <>
+              <div ref={tableScroller} className="min-h-0 flex-1 overflow-auto focus-visible:outline focus-visible:outline-accent-limao" tabIndex={0} role="region" aria-label="Tabela de contas a pagar">
+                <table className="dindin-payables-table w-full min-w-[920px] table-fixed text-left text-xs">
+                  <colgroup>
+                    <col className="w-10" />
+                    <col className="w-[22%]" />
+                    <col className="w-20" />
+                    <col className="w-[13%]" />
+                    <col className="w-24" />
+                    <col className="w-24" />
+                    <col />
+                    <col className="w-[5.25rem]" />
+                    <col className="w-24" />
+                  </colgroup>
+                  <thead className="sticky top-0 z-10 bg-surface-frost text-ink-muted">
+                    <tr>
+                      <th scope="col"><span className="sr-only">Emoji</span></th>
+                      <th scope="col">Despesa</th>
+                      <th scope="col" className="text-right">Valor</th>
+                      <th scope="col">Categoria</th>
+                      <th scope="col">Vencimento</th>
+                      <th scope="col">Compra</th>
+                      <th scope="col">Comentário</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Pagamento</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {draft && (
+                      <PayableRow draft values={draft} categories={categories} today={today} saving={saving}
+                        onChange={(key, value) => setDraft(current => current ? { ...current, [key]: value } : current)} />
+                    )}
+                    {rows.map(entry => {
+                      const values = payableRowValues(entry);
+                      return <PayableRow key={entry.id} values={values} categories={categories} today={today} saving={saving || draft !== null}
+                        onChange={(key, value) => void save({ ...values, [key]: value }, entry.id)} />;
+                    })}
+                    {visible.length === 0 && !draft && <tr><td colSpan={9} className="py-3 text-center text-ink-muted">Nenhuma conta para os filtros selecionados.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-border bg-ground px-2 py-1 text-xs">
+                <span className="font-semibold">Total filtrado {formatCurrencyBRL(visibleTotal)}</span>
+                <span role="status" className="text-ink-muted">{saving ? "Salvando…" : `${visible.length} ${visible.length === 1 ? "conta" : "contas"}`}</span>
+                {pageCount > 1 && (
+                  <div className="flex items-center gap-1" aria-label="Paginação das contas">
+                    <button type="button" aria-label="Página anterior" className="rounded px-1 hover:bg-surface-frost disabled:opacity-40" disabled={currentPage === 0} onClick={() => showPage(currentPage - 1)}><ChevronLeft className="size-4" /></button>
+                    <span>{currentPage + 1}/{pageCount}</span>
+                    <button type="button" aria-label="Próxima página" className="rounded px-1 hover:bg-surface-frost disabled:opacity-40" disabled={currentPage + 1 >= pageCount} onClick={() => showPage(currentPage + 1)}><ChevronRight className="size-4" /></button>
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </div>
       </div>
 
-      <FloatingDock activeTab="payables" showPayables onSelectTab={onSelectTab} onQuickAdd={() => setEditor({})} quickAddLabel="Nova conta" />
-      {editor && (
-        <PayableEditor
-          entry={editor.entry}
-          categories={categories}
-          today={today}
-          dueOn={today.startsWith(month) ? today : `${month}-01`}
-          onClose={() => setEditor(null)}
-          onSave={save}
-        />
-      )}
+      <FloatingDock activeTab="payables" showPayables onSelectTab={onSelectTab} onQuickAdd={startDraft} quickAddLabel="Nova conta" />
     </div>
-  );
-}
-
-interface PayableEditorProps {
-  entry?: PayableEntry;
-  categories: readonly Category[];
-  today: string;
-  dueOn: string;
-  onClose: () => void;
-  onSave: (input: SavePayable) => Promise<void>;
-}
-
-function PayableEditor({ entry, categories, today, dueOn, onClose, onSave }: PayableEditorProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [paid, setPaid] = useState(Boolean(entry?.payable.paidOn));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const heading = entry ? "Editar conta" : "Nova conta";
-
-  useEffect(() => { dialog.current?.showModal(); }, []);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving) return;
-    const form = new FormData(event.currentTarget);
-    const parsed = savePayableSchema.safeParse({
-      description: form.get("description"),
-      categoryId: form.get("categoryId"),
-      dueOn: form.get("dueOn"),
-      purchasedOn: form.get("purchasedOn") || null,
-      paidOn: paid ? form.get("paidOn") : null,
-      note: form.get("note"),
-      amountCents: parseBRLInputToCents(String(form.get("amount") ?? "")),
-    });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.path[0] === "amountCents" ? "Informe um valor válido maior que zero." : parsed.error.issues[0]?.message ?? "Confira os campos.");
-      return;
-    }
-    setError("");
-    setSaving(true);
-    try {
-      await onSave(parsed.data);
-    } catch (failure) {
-      setError(errorMessage(failure));
-      setSaving(false);
-    }
-  }
-
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="payable-editor-title"
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-border bg-surface p-5 text-ink backdrop:bg-black/50"
-      onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}
-    >
-      <div className="mb-4 flex items-center justify-between">
-        <h2 id="payable-editor-title" className="font-display text-xl font-bold">{heading}</h2>
-        <button type="button" aria-label="Fechar conta" disabled={saving} className="rounded-full p-2 hover:bg-surface-frost" onClick={onClose}><X className="size-5" /></button>
-      </div>
-      <form onSubmit={submit} className="grid gap-3">
-        <label className="grid gap-1 text-sm font-semibold">Despesa
-          <input className={controlClass} name="description" defaultValue={entry?.description} required maxLength={120} />
-        </label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1 text-sm font-semibold">Valor em reais
-            <input className={controlClass} name="amount" inputMode="decimal" placeholder="0,00" defaultValue={entry ? formatCentsForInput(entry.amountCents) : ""} required />
-          </label>
-          <label className="grid gap-1 text-sm font-semibold">Categoria
-            <select className={controlClass} name="categoryId" defaultValue={entry?.categoryId ?? ""} required>
-              <option value="" disabled>Selecione uma categoria</option>
-              {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-            </select>
-          </label>
-          <label className="grid gap-1 text-sm font-semibold">Vencimento
-            <input className={controlClass} type="date" name="dueOn" defaultValue={entry?.payable.dueOn ?? dueOn} required />
-          </label>
-          <label className="grid gap-1 text-sm font-semibold">Data da compra
-            <input className={controlClass} type="date" name="purchasedOn" defaultValue={entry?.payable.purchasedOn ?? ""} />
-          </label>
-          <label className="grid gap-1 text-sm font-semibold">Status
-            <select className={controlClass} value={paid ? "paid" : "pending"} onChange={event => setPaid(event.target.value === "paid")}>
-              <option value="pending">Pendente</option>
-              <option value="paid">Pago</option>
-            </select>
-          </label>
-          {paid && (
-            <label className="grid gap-1 text-sm font-semibold">Data do pagamento
-              <input className={controlClass} type="date" name="paidOn" max={today} defaultValue={entry?.payable.paidOn ?? today} required />
-            </label>
-          )}
-        </div>
-        <label className="grid gap-1 text-sm font-semibold">Comentário
-          <textarea className={controlClass} name="note" defaultValue={entry?.payable.note} maxLength={500} rows={2} />
-        </label>
-        {error && <p role="alert" className="dindin-error-banner rounded-xl px-3 py-2 text-sm">{error}</p>}
-        <button type="submit" className="dindin-cta-primary rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50" disabled={saving}>
-          {saving ? "Salvando…" : "Salvar conta"}
-        </button>
-      </form>
-    </dialog>
   );
 }

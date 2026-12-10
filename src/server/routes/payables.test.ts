@@ -24,6 +24,7 @@ it("prevê contas pelo vencimento e só desconta do saldo quando pagas", async (
     dueOn: "2026-12-20",
     paidOn: null,
     note: "1 de 2",
+    emoji: "🍕",
   };
   const response = await app.request("/api/payables", {
     method: "POST", headers, body: JSON.stringify(input),
@@ -48,7 +49,7 @@ it("prevê contas pelo vencimento e só desconta do saldo quando pagas", async (
 
   const list = await app.request("/api/payables", { headers });
   expect(await list.json()).toMatchObject({
-    entries: [{ id: entry.id, payable: { dueOn: "2026-12-20", paidOn: "2026-12-18" } }],
+    entries: [{ id: entry.id, payable: { dueOn: "2026-12-20", paidOn: "2026-12-18", emoji: "🍕" } }],
   });
 
   expect((await pay("Bearer ana", "2027-01-04")).status).toBe(400);
