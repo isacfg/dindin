@@ -16,6 +16,7 @@ import {
   type PluggySyncResponse,
   type PublicPluggyConnection,
 } from "../../shared/index.ts";
+import { savePluggyRuleRequestSchema } from "../../shared/domain.ts";
 import { PluggyAdapterError } from "../adapters/pluggy.ts";
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
@@ -552,7 +553,7 @@ export function createPluggyRoutes(): Hono<AppBindings> {
     await ensureUserOnboarding(storage, user, { now });
 
     const household = await storage.getHouseholdForUser(user.id);
-    const coupleUserIds = household
+    const coupleUserIds = household && c.req.query("owner") !== "me"
       ? household.members.map((member) => member.userId)
       : [user.id];
 
@@ -574,6 +575,21 @@ export function createPluggyRoutes(): Hono<AppBindings> {
     return c.json(body, 200);
   });
 
+  router.post("/pluggy/rules", requireAuth, async c => {
+    const parsed = await parseJsonBody(c.req.raw, savePluggyRuleRequestSchema);
+    if (!parsed.ok) return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
+    const user = c.get("user");
+    const now = c.get("now")();
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    const { categories } = await ensureUserOnboarding(storage, user, { now });
+    const { categoryId, matchPattern, customDescription } = parsed.data;
+    if (categoryId && !categories.some(category => category.id === categoryId)) {
+      return c.json(errorResponse("INVALID_CATEGORY", "Categoria não encontrada."), 400);
+    }
+    const rule = await storage.upsertPluggyCategoryRule(user.id, matchPattern, categoryId, now, customDescription);
+    return c.json({ rule });
+  });
+
   router.delete("/pluggy/rules/:id", requireAuth, async (c) => {
     const ruleId = c.req.param("id");
     const user = c.get("user");
@@ -583,7 +599,7 @@ export function createPluggyRoutes(): Hono<AppBindings> {
     await ensureUserOnboarding(storage, user, { now });
 
     const household = await storage.getHouseholdForUser(user.id);
-    const coupleUserIds = household
+    const coupleUserIds = household && c.req.query("owner") !== "me"
       ? household.members.map((member) => member.userId)
       : [user.id];
 

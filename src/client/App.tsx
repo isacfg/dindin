@@ -1520,6 +1520,7 @@ export function App({
       isAuthenticated={Boolean(account)}
       passkeys={authCapabilities?.passkey ? resolvedAuthClient.passkeys : undefined}
       agentAuth={authCapabilities?.agentAuth}
+      mcp={authCapabilities?.mcp}
       isSigningOut={signingOut}
       errorMessage={preferencesError}
       household={household}

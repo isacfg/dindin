@@ -856,6 +856,14 @@ export const pluggyCategoryRuleSchema = z.object({
 
 export type PluggyCategoryRule = z.infer<typeof pluggyCategoryRuleSchema>;
 
+export const savePluggyRuleRequestSchema = z.strictObject({
+  matchPattern: z.string().trim().min(2).max(80),
+  categoryId: z.string().min(1).optional(),
+  customDescription: z.string().trim().min(1).max(120).optional(),
+}).refine(rule => Boolean(rule.categoryId || rule.customDescription), {
+  message: "Informe uma categoria ou um novo nome para o lançamento.",
+});
+
 const pluggyConnectionLabelSchema = z
   .string()
   .trim()

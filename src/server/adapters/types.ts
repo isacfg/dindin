@@ -176,6 +176,7 @@ export interface StorageAdapter {
     cardId: string,
     now?: Date,
   ): Promise<{ deleted: boolean; unlinkedEntriesCount: number }>;
+  listEntryMonths(userId: string): Promise<Competencia[]>;
   listEntriesByCompetencia(
     userId: string,
     competencia: Competencia,

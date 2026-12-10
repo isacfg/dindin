@@ -21,6 +21,7 @@ export interface PreferencesSheetProps {
   isAuthenticated: boolean;
   passkeys?: PasskeysClient;
   agentAuth?: boolean;
+  mcp?: boolean;
   isSigningOut?: boolean;
   errorMessage?: string | null;
   household?: Household | null;
@@ -51,6 +52,7 @@ export function PreferencesSheet({
   isAuthenticated,
   passkeys,
   agentAuth,
+  mcp,
   isSigningOut = false,
   errorMessage = null,
   household = null,
@@ -229,7 +231,7 @@ export function PreferencesSheet({
         </section>
 
         {isAuthenticated && passkeys && <PasskeysSettings client={passkeys} />}
-        {isAuthenticated && agentAuth && <AgentsSettings />}
+        {isAuthenticated && agentAuth && <AgentsSettings mcp={mcp} />}
 
         {/* Seletor dos 10 Sabores oficiais do Dindin Bot */}
         <section className="mt-5">

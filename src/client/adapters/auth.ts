@@ -40,6 +40,7 @@ export const AUTH_COOKIE_SESSION_PREFIX = "cookie-session:";
 export interface AuthCapabilities {
   passkey: boolean;
   agentAuth?: boolean;
+  mcp?: boolean;
   google: boolean;
   passwordReset: boolean;
   signUp: boolean;

@@ -53,7 +53,15 @@ Entre com a senha existente ou pelo Google, se configurado. Abra **Preferências
 3. Depois que o agente solicitar acesso, abra o link de aprovação fornecido por ele. Compare o código, confira o nome e selecione as permissões que você quer conceder.
 4. Para interromper o acesso, volte a **Agentes da minha conta** e selecione **Revogar**.
 
-As permissões disponíveis dão acesso à consulta das próprias contas a pagar, à classificação de uma despesa por descrição e ao registro de uma conta pendente. Os agentes ficam vinculados à conta que aprovou o acesso. Cada chamada usa um token assinado de curta duração. As permissões concedidas pela tela expiram em uma hora.
+As permissões disponíveis cobrem consultas, configurações, classificação por descrição e registro de contas pendentes. Os agentes ficam vinculados à conta que aprovou o acesso. Cada chamada usa um token assinado de curta duração. As permissões concedidas pela tela expiram em uma hora.
+
+## Conecte um cliente MCP
+
+Abra **Preferências e conta → Agentes da minha conta → Conectar via MCP** e copie a configuração. A ponte oficial do Agent Auth usa MCP via stdio, guarda a chave do agente no cliente e gera um token por chamada. Configure `AGENT_AUTH_ENCRYPTION_KEY` no ambiente do cliente para criptografar as chaves locais. Use as ferramentas da ponte para descobrir o DinDin, parear o dispositivo e pedir as permissões que deseja aprovar. [Ponte MCP oficial do Agent Auth](https://github.com/better-auth/agent-auth)
+
+Clientes que já assinam tokens do Agent Auth também podem usar o endpoint HTTP `/mcp`. O catálogo de ferramentas é público. Para chamar uma ferramenta, envie um JWT novo no cabeçalho `Authorization: Bearer …`, com a audiência `default_location` publicada em `/.well-known/agent-configuration` e com a ferramenta no escopo. Autenticação por cookie e OAuth genérico do cliente MCP não substituem o pareamento do Agent Auth. [Transporte Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
+
+As ferramentas cobrem competências, lançamentos, faturas, recorrências, contas a pagar, categorias, cartões, reservas, conexões bancárias e regras automáticas. O resumo do casal continua sujeito às permissões do titular. Aprove as ferramentas de configuração separadamente para editar preferências, categorias, cartões, reservas, conexões e regras. A lista de conexões apresenta os campos visíveis no app e exige a permissão de consulta do Open Finance. O MCP mantém fora do catálogo as credenciais bancárias, as chaves de acesso e as operações de pagamento.
 
 ## Conecte os bancos pelo Meu Pluggy
 

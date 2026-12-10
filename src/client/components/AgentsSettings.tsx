@@ -1,12 +1,22 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { agentApi, capabilityLabel } from "../adapters/agent-auth.ts";
 
-export function AgentsSettings() {
+export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
   const [agents, setAgents] = useState<Awaited<ReturnType<typeof agentApi.list>>>([]);
   const [token, setToken] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const mcpConfig = JSON.stringify({
+    mcpServers: {
+      dindin: {
+        command: "npx",
+        args: ["--yes", "@auth/agent-cli@0.5.1", "mcp", "--url", origin],
+      },
+    },
+  }, null, 2);
 
   useEffect(() => {
     let active = true;
@@ -43,6 +53,19 @@ export function AgentsSettings() {
           <input aria-label="Nome do dispositivo do agente" required maxLength={80} placeholder="Nome do dispositivo" value={name} onChange={event => setName(event.target.value)} className="min-w-40 flex-1 rounded-lg border border-border px-2 py-1.5 text-xs" />
           <button type="submit" disabled={busy} className="dindin-cta-primary rounded-lg px-2 py-1.5 text-xs font-semibold">Gerar código de pareamento</button>
         </form>
+        {mcp && (
+          <details className="mt-3 text-xs">
+            <summary className="cursor-pointer font-semibold">Conectar via MCP</summary>
+            <p className="mt-2 text-ink-muted">Use o código de pareamento e aprove as ferramentas que o agente solicitar.</p>
+            <label className="mt-2 grid gap-1">Endpoint HTTP
+              <input readOnly value={`${origin}/mcp`} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border p-1 font-mono" />
+            </label>
+            <button type="button" className="mt-2 underline" onClick={() => void navigator.clipboard.writeText(mcpConfig).then(() => setCopied(true)).catch(() => setError("Selecione e copie a configuração abaixo."))}>
+              {copied ? "Configuração copiada" : "Copiar configuração MCP"}
+            </button>
+            <pre className="mt-2 overflow-x-auto rounded bg-ground p-2 font-mono">{mcpConfig}</pre>
+          </details>
+        )}
         {token && <label className="mt-2 grid gap-1 text-xs text-ink-muted">
           Código de pareamento de uso único
           <input readOnly value={token} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border p-1 font-mono text-ink" />

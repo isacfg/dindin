@@ -2,32 +2,20 @@ import { agentAuth, type AgentAuthOptions } from "@better-auth/agent-auth";
 import { APIError } from "better-auth/api";
 import { decodeJwt } from "jose";
 import { z } from "zod";
-import type { AuthenticatedUser } from "../adapters/types.ts";
-import { savePayableSchema, competenciaSchema } from "../../shared/domain.ts";
+import { agentTools, getAgentTool, type AgentApi } from "./agent-tools.ts";
 
-const expense = z.object({ description: z.string().trim().min(1).max(120) });
-const pendingBill = savePayableSchema.omit({ paidOn: true, emoji: true }).extend({
-  purchasedOn: z.string().nullable().optional(),
-  note: z.string().max(500).optional(),
-});
-const agentInputs = {
-  list_payables: z.object({ month: competenciaSchema.optional() }),
-  classify_expense: expense,
-  create_payable: pendingBill,
-};
+export type { AgentApi } from "./agent-tools.ts";
 
-const capabilities = [
-  { name: "list_payables", description: "Listar suas contas a pagar por mês de vencimento.", input: z.toJSONSchema(agentInputs.list_payables) },
-  { name: "classify_expense", description: "Sugerir emoji e categoria para uma descrição usando Gemini Decision 1.", input: z.toJSONSchema(expense) },
-  { name: "create_payable", description: "Registrar uma conta pendente, sem efetuar ou marcar pagamento.", input: z.toJSONSchema(pendingBill) },
-] satisfies NonNullable<AgentAuthOptions["capabilities"]>;
-
-export type AgentApi = (user: AuthenticatedUser, path: string, body?: object) => Promise<Response>;
+const capabilities = Object.entries(agentTools).map(([name, tool]) => ({
+  name,
+  description: tool.description,
+  input: tool.input,
+})) satisfies NonNullable<AgentAuthOptions["capabilities"]>;
 
 export function dindinAgentAuth(callApi: AgentApi) {
   return agentAuth({
     providerName: "dindin",
-    providerDescription: "Acesso delegado às contas a pagar da sua conta no dindin.",
+    providerDescription: "Acesso delegado a consultas e configurações do dindin.",
     modes: ["delegated"],
     approvalMethods: ["device_authorization"],
     deviceAuthorizationPage: "/device/capabilities",
@@ -42,28 +30,12 @@ export function dindinAgentAuth(callApi: AgentApi) {
       }
       const { id, email, name } = agentSession.user;
       const owner = { id, email, displayName: name };
-      if (!Object.hasOwn(agentInputs, capability)) throw new APIError("FORBIDDEN");
-      const input = agentInputs[capability as keyof typeof agentInputs].safeParse(args ?? {});
-      if (!input.success) throw new APIError("BAD_REQUEST", { message: "Dados inválidos." });
-      let response: Response;
-      switch (capability) {
-        case "list_payables": {
-          const { month } = agentInputs.list_payables.parse(input.data);
-          response = await callApi(owner, month ? `/api/payables?month=${month}` : "/api/payables");
-          break;
-        }
-        case "classify_expense":
-          response = await callApi(owner, "/api/expense-classification", input.data);
-          break;
-        case "create_payable":
-          response = await callApi(owner, "/api/payables", {
-            note: "", purchasedOn: null, ...input.data, paidOn: null,
-          });
-          break;
-        default:
-          throw new APIError("FORBIDDEN");
-      }
-      if (response.ok) return response.json();
+      const tool = getAgentTool(capability);
+      if (!tool) throw new APIError("FORBIDDEN");
+      const input = tool.validate(args);
+      if (!input) throw new APIError("BAD_REQUEST", { message: "Dados inválidos." });
+      const response = await callApi(owner, input.path, input.body, input.method);
+      if (response.ok) return tool.project(await response.json());
       const body = z.object({ error: z.object({ message: z.string() }) }).safeParse(await response.json().catch(() => null));
       const message = body.success ? body.data.error.message : "O dindin não conseguiu executar a solicitação.";
       throw new APIError(response.status === 503 ? "SERVICE_UNAVAILABLE" : response.status === 403 ? "FORBIDDEN" : "BAD_REQUEST", { message });

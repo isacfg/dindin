@@ -521,6 +521,14 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return { deleted: true, unlinkedEntriesCount };
   }
 
+  async listEntryMonths(userId: string): Promise<Competencia[]> {
+    const months = new Set<Competencia>();
+    for (const entry of this.entries.values()) {
+      if (entry.userId === userId) months.add(entry.competencia);
+    }
+    return [...months].sort().reverse();
+  }
+
   async listEntriesByCompetencia(
     userId: string,
     competencia: Competencia,

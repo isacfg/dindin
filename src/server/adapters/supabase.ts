@@ -888,24 +888,45 @@ export class SupabaseStorageAdapter implements StorageAdapter {
     };
   }
 
+  async listEntryMonths(userId: string): Promise<Competencia[]> {
+    const months = new Set<Competencia>();
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await this.client
+        .from("entries")
+        .select("competencia")
+        .eq("user_id", userId)
+        .order("competencia", { ascending: false })
+        .order("id")
+        .range(offset, offset + pageSize - 1)
+        .returns<{ competencia: Competencia }[]>();
+      if (error) throw new Error(`Falha ao listar competências: ${error.message}`);
+      for (const row of data ?? []) months.add(row.competencia);
+      if (!data || data.length < pageSize) return [...months];
+    }
+  }
+
   async listEntriesByCompetencia(
     userId: string,
     competencia: Competencia,
   ): Promise<Entry[]> {
-    const { data, error } = await this.client
-      .from("entries")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("competencia", competencia)
-      .order("occurred_on", { ascending: false })
-      .order("created_at", { ascending: false })
-      .returns<EntryRow[]>();
-
-    if (error) {
-      throw new Error(`Falha ao listar lançamentos: ${error.message}`);
+    const pageSize = 500;
+    const entries: Entry[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await this.client
+        .from("entries")
+        .select("*")
+        .eq("user_id", userId)
+        .eq("competencia", competencia)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(offset, offset + pageSize - 1)
+        .returns<EntryRow[]>();
+      if (error) throw new Error(`Falha ao listar lançamentos: ${error.message}`);
+      entries.push(...(data ?? []).map(mapEntryRow));
+      if (!data || data.length < pageSize) return entries;
     }
-
-    return (data ?? []).map(mapEntryRow);
   }
 
   async listEntriesByDateRange(

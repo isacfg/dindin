@@ -29,6 +29,18 @@ export function createSessionRoutes(): Hono<AppBindings> {
     return c.json(result, 200);
   });
 
+  router.get("/agent-data/months", requireAuth, async c => {
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    return c.json({ months: await storage.listEntryMonths(user.id) });
+  });
+
+  router.get("/agent-data/recurrences", requireAuth, async (c) => {
+    const user = c.get("user");
+    const storage = c.get("getStorage")(c.get("accessToken"));
+    return c.json({ recurrences: await storage.listRecurrences(user.id) });
+  });
+
   router.get("/me", requireAuth, async (c) => {
     const user = c.get("user");
     const storage = c.get("getStorage")(c.get("accessToken"));

@@ -148,7 +148,7 @@ export function createReservesRoutes(): Hono<AppBindings> {
     await ensureUserOnboarding(storage, user, { now });
 
     const household = await storage.getHouseholdForUser(user.id);
-    const allowedUserIds = household
+    const allowedUserIds = household && c.req.query("owner") !== "me"
       ? household.members.map((m) => m.userId)
       : [user.id];
 

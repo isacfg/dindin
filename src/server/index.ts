@@ -6,6 +6,7 @@ import { HttpPluggyAdapter } from "./adapters/pluggy.ts";
 import { PostgresDialect } from "kysely";
 import { Pool } from "pg";
 import { SupabaseStorageAdapter } from "./adapters/supabase.ts";
+import { handleDindinMcp } from "./auth/mcp.ts";
 import { guardAgentRoute } from "./auth/agents.ts";
 import { createAuthSecondaryStorage } from "./auth/secondary-storage.ts";
 import { createDindinAuth } from "./auth/better-auth.ts";
@@ -128,6 +129,7 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
     return Response.json({
       passkey: configured,
       agentAuth: configured,
+      mcp: configured,
       google: configured && Boolean(google),
       passwordReset: configured && Boolean(mail),
       signUp: configured && !disableSignUp && Boolean(mail),
@@ -135,7 +137,8 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
   }
 
   const discovery = url.pathname === "/.well-known/agent-configuration";
-  const authRoute = discovery || url.pathname.startsWith("/api/auth/");
+  const mcp = url.pathname === "/mcp";
+  const authRoute = discovery || mcp || url.pathname.startsWith("/api/auth/");
   if (!configured || !baseURL || !secret || !connectionString || !env.SUPABASE_URL || !env.SUPABASE_RLS_JWK) {
     return authRoute
       ? Response.json({ message: "Autenticação ainda não configurada neste ambiente." }, { status: 503 })
@@ -163,14 +166,13 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
       secret,
       disableSignUp,
       secondaryStorage: createAuthSecondaryStorage(pool),
-      async agentApi(user, path, body) {
+      async agentApi(user, path, body, method) {
         const accessToken = await sign(user.id);
         const app = createWorkerApp(env, async () => ({ user, accessToken }));
-        return app.request(path, body ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        } : undefined);
+        return app.request(path, {
+          method: method ?? (body ? "POST" : "GET"),
+          ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+        });
       },
       allowedEmails: resolveAllowedEmails(env.ALLOWED_EMAILS),
       google,
@@ -186,6 +188,7 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
       runInBackground: promise => ctx.waitUntil(promise),
     });
 
+    if (mcp) return await handleDindinMcp(request, origin, incoming => auth.handler(incoming));
     if (discovery && request.method === "GET") return Response.json(await auth.api.getAgentConfiguration());
     if (authRoute) return await guardAgentRoute(request) ?? await auth.handler(request);
     const app = createWorkerApp(env, async (incoming) => {
@@ -210,7 +213,7 @@ export default {
     ctx: ExecutionContext,
   ): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/") || url.pathname === "/api" || url.pathname === "/.well-known/agent-configuration") {
+    if (url.pathname.startsWith("/api/") || url.pathname === "/api" || url.pathname === "/.well-known/agent-configuration" || url.pathname === "/mcp") {
       return handleApi(request, env, ctx);
     }
 

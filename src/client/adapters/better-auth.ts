@@ -12,6 +12,7 @@ import {
 const capabilitiesSchema = z.object({
   passkey: z.boolean(),
   agentAuth: z.boolean().optional(),
+  mcp: z.boolean().optional(),
   google: z.boolean(),
   passwordReset: z.boolean(),
   signUp: z.boolean(),
