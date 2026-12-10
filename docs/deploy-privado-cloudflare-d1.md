@@ -81,7 +81,14 @@ Abra **Preferências e conta → Agentes da minha conta → Conectar via MCP** e
 
 Clientes que já assinam tokens do Agent Auth também podem usar o endpoint HTTP `/mcp`. O catálogo de ferramentas é público. Para chamar uma ferramenta, envie um JWT novo no cabeçalho `Authorization: Bearer …`, com a audiência `default_location` publicada em `/.well-known/agent-configuration` e com a ferramenta no escopo. Autenticação por cookie e OAuth genérico do cliente MCP não substituem o pareamento do Agent Auth. [Transporte Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
-As ferramentas cobrem competências, lançamentos, faturas, recorrências, contas a pagar, categorias, cartões, reservas, conexões bancárias e regras automáticas. O resumo do casal continua sujeito às permissões do titular. Aprove as ferramentas de configuração separadamente para editar preferências, categorias, cartões, reservas, conexões e regras. A lista de conexões apresenta os campos visíveis no app e exige a permissão de consulta do Open Finance. O MCP mantém fora do catálogo as credenciais bancárias, as chaves de acesso e as operações de pagamento.
+As ferramentas cobrem competências, lançamentos, faturas, recorrências, contas a pagar e a receber, categorias, cartões, reservas, conexões bancárias e regras automáticas. O resumo do casal continua sujeito às permissões do titular. Aprove as ferramentas de configuração separadamente para editar preferências, categorias, cartões, reservas, conexões e regras. A lista de conexões apresenta os campos visíveis no app e exige a permissão de consulta do Open Finance. O MCP mantém fora do catálogo as credenciais bancárias, as chaves de acesso e as operações de pagamento.
+
+### Contas e compras divididas pelo MCP
+
+- `list_payables` lista as contas a pagar. A resposta inclui `fixedExpenses` com as despesas recorrentes do mês consultado. Quando o mês é omitido, a lista cobre todas as contas a pagar e os fixos do mês atual.
+- `list_receivables` lista as contas a receber com devedor, vencimento e data de recebimento. O filtro opcional `month` usa o vencimento no formato `YYYY-MM`. Aprove essa permissão no pareamento.
+- `create_receivable` registra uma pendência para cada devedor. Informe `description`, `debtor`, `amountCents` em centavos, `dueOn` em `YYYY-MM-DD` e, se precisar, `note`. Aprove essa permissão separadamente.
+- Para compras divididas, confira os lançamentos existentes e mostre a proposta ao titular antes de registrar. Quando só a parte do titular estiver em Contas a pagar, deixe os reembolsos em **Só controle**. Na tabela, marque **Recebido** quando o dinheiro entrar. Use **Somar ao saldo** quando a despesa integral tiver entrado no orçamento e o crédito ainda não estiver lançado no banco ou manualmente.
 
 ## Conecte os bancos pelo Meu Pluggy
 

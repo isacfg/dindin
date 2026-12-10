@@ -196,7 +196,8 @@ export function summarizeCompetencia({
     0,
   );
   const monthEntries = allMonthEntries.filter(
-    (entry) => entry.isIgnored !== true && entry.payable?.paidOn !== null,
+    (entry) => entry.isIgnored !== true && entry.payable?.paidOn !== null &&
+      (!entry.receivable || (entry.receivable.receivedOn !== null && entry.receivable.affectsBalance)),
   );
   const ignoredEntries = allMonthEntries.filter(
     (entry) => entry.isIgnored === true,
@@ -219,6 +220,7 @@ export function summarizeCompetencia({
       (entry) =>
         entry.competencia === previousCompetencia &&
         entry.kind === "income" &&
+        !entry.receivable &&
         entry.isIgnored !== true,
     )
     .reduce((sum, entry) => sum + entry.amountCents, 0);

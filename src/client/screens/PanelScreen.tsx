@@ -875,7 +875,7 @@ export function PanelScreen({
                     </p>
                   )}
 
-                  {summary.incomeCents === 0 &&
+                  {!summary.entries.some(entry => entry.kind === "income" && !entry.receivable) &&
                     summary.expenseCents === 0 &&
                     summary.previousMonthIncomeCents > 0 &&
                     onCopyPreviousIncome && (

@@ -8,6 +8,7 @@ import {
   monthOwnerScopeSchema,
   pluggyConnectionsListResponseSchema,
   savePayableSchema,
+  saveReceivableSchema,
   savePluggyRuleRequestSchema,
   updateCardRequestSchema,
   updateCategoryRequestSchema,
@@ -45,6 +46,9 @@ const pendingBill = savePayableSchema.omit({ paidOn: true, emoji: true }).extend
   purchasedOn: z.string().nullable().optional(),
   note: z.string().max(500).optional(),
 });
+const pendingReceivable = saveReceivableSchema.omit({ receivedOn: true, affectsBalance: true }).extend({
+  note: z.string().max(500).optional(),
+}).strict();
 const updateReserveSettings = z.strictObject({
   customName: z.string().trim().max(80).nullable().optional(),
   goalCents: z.number().int().positive().nullable().optional(),
@@ -57,12 +61,16 @@ function monthPath(prefix: string, month?: string, owner = "me") {
 }
 
 export const agentTools = {
-  list_payables: tool("Listar suas contas a pagar por mês de vencimento.", z.object({ month: competenciaSchema.optional() }),
+  list_payables: tool("Listar contas a pagar e despesas fixas. Sem mês, retorna todas as contas e os fixos do mês atual.", z.object({ month: competenciaSchema.optional() }),
     ({ month }) => ({ path: month ? `/api/payables?month=${month}` : "/api/payables" })),
   classify_expense: tool("Sugerir emoji e categoria para uma descrição usando Gemini Decision 1.", expense,
     body => ({ path: "/api/expense-classification", body })),
   create_payable: tool("Registrar uma conta pendente sem efetuar ou marcar pagamento.", pendingBill,
     body => ({ path: "/api/payables", body: { note: "", purchasedOn: null, ...body, paidOn: null } }), false),
+  list_receivables: tool("Listar suas contas a receber por mês de vencimento, incluindo devedor e data de recebimento.", z.strictObject({ month: competenciaSchema.optional() }),
+    ({ month }) => ({ path: month ? `/api/receivables?month=${month}` : "/api/receivables" })),
+  create_receivable: tool("Registrar uma conta a receber pendente para um devedor, sem marcar recebimento.", pendingReceivable,
+    body => ({ path: "/api/receivables", body: { note: "", ...body, receivedOn: null, affectsBalance: false } }), false),
   get_profile: tool("Consultar nome, tema e mascote da sua conta.", empty, () => ({ path: "/api/profile" })),
   list_months: tool("Listar as competências com lançamentos na sua conta.", empty, () => ({ path: "/api/agent-data/months" })),
   get_month: tool("Consultar lançamentos, lançamentos ignorados, faturas, categorias e totais de uma competência. Por padrão, apenas seus dados.", z.strictObject({

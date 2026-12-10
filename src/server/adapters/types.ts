@@ -201,6 +201,7 @@ export interface StorageAdapter {
     externalSource: string,
   ): Promise<Entry[]>;
   listPayables(userId: string): Promise<Entry[]>;
+  listReceivables(userId: string): Promise<Entry[]>;
   createEntry(
     userId: string,
     input: CreateEntryInput,

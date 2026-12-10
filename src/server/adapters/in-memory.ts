@@ -623,6 +623,12 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return results;
   }
 
+  async listReceivables(userId: string): Promise<Entry[]> {
+    return Array.from(this.entries.values())
+      .filter(entry => entry.userId === userId && entry.receivable !== undefined)
+      .map(entry => ({ ...entry, receivable: entry.receivable && { ...entry.receivable } }));
+  }
+
   async listPayables(userId: string): Promise<Entry[]> {
     return Array.from(this.entries.values())
       .filter(entry => entry.userId === userId && entry.payable !== undefined)
@@ -666,6 +672,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       occurredOn: input.occurredOn,
       competencia: input.competencia,
       description: input.description.trim(),
+      ...(input.receivable ? { receivable: { ...input.receivable } } : {}),
       ...(input.payable ? { payable: input.payable } : {}),
       ...(input.originalDescription !== undefined
         ? { originalDescription: input.originalDescription }
@@ -746,6 +753,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
 
     const updated: Entry = {
       ...existing,
+      ...(patch.receivable ? { receivable: { ...patch.receivable } } : {}),
       ...(patch.payable ? { payable: patch.payable } : {}),
       ...(patch.amountCents !== undefined
         ? { amountCents: patch.amountCents }

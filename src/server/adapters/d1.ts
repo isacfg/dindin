@@ -76,6 +76,7 @@ interface CardRow {
 
 interface EntryRow {
   payable: string | null;
+  receivable: string | null;
   id: string;
   user_id: string;
   kind: EntryKind;
@@ -208,6 +209,7 @@ function mapEntryRow(row: EntryRow): Entry {
     userId: row.user_id,
     kind: row.kind,
     amountCents: row.amount_cents,
+    ...(row.receivable ? { receivable: JSON.parse(row.receivable) as Entry["receivable"] } : {}),
     ...(row.payable ? { payable: JSON.parse(row.payable) as Entry["payable"] } : {}),
     occurredOn: row.occurred_on,
     competencia: row.competencia,
@@ -385,6 +387,7 @@ function entryFields(input: CreateEntryInput | UpdateEntryStoragePatch): Fields 
     occurred_on: input.occurredOn,
     competencia: input.competencia,
     description: input.description?.trim(),
+    receivable: input.receivable === undefined ? undefined : JSON.stringify(input.receivable),
     payable: input.payable == null ? input.payable : JSON.stringify(input.payable),
     original_description: input.originalDescription,
     category_id: input.categoryId,
@@ -735,6 +738,10 @@ export class D1StorageAdapter implements StorageAdapter {
   listEntriesByExternalSource(userId: string, externalSource: string) {
     return this.many("entries", "user_id = ? and external_source = ?", [userId, externalSource],
       mapEntryRow, `order by ${entryOrder}`);
+  }
+
+  listReceivables(userId: string) {
+    return this.many("entries", "user_id = ? and receivable is not null", [userId], mapEntryRow, "order by id");
   }
 
   listPayables(userId: string) {

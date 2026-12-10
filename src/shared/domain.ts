@@ -129,8 +129,26 @@ export const savePayableSchema = payableDetailsSchema.omit({ suggestedEmoji: tru
 
 export type SavePayable = z.infer<typeof savePayableSchema>;
 
+export const receivableDetailsSchema = payableDetailsSchema.pick({
+  emoji: true, suggestedEmoji: true, dueOn: true, note: true,
+}).extend({
+  debtor: z.string().trim().min(1, "Informe quem deve.").max(120),
+  receivedOn: isoDateSchema.nullable(),
+  affectsBalance: z.boolean().default(false),
+});
+
+export type ReceivableDetails = z.infer<typeof receivableDetailsSchema>;
+
+export const saveReceivableSchema = receivableDetailsSchema.omit({ suggestedEmoji: true }).extend({
+  description: z.string().trim().min(1, "Informe a descrição.").max(120),
+  amountCents: savePayableSchema.shape.amountCents,
+});
+
+export type SaveReceivable = z.infer<typeof saveReceivableSchema>;
+
 export interface Entry {
   payable?: PayableDetails;
+  receivable?: ReceivableDetails;
   id: string;
   userId: string;
   kind: EntryKind;
@@ -243,6 +261,7 @@ export type DeleteCategoryRequest = z.infer<typeof deleteCategoryRequestSchema>;
 
 export interface CreateEntryInput {
   payable?: PayableDetails;
+  receivable?: ReceivableDetails;
   kind: EntryKind;
   amountCents: number;
   occurredOn: string;
@@ -457,6 +476,7 @@ export type DeleteCardResponse = z.infer<typeof deleteCardResponseSchema>;
 
 export const entrySchema = z.object({
   payable: payableDetailsSchema.optional(),
+  receivable: receivableDetailsSchema.optional(),
   id: z.string(),
   userId: z.string(),
   kind: entryKindSchema,
@@ -480,7 +500,19 @@ export const entrySchema = z.object({
   updatedAt: z.string(),
 });
 
-export const payablesResponseSchema = z.object({ entries: z.array(entrySchema) });
+export const accountsResponseSchema = z.object({ entries: z.array(entrySchema) });
+
+export const fixedExpenseSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  amountCents: amountCentsSchema,
+  dueOn: isoDateSchema,
+  categoryId: z.string().nullable(),
+  cardId: z.string().nullable(),
+});
+
+export const payablesResponseSchema = accountsResponseSchema.extend({ fixedExpenses: z.array(fixedExpenseSchema).default([]) });
+export type FixedExpense = z.infer<typeof fixedExpenseSchema>;
 
 export const createEntryRequestSchema = z
   .object({
@@ -597,6 +629,7 @@ export type CopyPreviousIncomeResponse = z.infer<
 
 export interface UpdateEntryStoragePatch {
   payable?: PayableDetails;
+  receivable?: ReceivableDetails;
   amountCents?: number;
   occurredOn?: string;
   competencia?: Competencia;

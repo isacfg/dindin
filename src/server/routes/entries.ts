@@ -202,6 +202,9 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       );
     }
 
+    if (existing.receivable) {
+      return c.json(errorResponse("VALIDATION_ERROR", "Edite o lançamento em Contas a receber."), 400);
+    }
     if (existing.payable) {
       return c.json(
         errorResponse("VALIDATION_ERROR", "Edite esta despesa em Contas a pagar."),
@@ -631,7 +634,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
       ? household.members.map((member) => member.userId)
       : [user.id];
     const existing = await storage.getEntryByIdForUsers(allowedUserIds, entryId);
-    if (!existing) {
+    if (!existing || (existing.receivable && existing.userId !== user.id)) {
       return c.json(
         errorResponse("ENTRY_NOT_FOUND", "Lançamento não encontrado."),
         404,

@@ -97,7 +97,7 @@ export interface AppProps {
 type AppScreen =
   | { kind: "home" }
   | { kind: "panel" }
-  | { kind: "payables" }
+  | { kind: "payables"; receiving?: boolean }
   | { kind: "demo" }
   | { kind: "income"; origin: "panel" | "demo" }
   | {
@@ -1613,7 +1613,11 @@ export function App({
       <AppShell>
         <PayablesScreen
           signOutAction={signOutAction}
+          key={screen.receiving ? "receivables" : "payables"}
           api={resolvedClient.payables}
+          receivables={resolvedClient.receivables}
+          receiving={Boolean(screen.receiving && resolvedClient.receivables)}
+          onViewChange={receiving => setScreen({ kind: "payables", receiving })}
           getMonthSummary={resolvedClient.getMonthSummary}
           token={accessToken}
           categories={account.categories}

@@ -1,6 +1,7 @@
 import { Hono, type Handler } from "hono";
 import { z } from "zod";
-import { competenciaSchema, savePayableSchema, type Competencia } from "../../shared/domain.ts";
+import { competenciaSchema, savePayableSchema, saveReceivableSchema, type Competencia } from "../../shared/domain.ts";
+import { listFixedExpenses } from "../services/recurrences.ts";
 import type { AppBindings } from "../app.ts";
 import { requireAuth } from "../middleware/auth.ts";
 import { ensureUserOnboarding } from "../services/onboarding.ts";
@@ -15,8 +16,22 @@ export function createPayablesRoutes(): Hono<AppBindings> {
     const filter = competenciaSchema.optional().safeParse(c.req.query("month"));
     if (!filter.success) return c.json(errorResponse("VALIDATION_ERROR", "Mês inválido."), 400);
     const month = filter.data;
-    const entries = await storage.listPayables(user.id);
-    return c.json({ entries: month ? entries.filter(entry => entry.payable?.dueOn.startsWith(month)) : entries });
+    const fixedFilter = competenciaSchema.optional().safeParse(c.req.query("fixedMonth"));
+    if (!fixedFilter.success) return c.json(errorResponse("VALIDATION_ERROR", "Mês inválido."), 400);
+    const fixedMonth = month ?? fixedFilter.data ?? c.get("now")().toISOString().slice(0, 7) as Competencia;
+    const [entries, fixedExpenses] = await Promise.all([
+      storage.listPayables(user.id),
+      listFixedExpenses(storage, user.id, fixedMonth),
+    ]);
+    return c.json({ entries: month ? entries.filter(entry => entry.payable?.dueOn.startsWith(month)) : entries, fixedExpenses });
+  });
+
+  router.get("/receivables", requireAuth, async c => {
+    const filter = competenciaSchema.optional().safeParse(c.req.query("month"));
+    if (!filter.success) return c.json(errorResponse("VALIDATION_ERROR", "Mês inválido."), 400);
+    const entries = await c.get("getStorage")().listReceivables(c.get("user").id);
+    const month = filter.data;
+    return c.json({ entries: month ? entries.filter(entry => entry.receivable?.dueOn.startsWith(month)) : entries });
   });
 
   router.post("/expense-classification", requireAuth, async c => {
@@ -90,6 +105,50 @@ export function createPayablesRoutes(): Hono<AppBindings> {
 
   router.post("/payables", requireAuth, savePayable);
   router.patch("/payables/:id", requireAuth, savePayable);
+
+  const saveReceivable: Handler<AppBindings> = async c => {
+    const parsed = await parseJsonBody(c.req.raw, saveReceivableSchema);
+    if (!parsed.ok) return c.json(errorResponse("VALIDATION_ERROR", parsed.message), 400);
+
+    const { id: userId } = c.get("user");
+    const storage = c.get("getStorage")();
+    const now = c.get("now")();
+    const { description, amountCents, ...receivable } = parsed.data;
+    if (receivable.receivedOn && receivable.receivedOn > now.toISOString().slice(0, 10)) {
+      return c.json(errorResponse("VALIDATION_ERROR", "A data do recebimento deve ser hoje ou anterior."), 400);
+    }
+
+    const entryId = c.req.param("id");
+    const existing = entryId ? await storage.getEntryById(userId, entryId) : null;
+    if (entryId && !existing?.receivable) {
+      return c.json(errorResponse("ENTRY_NOT_FOUND", "Conta não encontrada."), 404);
+    }
+
+    const classify = c.get("classifyExpense");
+    const previousSuggestion = existing?.description === description ? existing.receivable?.suggestedEmoji : undefined;
+    const decision = classify && !receivable.emoji && !previousSuggestion
+      ? await classify(description, []).catch(() => null)
+      : null;
+    const suggestedEmoji = decision?.emoji ?? previousSuggestion;
+    const occurredOn = receivable.receivedOn ?? receivable.dueOn;
+    const values = {
+      description,
+      amountCents,
+      receivable: { ...receivable, ...(suggestedEmoji ? { suggestedEmoji } : {}) },
+      occurredOn,
+      competencia: occurredOn.slice(0, 7) as Competencia,
+    };
+    if (entryId) {
+      const entry = await storage.updateEntry(userId, entryId, values, now);
+      return entry ? c.json({ entry }) : c.json(errorResponse("ENTRY_NOT_FOUND", "Conta não encontrada."), 404);
+    }
+
+    const entry = await storage.createEntry(userId, { ...values, kind: "income", categoryId: null, cardId: null }, now);
+    return c.json({ entry }, 201);
+  };
+
+  router.post("/receivables", requireAuth, saveReceivable);
+  router.patch("/receivables/:id", requireAuth, saveReceivable);
 
   return router;
 }

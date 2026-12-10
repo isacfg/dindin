@@ -592,6 +592,30 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     expect(screen.queryByRole("button", { name: "Sair" })).not.toBeInTheDocument();
   });
 
+  it("cria e dá baixa em uma conta a receber na tabela", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+    await authClient.signInWithEmail({ email: "ana@dindin.app", password: "segredo123" });
+    render(<App apiClient={apiClient} authClient={authClient} storage={storage} now={() => FIXED_NOW} />);
+
+    await user.click(await screen.findByRole("button", { name: "Contas a pagar" }));
+    await user.click(screen.getByRole("button", { name: "A receber" }));
+    const table = await screen.findByRole("table");
+    expect(within(table).getByRole("columnheader", { name: "Devedor" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Nova conta" }));
+    await user.type(within(table).getByRole("textbox", { name: "descrição da nova conta" }), "Parte do foguete");
+    await user.type(within(table).getByRole("textbox", { name: "devedor da nova conta" }), "Cometa");
+    await user.type(within(table).getByRole("textbox", { name: "valor da nova conta" }), "25,00");
+    await user.click(screen.getByRole("button", { name: "Salvar conta" }));
+
+    const statusName = "status de Parte do foguete";
+    await user.click(await within(table).findByRole("button", { name: `Editar ${statusName}` }));
+    await user.selectOptions(within(table).getByRole("combobox", { name: statusName }), "paid");
+    await waitFor(() => expect(within(table).getByRole("button", { name: `Editar ${statusName}` })).toHaveTextContent("Recebido"));
+    expect(within(table).getByRole("button", { name: "Editar efeito no saldo de Parte do foguete" })).toHaveTextContent("Só controle");
+    expect(within(table).getByRole("button", { name: "Editar recebimento de Parte do foguete" })).toHaveTextContent("06/12/2026");
+  });
+
   it("exibe erro suave caso falhe ao salvar preferências na API sem alterar dados financeiros", async () => {
     const user = userEvent.setup();
     const { apiClient, authClient, storage } = await createSeededHarness();

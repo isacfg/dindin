@@ -3,6 +3,7 @@ import {
   type Competencia,
   type Entry,
 } from "../../shared/index.ts";
+import type { FixedExpense } from "../../shared/domain.ts";
 import type { StorageAdapter } from "../adapters/types.ts";
 
 /**
@@ -73,4 +74,51 @@ export async function materializeRecurrencesForCompetencia(
   }
 
   return Array.from(resultById.values());
+}
+
+export async function listFixedExpenses(
+  storage: StorageAdapter,
+  userId: string,
+  month: Competencia,
+): Promise<FixedExpense[]> {
+  const [recurrences, entries, exceptions] = await Promise.all([
+    storage.listRecurrences(userId),
+    storage.listEntriesByCompetencia(userId, month),
+    storage.listRecurrenceExceptions(userId, month),
+  ]);
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const byRecurrence = new Map(entries.filter(entry => entry.recurrenceMonth === month)
+    .map(entry => [entry.recurrenceId, entry]));
+  const byException = new Map(exceptions.map(exception => [exception.recurrenceId, exception]));
+  const fixedExpenses: FixedExpense[] = [];
+  for (const recurrence of recurrences) {
+    if (recurrence.kind !== "expense") continue;
+    const exception = byException.get(recurrence.id);
+    if (exception?.action === "skip") continue;
+    const entry = exception?.overrideEntryId
+      ? byId.get(exception.overrideEntryId)
+        ?? await storage.getEntryById(userId, exception.overrideEntryId)
+      : byRecurrence.get(recurrence.id);
+    const id = `${recurrence.id}:${month}`;
+    if (entry) {
+      if (!entry.isIgnored) fixedExpenses.push({
+        id,
+        description: entry.description,
+        amountCents: entry.amountCents,
+        dueOn: entry.occurredOn,
+        categoryId: entry.categoryId,
+        cardId: entry.cardId,
+      });
+    } else if (!exception && recurrence.startMonth <= month && (recurrence.endMonth === null || month <= recurrence.endMonth)) {
+      fixedExpenses.push({
+        id,
+        description: recurrence.description,
+        amountCents: recurrence.amountCents,
+        dueOn: clampDayToCompetencia(recurrence.dayOfMonth, month),
+        categoryId: recurrence.categoryId,
+        cardId: recurrence.cardId,
+      });
+    }
+  }
+  return fixedExpenses;
 }

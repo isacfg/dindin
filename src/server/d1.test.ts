@@ -26,7 +26,7 @@ beforeAll(async () => {
     envFiles: [],
   });
   env = { DB: platform.env.DB, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret, ALLOWED_EMAILS: emails.join(",") };
-  for (const name of ["0001_auth", "0002_finances", "0003_passkey_invites"]) {
+  for (const name of ["0001_auth", "0002_finances", "0003_passkey_invites", "0004_receivables"]) {
     const sql = await readFile(new URL(`../../migrations/${name}.sql`, import.meta.url), "utf8");
     await env.DB.batch(unstable_splitSqlQuery(sql).map(statement => env.DB.prepare(statement)));
   }
@@ -53,10 +53,15 @@ function request(path: string, cookie = "", body?: object, method = body ? "POST
   }), workerEnv, platform.ctx as unknown as ExecutionContext);
 }
 
+const cookies = new Map<string, string>();
 async function signIn(email: string) {
+  const cached = cookies.get(email);
+  if (cached) return cached;
   const response = await request("/api/auth/sign-in/email", "", { email, password });
   expect(response.status, await response.clone().text()).toBe(200);
-  return response.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const cookie = response.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  cookies.set(email, cookie);
+  return cookie;
 }
 
 it("persiste uma conta a pagar, edita na API e isola os dados entre contas", async () => {
@@ -74,13 +79,65 @@ it("persiste uma conta a pagar, edita na API e isola os dados entre contas", asy
   const { entry } = await created.json<{ entry: { id: string } }>();
   const url = `/api/payables/${entry.id}`;
   expect((await request(url, second, body, "PATCH")).status).toBe(404);
-  expect(await (await request("/api/payables", second)).json()).toEqual({ entries: [] });
+  expect(await (await request("/api/payables", second)).json()).toEqual({ entries: [], fixedExpenses: [] });
   expect((await request(url, first, { ...body, note: "Entregue por foguete" }, "PATCH")).status).toBe(200);
   expect(await (await request("/api/payables", first)).json()).toMatchObject({
     entries: [{ description: body.description, payable: { note: "Entregue por foguete", emoji: "🧀" } }],
   });
   expect((await request("/api/payables")).status).toBe(401);
 }, 10_000);
+
+it("registra a parte de outra pessoa e só contabiliza após o recebimento", async () => {
+  const owner = await signIn(emails[0]!);
+  const other = await signIn(emails[1]!);
+  const body = {
+    description: "Parte do queijo lunar", debtor: "Cometa", amountCents: 1250,
+    dueOn: "2025-11-01", receivedOn: null, note: "Compra dividida", emoji: "🧀",
+  };
+  expect((await request("/api/receivables")).status).toBe(401);
+  const created = await request("/api/receivables", owner, body);
+  expect(created.status, await created.clone().text()).toBe(201);
+  const { entry } = await created.json<{ entry: { id: string } }>();
+  const url = `/api/receivables/${entry.id}`;
+  expect(await (await request("/api/receivables?month=2025-11", owner)).json()).toMatchObject({
+    entries: [{ id: entry.id, receivable: { debtor: body.debtor, receivedOn: null } }],
+  });
+  expect(await (await request("/api/receivables", other)).json()).toEqual({ entries: [] });
+  expect((await request(url, other, body, "PATCH")).status).toBe(404);
+  expect((await request(url, owner, { ...body, receivedOn: "2099-01-01" }, "PATCH")).status).toBe(400);
+  expect(await (await request("/api/months/2025-11?owner=me", owner)).json()).toMatchObject({ incomeCents: 0 });
+
+  const received = await request(url, owner, { ...body, receivedOn: "2025-12-02" }, "PATCH");
+  expect(received.status, await received.clone().text()).toBe(200);
+  expect(await received.json()).toMatchObject({ entry: { competencia: "2025-12", receivable: { receivedOn: "2025-12-02" } } });
+  expect(await (await request("/api/months/2025-12?owner=me", owner)).json()).toMatchObject({ incomeCents: 0 });
+  expect((await request(url, owner, { ...body, receivedOn: "2025-12-02", affectsBalance: true }, "PATCH")).status).toBe(200);
+  expect(await (await request("/api/months/2025-12?owner=me", owner)).json()).toMatchObject({ incomeCents: 1250 });
+  expect(await (await request("/api/months/2026-01?owner=me", owner)).json()).toMatchObject({ previousMonthIncomeCents: 0 });
+
+  expect((await request(url, owner, body, "PATCH")).status).toBe(200);
+  expect(await (await request("/api/months/2025-12?owner=me", owner)).json()).toMatchObject({ incomeCents: 0 });
+});
+
+it("lista fixos do mês sem gravar lançamentos e respeita exceções", async () => {
+  const cookie = await signIn(emails[0]!);
+  const userId = userIds[0]!;
+  const storage = new D1StorageAdapter(env.DB, { userId });
+  const [category] = await storage.listCategories(userId);
+  const recurrence = await storage.createRecurrence(userId, {
+    kind: "expense", amountCents: 500, description: "Licença do foguete", categoryId: category!.id,
+    cardId: null, dayOfMonth: 31, startMonth: "2027-02", endMonth: "2027-03",
+  });
+  await storage.upsertRecurrenceException(userId, { recurrenceId: recurrence.id, competencia: "2027-03", action: "skip", overrideEntryId: null });
+  const february = () => request("/api/payables?month=2027-02", cookie);
+  const expected = { entries: [], fixedExpenses: [{ id: `${recurrence.id}:2027-02`, description: recurrence.description, amountCents: 500, dueOn: "2027-02-28" }] };
+  expect(await (await february()).json()).toMatchObject(expected);
+  expect(await storage.listEntriesByCompetencia(userId, "2027-02")).toEqual([]);
+  expect((await request("/api/months/2027-02?owner=me", cookie)).status).toBe(200);
+  expect(await (await february()).json()).toMatchObject(expected);
+  expect(await storage.listEntriesByCompetencia(userId, "2027-02")).toHaveLength(1);
+  expect(await (await request("/api/payables?month=2027-03", cookie)).json()).toEqual({ entries: [], fixedExpenses: [] });
+});
 
 it("confere o vínculo do casal no D1 em leituras e gravações", async () => {
   const [first, second, third] = userIds as [string, string, string];
@@ -121,7 +178,10 @@ it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
   expect(await host.json()).toMatchObject({ enrollmentToken: expect.any(String) });
 
   const listing = await request("/mcp", "", { jsonrpc: "2.0", id: 1, method: "tools/list" });
-  expect(await listing.json()).toMatchObject({ result: { tools: expect.arrayContaining([{ name: "list_payables", description: expect.any(String), inputSchema: expect.any(Object), annotations: expect.any(Object) }]) } });
+  expect(await listing.json()).toMatchObject({ result: { tools: expect.arrayContaining([{ name: "list_payables", description: expect.any(String), inputSchema: expect.any(Object), annotations: expect.any(Object) },
+    expect.objectContaining({ name: "list_receivables", annotations: expect.objectContaining({ readOnlyHint: true }) }),
+    expect.objectContaining({ name: "create_receivable", annotations: expect.objectContaining({ readOnlyHint: false }) }),
+  ]) } });
   const denied = await request("/mcp", cookie, {
     jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_payables" },
   });

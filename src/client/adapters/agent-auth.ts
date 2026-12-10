@@ -9,6 +9,8 @@ export const agentSchema = z.object({
 const messages = z.object({ error: z.string().optional(), message: z.string().optional() });
 
 const labels: Record<string, string> = {
+  list_receivables: "Consultar contas a receber",
+  create_receivable: "Criar contas a receber pendentes",
   list_payables: "Consultar contas a pagar",
   classify_expense: "Sugerir emoji e categoria com Gemini",
   create_payable: "Registrar contas pendentes",

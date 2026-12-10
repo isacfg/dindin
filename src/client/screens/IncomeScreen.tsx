@@ -256,7 +256,7 @@ export function IncomeScreen({
     ownerScope === "all" && Object.keys(memberLabels).length > 1;
 
   const incomeEntries = useMemo(
-    () => (summary?.entries ?? []).filter((entry) => entry.kind === "income"),
+    () => (summary?.entries ?? []).filter((entry) => entry.kind === "income" && !entry.receivable),
     [summary?.entries],
   );
 
@@ -1120,7 +1120,8 @@ export function IncomeScreen({
                         <button
                           type="button"
                           onClick={() => openEditEntryModal(entry)}
-                          className="dindin-card-bordered flex w-full items-center justify-between rounded-[15px] px-[14px] py-[10px] text-left transition-colors hover:border-border-strong active:scale-[0.99]"
+                          disabled={Boolean(entry.receivable)}
+                          className="dindin-card-bordered flex w-full items-center justify-between rounded-[15px] px-[14px] py-[10px] text-left transition-colors enabled:hover:border-border-strong enabled:active:scale-[0.99]"
                         >
                           <div className="flex min-w-0 items-center gap-3">
                             {entry.kind === "income" ? (

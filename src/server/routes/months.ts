@@ -197,7 +197,7 @@ export function createMonthsRoutes(): Hono<AppBindings> {
     ]);
 
     const targetHasIncome = targetEntries.some(
-      (entry) => entry.kind === "income",
+      (entry) => entry.kind === "income" && !entry.receivable,
     );
     if (targetHasIncome) {
       return c.json(
@@ -212,7 +212,7 @@ export function createMonthsRoutes(): Hono<AppBindings> {
     }
 
     const previousIncomes = sourceEntries.filter(
-      (entry) => entry.kind === "income",
+      (entry) => entry.kind === "income" && !entry.receivable,
     );
     if (previousIncomes.length === 0) {
       return c.json(

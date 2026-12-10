@@ -1,19 +1,26 @@
 import { ChevronLeft, ChevronRight, Search, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ZodError } from "zod";
 import { formatCurrencyBRL, parseBRLInputToCents } from "../../shared/currency.ts";
 import {
   competenciaSchema,
   savePayableSchema,
+  saveReceivableSchema,
   type Category,
   type Competencia,
+  type Entry,
+  type FixedExpense,
 } from "../../shared/domain.ts";
 import { shiftCompetencia } from "../../shared/summary.ts";
-import type { ApiClient, PayablesClient } from "../adapters/http.ts";
+import type { ApiClient, PayablesClient, ReceivablesClient } from "../adapters/http.ts";
 import { FloatingDock, type DockTab } from "../components/FloatingDock.tsx";
-import { PayableRow, payableRowValues, type PayableEntry, type PayableRowValues } from "./PayableRow.tsx";
+import { PayableRow, accountRow, fixedAccountRow, payableRowValues, type AccountRow, type PayableRowValues } from "./PayableRow.tsx";
 
 interface PayablesScreenProps {
   api: PayablesClient;
+  receivables?: ReceivablesClient;
+  receiving: boolean;
+  onViewChange: (receiving: boolean) => void;
   getMonthSummary: ApiClient["getMonthSummary"];
   token: string;
   categories: readonly Category[];
@@ -37,9 +44,10 @@ function errorMessage(error: unknown): string {
 }
 
 export function PayablesScreen({
-  api, getMonthSummary, token, categories, month, today, onSelectTab, onSaved, onMonthChange, onOpenPreferences, signOutAction,
+  api, receivables, receiving, onViewChange, getMonthSummary, token, categories, month, today, onSelectTab, onSaved, onMonthChange, onOpenPreferences, signOutAction,
 }: PayablesScreenProps) {
-  const [entries, setEntries] = useState<PayableEntry[] | null>(null);
+  const [entries, setEntries] = useState<AccountRow[] | null>(null);
+  const [fixed, setFixed] = useState<{ month: Competencia; entries: AccountRow[] } | null>(null);
   const [allMonths, setAllMonths] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
@@ -57,22 +65,31 @@ export function PayablesScreen({
   const pendingSave = useRef(false);
   const tableScroller = useRef<HTMLDivElement>(null);
 
+  const fixedMonth = receiving ? undefined : month;
+  const title = receiving ? "Contas a receber" : "Contas a pagar";
+
   useEffect(() => {
     let active = true;
-    api.list(token).then(
+    const request: Promise<{ entries: Entry[]; fixedExpenses?: FixedExpense[] }> = fixedMonth
+      ? api.list(token, fixedMonth)
+      : receivables?.list(token) ?? Promise.resolve({ entries: [] });
+    request.then(
       result => {
         if (active) {
-          setEntries(result.filter((entry): entry is PayableEntry => Boolean(entry.payable)));
+          setEntries(result.entries.flatMap(entry => accountRow(entry) ?? []));
+          if (fixedMonth && result.fixedExpenses) {
+            setFixed({ month: fixedMonth, entries: result.fixedExpenses.map(fixedAccountRow) });
+          }
           setListError("");
         }
       },
       error => { if (active) setListError(errorMessage(error)); },
     );
     return () => { active = false; };
-  }, [api, token, listRetry]);
+  }, [api, receivables, fixedMonth, token, listRetry, revision]);
 
   useEffect(() => {
-    if (allMonths) return;
+    if (allMonths || receiving) return;
     let active = true;
     getMonthSummary(token, month, "me").then(
       summary => {
@@ -84,19 +101,23 @@ export function PayablesScreen({
       error => { if (active) setBalanceError(errorMessage(error)); },
     );
     return () => { active = false; };
-  }, [getMonthSummary, token, month, allMonths, revision]);
+  }, [getMonthSummary, token, month, allMonths, receiving, revision]);
 
   const normalizedSearch = search.trim().toLocaleLowerCase("pt-BR");
-  const visible = (entries ?? []).filter(entry => {
-    const { dueOn, paidOn, note } = entry.payable;
-    return (allMonths || dueOn.startsWith(month)) &&
+  const fixedEntries = fixed?.month === fixedMonth ? fixed?.entries ?? [] : [];
+  const candidates = [...(entries ?? []), ...fixedEntries];
+  const visible = candidates.filter(entry => {
+    const { dueOn, paidOn, note } = entry.details;
+    const entryStatus = entry.fixed ? "fixed" : paidOn ? "paid" : "pending";
+    return (allMonths || entry.fixed || dueOn.startsWith(month)) &&
       (!categoryId || entry.categoryId === categoryId) &&
-      (status === "all" || (status === "paid" ? paidOn !== null : paidOn === null)) &&
-      (!normalizedSearch || `${entry.description} ${note}`.toLocaleLowerCase("pt-BR").includes(normalizedSearch));
+      (status === "all" || status === entryStatus) &&
+      (!normalizedSearch || `${entry.description} ${entry.debtor ?? ""} ${note}`.toLocaleLowerCase("pt-BR").includes(normalizedSearch));
   }).sort((first, second) => order === "name"
     ? first.description.localeCompare(second.description, "pt-BR")
-    : first.payable.dueOn.localeCompare(second.payable.dueOn) || first.description.localeCompare(second.description, "pt-BR"));
+    : first.details.dueOn.localeCompare(second.details.dueOn) || first.description.localeCompare(second.description, "pt-BR"));
   const visibleTotal = visible.reduce((sum, entry) => sum + entry.amountCents, 0);
+  const receivedTotal = receiving ? visible.reduce((sum, entry) => sum + (entry.details.paidOn ? entry.amountCents : 0), 0) : 0;
   const months = [shiftCompetencia(month, -1), month, shiftCompetencia(month, 1)]
     .filter(option => competenciaSchema.safeParse(option).success);
 
@@ -117,6 +138,8 @@ export function PayablesScreen({
       description: "",
       amount: "",
       categoryId: "",
+      debtor: "",
+      affectsBalance: "no",
       purchasedOn: "",
       dueOn: today.startsWith(month) ? today : `${month}-01`,
       note: "",
@@ -127,33 +150,33 @@ export function PayablesScreen({
 
   async function save(values: PayableRowValues, id?: string) {
     if (pendingSave.current) return;
-    const parsed = savePayableSchema.safeParse({
-      ...values,
+    const shared = {
+      description: values.description,
+      note: values.note,
+      dueOn: values.dueOn,
       emoji: values.emoji || null,
-      categoryId: values.categoryId || undefined,
       amountCents: parseBRLInputToCents(values.amount),
-      purchasedOn: values.purchasedOn || null,
-      paidOn: values.paidOn || null,
-    });
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      setSaveError(issue?.path[0] === "amountCents" ? "Informe um valor válido maior que zero." : issue?.message ?? "Confira os campos.");
-      return;
-    }
-
+    };
     pendingSave.current = true;
     setSaving(true);
     setSaveError("");
     try {
-      const entry = await api.save(token, parsed.data, id);
-      if (!entry.payable) throw new Error("A conta salva veio sem os dados do pagamento.");
-      const updated = { ...entry, payable: entry.payable };
+      const entry = receiving && receivables
+        ? await receivables.save(token, saveReceivableSchema.parse({
+          ...shared, debtor: values.debtor, receivedOn: values.paidOn || null,
+          affectsBalance: values.affectsBalance === "yes",
+        }), id)
+        : await api.save(token, savePayableSchema.parse({
+          ...shared, categoryId: values.categoryId || undefined, purchasedOn: values.purchasedOn || null, paidOn: values.paidOn || null,
+        }), id);
+      const updated = accountRow(entry);
+      if (!updated) throw new Error("Os dados da conta salva não foram encontrados.");
       setEntries(current => id
         ? (current ?? []).map(item => item.id === id ? updated : item)
         : [...(current ?? []), updated]);
       if (!id) {
         setDraft(null);
-        onMonthChange(updated.payable.dueOn.slice(0, 7) as Competencia);
+        onMonthChange(updated.details.dueOn.slice(0, 7) as Competencia);
         setCategoryId("");
         setSearch("");
         setStatus("all");
@@ -161,7 +184,12 @@ export function PayablesScreen({
       setRevision(value => value + 1);
       onSaved();
     } catch (failure) {
-      setSaveError(errorMessage(failure));
+      if (failure instanceof ZodError) {
+        const issue = failure.issues[0];
+        setSaveError(issue?.path[0] === "amountCents" ? "Informe um valor válido maior que zero." : issue?.message ?? "Confira os campos.");
+      } else {
+        setSaveError(errorMessage(failure));
+      }
     } finally {
       pendingSave.current = false;
       setSaving(false);
@@ -171,7 +199,7 @@ export function PayablesScreen({
   return (
     <div className="dindin-dashboard flex min-h-0 flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-3 pt-4 pb-2 lg:px-5">
-        <h1 className="font-display text-xl font-extrabold tracking-tight">Contas a pagar</h1>
+        <h1 className="font-display text-xl font-extrabold tracking-tight">{title}</h1>
         <div className="flex items-center gap-2">
           <button type="button" aria-label="Preferências e conta" className="rounded-full bg-surface-frost p-2" onClick={onOpenPreferences}>
             <Settings2 className="size-4" />
@@ -181,6 +209,10 @@ export function PayablesScreen({
       </header>
 
       <div className="dindin-dashboard-content dindin-payables-content flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-2 lg:px-5">
+        {receivables && <div role="group" aria-label="Tipo de conta" className="flex gap-1.5">
+          <button type="button" className={monthButtonClass} aria-pressed={!receiving} disabled={saving || Boolean(draft)} onClick={() => onViewChange(false)}>A pagar</button>
+          <button type="button" className={monthButtonClass} aria-pressed={receiving} disabled={saving || Boolean(draft)} onClick={() => onViewChange(true)}>A receber</button>
+        </div>}
         <div className="flex flex-wrap items-center gap-1.5" aria-label="Mês de vencimento">
           {months.map(option => (
             <button
@@ -213,7 +245,7 @@ export function PayablesScreen({
           />
         </div>
 
-        {!allMonths && (balance?.month === month && !balanceError ? (
+        {!receiving && !allMonths && (balance?.month === month && !balanceError ? (
           <dl className="flex flex-wrap gap-x-5 gap-y-1 rounded-md bg-surface-frost px-2.5 py-1.5 text-xs">
             <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-muted">Sobra prevista</dt>
@@ -230,6 +262,19 @@ export function PayablesScreen({
           </dl>
         ) : balanceError ? <p role="alert" className="text-xs">{balanceError}</p> : <p role="status" className="text-xs">Calculando o saldo…</p>)}
 
+        {receiving && entries !== null && (
+          <dl className="flex flex-wrap gap-x-5 gap-y-1 rounded-md bg-surface-frost px-2.5 py-1.5 text-xs">
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-ink-muted">Pendente nos filtros</dt>
+              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(visibleTotal - receivedTotal)}</dd>
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <dt className="text-ink-muted">Recebido nos filtros</dt>
+              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(receivedTotal)}</dd>
+            </div>
+          </dl>
+        )}
+
         <div className="dindin-card-bordered flex min-h-32 flex-1 flex-col overflow-hidden rounded-lg">
           <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border p-1.5">
             <label className="relative min-w-28 flex-1">
@@ -243,18 +288,19 @@ export function PayablesScreen({
                 onChange={event => { setSearch(event.target.value); showPage(0); }}
               />
             </label>
-            <select className={controlClass} aria-label="Filtrar por categoria" value={categoryId} onChange={event => { setCategoryId(event.target.value); showPage(0); }}>
+            {!receiving && <select className={controlClass} aria-label="Filtrar por categoria" value={categoryId} onChange={event => { setCategoryId(event.target.value); showPage(0); }}>
               <option value="">Todas as categorias</option>
               {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-            </select>
+            </select>}
             <select className={controlClass} aria-label="Filtrar por status" value={status} onChange={event => { setStatus(event.target.value); showPage(0); }}>
               <option value="all">Todos os status</option>
               <option value="pending">Pendentes</option>
-              <option value="paid">Pagas</option>
+              <option value="paid">{receiving ? "Recebidas" : "Pagas"}</option>
+              {!receiving && <option value="fixed">Fixos</option>}
             </select>
             <select className={controlClass} aria-label="Ordenar contas" value={order} onChange={event => { setOrder(event.target.value); showPage(0); }}>
               <option value="due">Por vencimento</option>
-              <option value="name">Por despesa</option>
+              <option value="name">Por {receiving ? "descrição" : "despesa"}</option>
             </select>
             {draft && (
               <div className="flex gap-1.5">
@@ -273,40 +319,42 @@ export function PayablesScreen({
             </div>
           ) : entries === null ? <p role="status" className="p-2 text-xs">Carregando contas…</p> : (
             <>
-              <div ref={tableScroller} className="min-h-0 flex-1 overflow-auto focus-visible:outline focus-visible:outline-accent-limao" tabIndex={0} role="region" aria-label="Tabela de contas a pagar">
-                <table className="dindin-payables-table w-full min-w-[920px] table-fixed text-left text-xs">
+              <div ref={tableScroller} className="min-h-0 flex-1 overflow-auto focus-visible:outline focus-visible:outline-accent-limao" tabIndex={0} role="region" aria-label={`Tabela de ${title.toLowerCase()}`}>
+                <table className={`dindin-payables-table w-full table-fixed text-left text-xs ${receiving ? "min-w-[820px]" : "min-w-[920px]"}`}>
                   <colgroup>
                     <col className="w-10" />
                     <col className="w-[22%]" />
                     <col className="w-20" />
                     <col className="w-[13%]" />
                     <col className="w-24" />
-                    <col className="w-24" />
+                    {!receiving && <col className="w-24" />}
                     <col />
                     <col className="w-[5.25rem]" />
                     <col className="w-24" />
+                    {receiving && <col className="w-28" />}
                   </colgroup>
                   <thead className="sticky top-0 z-10 bg-surface-frost text-ink-muted">
                     <tr>
                       <th scope="col"><span className="sr-only">Emoji</span></th>
-                      <th scope="col">Despesa</th>
+                      <th scope="col">{receiving ? "Descrição" : "Despesa"}</th>
                       <th scope="col" className="text-right">Valor</th>
-                      <th scope="col">Categoria</th>
+                      <th scope="col">{receiving ? "Devedor" : "Categoria"}</th>
                       <th scope="col">Vencimento</th>
-                      <th scope="col">Compra</th>
+                      {!receiving && <th scope="col">Compra</th>}
                       <th scope="col">Comentário</th>
                       <th scope="col">Status</th>
-                      <th scope="col">Pagamento</th>
+                      <th scope="col">{receiving ? "Recebimento" : "Pagamento"}</th>
+                      {receiving && <th scope="col">Saldo</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {draft && (
-                      <PayableRow draft values={draft} categories={categories} today={today} saving={saving}
+                      <PayableRow draft receiving={receiving} values={draft} categories={categories} today={today} saving={saving}
                         onChange={(key, value) => setDraft(current => current ? { ...current, [key]: value } : current)} />
                     )}
                     {rows.map(entry => {
                       const values = payableRowValues(entry);
-                      return <PayableRow key={entry.id} suggestedEmoji={entry.payable.suggestedEmoji} values={values} categories={categories} today={today} saving={saving || draft !== null}
+                      return <PayableRow key={entry.id} receiving={receiving} fixed={entry.fixed} suggestedEmoji={entry.details.suggestedEmoji} values={values} categories={categories} today={today} saving={saving || draft !== null}
                         onChange={(key, value) => void save({ ...values, [key]: value }, entry.id)} />;
                     })}
                     {visible.length === 0 && !draft && <tr><td colSpan={9} className="py-3 text-center text-ink-muted">Nenhuma conta para os filtros selecionados.</td></tr>}
@@ -316,6 +364,9 @@ export function PayablesScreen({
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-border bg-ground px-2 py-1 text-xs">
                 <span className="font-semibold">Total filtrado {formatCurrencyBRL(visibleTotal)}</span>
                 <span role="status" className="text-ink-muted">{saving ? "Salvando…" : `${visible.length} ${visible.length === 1 ? "conta" : "contas"}`}</span>
+                {!receiving && allMonths && fixedEntries.length > 0 && (
+                  <span className="text-ink-muted">Fixos de {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}</span>
+                )}
                 {pageCount > 1 && (
                   <div className="flex items-center gap-1" aria-label="Paginação das contas">
                     <button type="button" aria-label="Página anterior" className="rounded px-1 hover:bg-surface-frost disabled:opacity-40" disabled={currentPage === 0} onClick={() => showPage(currentPage - 1)}><ChevronLeft className="size-4" /></button>

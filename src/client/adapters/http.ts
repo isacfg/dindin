@@ -1,5 +1,5 @@
 import { AUTH_COOKIE_SESSION_PREFIX } from "./auth.ts";
-import { payablesResponseSchema, type SavePayable } from "../../shared/domain.ts";
+import { accountsResponseSchema, payablesResponseSchema, type FixedExpense, type SavePayable, type SaveReceivable } from "../../shared/domain.ts";
 import {
   cardResponseSchema,
   cardsListResponseSchema,
@@ -73,12 +73,18 @@ import {
 } from "../../shared/index.ts";
 
 export interface PayablesClient {
-  list(token: string): Promise<Entry[]>;
+  list(token: string, fixedMonth: Competencia): Promise<{ entries: Entry[]; fixedExpenses: FixedExpense[] }>;
   save(token: string, input: SavePayable, id?: string): Promise<Entry>;
+}
+
+export interface ReceivablesClient {
+  list(token: string): Promise<{ entries: Entry[] }>;
+  save(token: string, input: SaveReceivable, id?: string): Promise<Entry>;
 }
 
 export interface ApiClient {
   payables?: PayablesClient;
+  receivables?: ReceivablesClient;
   getHealth(): Promise<HealthResponse>;
   onboarding(token: string, displayName?: string): Promise<MeResponse>;
   getMe(token: string): Promise<MeResponse>;
@@ -288,23 +294,32 @@ function createApiClientFromTransport(
     return response.json();
   }
 
+  async function saveAccount(path: string, token: string, input: SavePayable | SaveReceivable, id?: string) {
+    const payload = await requestJson(id ? `${path}/${encodeURIComponent(id)}` : path, {
+      method: id ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }, token);
+    return createEntryResponseSchema.parse(payload).entry;
+  }
+
   return {
     payables: {
-      async list(token) {
-        const payload = await requestJson("/api/payables", { method: "GET" }, token);
-        return payablesResponseSchema.parse(payload).entries;
+      async list(token, fixedMonth) {
+        const payload = await requestJson(`/api/payables?fixedMonth=${fixedMonth}`, { method: "GET" }, token);
+        return payablesResponseSchema.parse(payload);
       },
-      async save(token, input, id) {
-        const payload = await requestJson(
-          id ? `/api/payables/${encodeURIComponent(id)}` : "/api/payables",
-          {
-            method: id ? "PATCH" : "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(input),
-          },
-          token,
-        );
-        return createEntryResponseSchema.parse(payload).entry;
+      save(token, input, id) {
+        return saveAccount("/api/payables", token, input, id);
+      },
+    },
+    receivables: {
+      async list(token) {
+        const payload = await requestJson("/api/receivables", { method: "GET" }, token);
+        return accountsResponseSchema.parse(payload);
+      },
+      save(token, input, id) {
+        return saveAccount("/api/receivables", token, input, id);
       },
     },
 
