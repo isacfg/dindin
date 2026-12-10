@@ -11,7 +11,7 @@ export function createPayablesRoutes(): Hono<AppBindings> {
 
   router.get("/payables", requireAuth, async (c) => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const filter = competenciaSchema.optional().safeParse(c.req.query("month"));
     if (!filter.success) return c.json(errorResponse("VALIDATION_ERROR", "Mês inválido."), 400);
     const month = filter.data;
@@ -25,7 +25,7 @@ export function createPayablesRoutes(): Hono<AppBindings> {
     const classify = c.get("classifyExpense");
     if (!classify) return c.json(errorResponse("CLASSIFIER_UNAVAILABLE", "Gemini Decision não está configurado."), 503);
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const { categories } = await ensureUserOnboarding(storage, user, { now: c.get("now")() });
     try {
       return c.json(await classify(input.data.description, categories));
@@ -42,7 +42,7 @@ export function createPayablesRoutes(): Hono<AppBindings> {
     }
 
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
     const { description, categoryId, amountCents, ...payable } = parsed.data;
     if (payable.paidOn && payable.paidOn > now.toISOString().slice(0, 10)) {

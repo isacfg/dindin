@@ -137,4 +137,4 @@ Se você hospeda sua própria instância do dindin na Cloudflare Workers e confi
 https://<seu-dominio-ou-worker>/api/webhooks/pluggy
 ```
 
-Para mais detalhes sobre self-hosting, variáveis de ambiente e modo privado, consulte o [**Guia de Deploy Privado**](deploy-privado-cloudflare-supabase.md).
+Para mais detalhes sobre self-hosting, variáveis de ambiente e modo privado, consulte o [**Guia de Deploy Privado**](deploy-privado-cloudflare-d1.md).

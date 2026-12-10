@@ -98,7 +98,7 @@ describe("Seam 1 · CORS Capacitor & PWA / Capacitor Packaging", () => {
       new Request("https://api.dindin.app/api/health", {
         headers: { Origin: "http://localhost" },
       }),
-      { CORS_ORIGINS: "http://localhost,https://preview.dindin.app" },
+      { DB: {} as D1Database, CORS_ORIGINS: "http://localhost,https://preview.dindin.app" },
       {} as ExecutionContext,
     );
     expect(workerResponse.status).toBe(200);

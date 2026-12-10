@@ -46,7 +46,7 @@ Uso cotidiano mobile-first (`390×844`, modos claro e escuro) em acesso privado 
 
 ## Evidence on Hand
 
-Documentação funcional (`docs/`), vocabulário canônico (`GLOSSARY.md`), ADRs (`docs/adr/0001` a `0003`), guia de deploy privado (`docs/deploy-privado-cloudflare-supabase.md`), sistema de design completo (`DESIGN.md` + `.impeccable/design.json`) e suíte de testes TDD nas seams HTTP e React.
+Documentação funcional (`docs/`), vocabulário canônico (`GLOSSARY.md`), ADRs (`docs/adr/`), guia de deploy privado (`docs/deploy-privado-cloudflare-d1.md`), sistema de design completo (`DESIGN.md` + `.impeccable/design.json`) e suíte de testes TDD nas seams HTTP e React.
 
 ## Product Principles
 

@@ -26,14 +26,11 @@ export const DEFAULT_CORS_ORIGINS = [
 
 export interface CreateAppOptions {
   authAdapter?: AuthAdapter;
-  authenticateRequest?: (request: Request) => Promise<{
-    user: AuthenticatedUser;
-    accessToken: string;
-  } | null>;
+  authenticateRequest?: (request: Request) => Promise<AuthenticatedUser | null>;
   classifyExpense?: ExpenseClassifier;
   storageAdapter?: StorageAdapter;
   adminStorageAdapter?: StorageAdapter;
-  createStorageForToken?: (accessToken: string) => StorageAdapter;
+  createStorageForUser?: (user: AuthenticatedUser) => StorageAdapter;
   pluggyAdapter?: PluggyAdapter;
   pluggyEncryptionKey?: string;
   pluggyWebhookSecret?: string;
@@ -51,11 +48,10 @@ export interface AppBindings {
     pluggyEncryptionKey: string | undefined;
     pluggyWebhookSecret: string | undefined;
     allowedEmails: ReadonlySet<string> | null;
-    getStorage: (accessToken?: string) => StorageAdapter;
+    getStorage: () => StorageAdapter;
     getAdminStorage: () => StorageAdapter | null;
     now: () => Date;
     user: AuthenticatedUser;
-    accessToken: string;
   };
 }
 
@@ -98,9 +94,9 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
     c.set("pluggyWebhookSecret", options.pluggyWebhookSecret);
     c.set("allowedEmails", allowedEmails);
     c.set("now", now);
-    c.set("getStorage", (accessToken?: string) => {
-      if (options.createStorageForToken && accessToken) {
-        return options.createStorageForToken(accessToken);
+    c.set("getStorage", () => {
+      if (options.createStorageForUser) {
+        return options.createStorageForUser(c.get("user"));
       }
       if (options.storageAdapter) {
         return options.storageAdapter;
@@ -111,7 +107,7 @@ export function createApp(options: CreateAppOptions): Hono<AppBindings> {
       if (options.adminStorageAdapter) {
         return options.adminStorageAdapter;
       }
-      if (!options.createStorageForToken && options.storageAdapter) {
+      if (!options.createStorageForUser && options.storageAdapter) {
         return options.storageAdapter;
       }
       return null;

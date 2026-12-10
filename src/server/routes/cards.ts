@@ -33,7 +33,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
 
   router.get("/cards", requireAuth, async (c) => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
@@ -56,7 +56,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
     }
 
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
@@ -84,7 +84,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
     }
 
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
@@ -122,7 +122,7 @@ export function createCardsRoutes(): Hono<AppBindings> {
   router.delete("/cards/:id", requireAuth, async (c) => {
     const cardId = c.req.param("id");
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });

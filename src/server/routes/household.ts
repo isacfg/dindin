@@ -29,7 +29,7 @@ export function createHouseholdRoutes(): Hono<AppBindings> {
 
   router.get("/household", requireAuth, async (c) => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
 
     const household = await storage.getHouseholdForUser(user.id);
     const payload: HouseholdResponse = { household };
@@ -50,7 +50,7 @@ export function createHouseholdRoutes(): Hono<AppBindings> {
     }
 
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
@@ -109,7 +109,7 @@ export function createHouseholdRoutes(): Hono<AppBindings> {
     }
 
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
@@ -154,7 +154,7 @@ export function createHouseholdRoutes(): Hono<AppBindings> {
 
   router.delete("/household/leave", requireAuth, async (c) => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
 
     const left = await storage.leaveHousehold(user.id);
     const payload: LeaveHouseholdResponse = { left };

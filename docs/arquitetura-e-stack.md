@@ -14,7 +14,7 @@ Referência técnica oficial do **dindin** para o aplicativo **privado do casal*
 | **App Android (opcional)** | **Capacitor** | Empacotamento opcional do mesmo código React/Vite para instalação privada nos aparelhos do casal. |
 | **API Backend** | **Hono (TypeScript)** em **Cloudflare Workers** | API HTTP dedicada (`/api/*`) concentrando trava de acesso (`ALLOWED_EMAILS`), regras de negócio, fechamento mensal, validação Zod, criptografia AES-256-GCM e sincronização/webhooks do **Meu Pluggy**. |
 | **Deploy & Agendamento** | **Cloudflare Workers + Static Assets + Cron Triggers** | Deploy unificado em 1 único Worker: assets estáticos servidos no edge + rotas `/api/*` e handler `scheduled` (Cron Trigger) atendidos pelo Hono/Worker sem necessidade de containers. |
-| **Banco de Dados & Auth** | **Supabase Postgres e Better Auth** | Persistência relacional com Row Level Security (RLS) compartilhado por **Espaço do Casal** (`households` / `household_members` com função `same_household`), além de autenticação com passkeys, e-mail e Google opcional. |
+| **Banco de Dados & Auth** | **Cloudflare D1 e Better Auth** | Dados financeiros, sessões, passkeys e permissões de agentes no D1. O Worker usa o titular autenticado para limitar cada consulta. |
 | **Open Finance Brasil** | **Meu Pluggy (`https://api.pluggy.ai`)** | Sincronização automática de contas e cartões conectados em `meu.pluggy.ai`, com `clientSecret` cifrado em repouso (AES-256-GCM), webhook assinado (`X-Pluggy-Signature`) e reconciliação periódica por Cron Trigger. |
 | **Testes & Qualidade** | **Vitest** (+ testes HTTP `app.request()` e React) | TDD em fatias verticais nas duas seams públicas (Seam 1: API Hono com adapters in-memory; Seam 2: React contra `app.request()` / `localStorage`), seguindo [flow-development.md](./flow-development.md). |
 
@@ -33,8 +33,8 @@ flowchart LR
     end
 
     Edge -->|"Cookie de sessão"| Auth["Better Auth com passkeys"]
-    Auth -->|"Sessões e credenciais"| SupaDB
-    API -->|"JWT assinado pelo Worker + RLS same_household"| SupaDB["Supabase Postgres (households, entries, pluggy)"]
+    Auth -->|"Sessões e credenciais"| DB
+    API -->|"Consultas por conta e espaço do casal"| DB["Cloudflare D1"]
     API <-->|"API + clientSecret AES-256-GCM"| Pluggy["Meu Pluggy (api.pluggy.ai)"]
     Pluggy -->|"Webhook X-Pluggy-Signature"| API
 ```
@@ -49,8 +49,7 @@ dindin/
 │   ├── client/              # App React + Vite + Tailwind (telas, Modo Exemplo, login fechado, Visão de Casal)
 │   ├── server/              # API Hono (middleware auth + ALLOWED_EMAILS, rotas /api/*, serviços, criptografia & sync Pluggy)
 │   └── shared/              # Contratos Zod, tipos de domínio e cálculos puros (Sobra, Tubo de Sobra, faturas)
-├── supabase/
-│   └── migrations/          # Schema SQL versionado, households/household_members, RLS same_household e tabelas Pluggy
+├── migrations/             # Tabelas D1 de autenticação e finanças
 ├── capacitor.config.ts      # Configuração opcional de build Android
 ├── wrangler.jsonc           # Configuração do Cloudflare Worker + Static Assets (+ Cron Triggers)
 └── vite.config.ts           # Integração Vite + @cloudflare/vite-plugin
@@ -62,15 +61,13 @@ dindin/
 
 ### 1. Acesso privado com Better Auth
 
-O Better Auth autentica o navegador na mesma origem do Worker e guarda sessões e credenciais no esquema `dindin_auth`. As passkeys usam WebAuthn e o domínio configurado em `BETTER_AUTH_URL`.
+O Better Auth autentica o navegador na mesma origem do Worker e guarda as sessões, as credenciais e as permissões de agentes no D1. As passkeys usam WebAuthn e o domínio de `BETTER_AUTH_URL`. A lista `ALLOWED_EMAILS` limita o acesso. `BETTER_AUTH_DISABLE_SIGNUP` fecha o cadastro.
 
-A API valida o cookie de sessão e assina um JWT ES256 de curta duração para consultar o Supabase como `authenticated`. O token usa o UUID do usuário como `sub` para preservar as políticas RLS. Em instalações privadas, `BETTER_AUTH_DISABLE_SIGNUP` bloqueia novos cadastros, e `ALLOWED_EMAILS` restringe a criação de sessões e o acesso à API.
+### 2. Visão de Casal
 
-### 2. Visão de Casal via `households` / `household_members` e RLS (`same_household`)
-- Os dois usuários autorizados pertencem ao mesmo **Espaço do Casal (Household)** nas tabelas `households` e `household_members` (com trava estrutural de até 2 membros por household).
-- As políticas de **Row Level Security (RLS)** no Supabase Postgres usam a função `same_household(user_id)` para autorizar leitura colaborativa em `profiles`, `categories`, `cards` e `pluggy_accounts`, além de leitura e operação colaborativa em `entries`, `recurrences`, `recurrence_exceptions` e `pluggy_category_rules`.
-- Já a tabela `pluggy_connections` usa RLS estrito `auth.uid() = user_id` em todas as operações (os segredos cifrados da conexão de um membro nunca ficam visíveis ao parceiro; apenas o servidor com `SUPABASE_SERVICE_ROLE_KEY` acessa para webhooks e Cron Trigger).
-- Na leitura do painel e do fechamento, o **Escopo de Visualização** (`Casal | Meu | Parceiro(a)`) filtra os lançamentos por titularidade (`user_id`) dentro do household, preservando a mesma matemática do **Tubo de Sobra**.
+O titular da sessão ou da autorização delegada é usado nas consultas do adaptador D1. Cada consulta que compartilha dados confirma o vínculo atual em `household_members`. Um gatilho no banco limita cada espaço a duas contas.
+
+As conexões do Meu Pluggy ficam restritas ao titular. O webhook assinado e a tarefa agendada usam o acesso interno do Worker. No Painel, a seleção **Casal**, **Meu** ou **Parceiro(a)** filtra os lançamentos por titular dentro do espaço.
 
 ### 3. Segurança da integração **Meu Pluggy** (Open Finance Brasil)
 - **Segredo cifrado em repouso (AES-256-GCM):** cada membro do casal cadastra sua própria conexão do Meu Pluggy na sua conta logada informando apelido, `clientId`, `clientSecret` e `itemId` obtidos no `dashboard.pluggy.ai` / `meu.pluggy.ai`. Antes de persistir em `pluggy_connections`, a API Hono valida as credenciais na Pluggy, descobre as contas/cartões em `pluggy_accounts`, cifra o `clientSecret` usando **Web Crypto AES-256-GCM** com IV aleatório por registro e a chave `PLUGGY_ENCRYPTION_KEY` (armazenada exclusivamente em `wrangler secret`). O `clientSecret` jamais é retornado em respostas da API nem exposto no bundle frontend (`VITE_*`).
@@ -79,12 +76,12 @@ A API valida o cookie de sessão e assina um JWT ES256 de curta duração para c
   - Transferências internas entre contas do casal, pagamentos de fatura de cartão e estornos podem ser marcados automaticamente (por regra) ou manualmente com `is_ignored = true`, ficando fora das somas de entradas, gastos, **Categorias**, **Faturas** e **Tubo de Sobra**.
   - Qualquer ajuste manual feito pelo casal em um lançamento importado (troca de **Categoria**, descrição ou marcação `is_ignored`) ativa `manual_override = true`, garantindo que sincronizações futuras nunca sobrescrevam a curadoria do usuário.
 - **Webhook assinado + Cron Trigger:**
-  - O endpoint de webhook valida a assinatura no header **`X-Pluggy-Signature`** usando `PLUGGY_WEBHOOK_SECRET` (comparação segura em tempo constante) antes de disparar a sincronização usando `SUPABASE_SERVICE_ROLE_KEY` restrita ao servidor.
+  - O endpoint de webhook valida a assinatura no header **`X-Pluggy-Signature`** usando `PLUGGY_WEBHOOK_SECRET` (comparação segura em tempo constante) antes de disparar a sincronização com o acesso interno do Worker.
   - Um **Cloudflare Cron Trigger** complementa o webhook para manter saldos e faturas atualizados mesmo se algum evento falhar.
 
 ### 4. Deploy unificado na Cloudflare (sem Containers)
 - O `@cloudflare/vite-plugin` empacota o frontend React/Vite (Workers Static Assets) e a API Hono no mesmo Worker, rodando dentro da faixa gratuita da Cloudflare sem custos de container nem cold starts pesados.
-- As variáveis sensíveis (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_EMAILS`, `PLUGGY_ENCRYPTION_KEY`, `PLUGGY_WEBHOOK_SECRET`) vivem exclusivamente em `wrangler secret` (produção) ou `.dev.vars` (local, ignorado no Git).
+- As variáveis sensíveis (`BETTER_AUTH_SECRET`, `GEMINI_API_KEY`, `ALLOWED_EMAILS`, `PLUGGY_ENCRYPTION_KEY`, `PLUGGY_WEBHOOK_SECRET`) vivem exclusivamente em `wrangler secret` (produção) ou `.dev.vars` (local, ignorado no Git).
 
 ---
 

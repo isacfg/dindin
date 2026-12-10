@@ -93,7 +93,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
 
     const input = parsed.data;
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     const onboarding = await ensureUserOnboarding(storage, user, { now });
@@ -186,7 +186,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
     const input = parsed.data;
     const entryId = c.req.param("id");
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });
@@ -622,7 +622,7 @@ export function createEntriesRoutes(): Hono<AppBindings> {
 
     const entryId = c.req.param("id");
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });

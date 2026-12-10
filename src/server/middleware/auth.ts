@@ -13,15 +13,11 @@ function extractBearerToken(headerValue: string | undefined): string | null {
 export const requireAuth = createMiddleware<AppBindings>(async (c, next) => {
   const authenticateRequest = c.get("authenticateRequest");
   const token = extractBearerToken(c.req.header("Authorization"));
-  const session = authenticateRequest
-    ? await authenticateRequest(c.req.raw)
-    : null;
   const user = authenticateRequest
-    ? session?.user
+    ? await authenticateRequest(c.req.raw)
     : token && await c.get("authAdapter")?.verifyToken(token);
-  const accessToken = session?.accessToken ?? token;
 
-  if (!user || !accessToken) {
+  if (!user) {
     return c.json(
       {
         error: {
@@ -50,6 +46,5 @@ export const requireAuth = createMiddleware<AppBindings>(async (c, next) => {
   }
 
   c.set("user", user);
-  c.set("accessToken", accessToken);
   await next();
 });

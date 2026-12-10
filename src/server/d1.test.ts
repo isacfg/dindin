@@ -1,0 +1,219 @@
+import { readFile } from "node:fs/promises";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { getPlatformProxy, unstable_splitSqlQuery, type PlatformProxy } from "wrangler";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { D1StorageAdapter } from "./adapters/d1.ts";
+import { createDindinAuth } from "./auth/better-auth.ts";
+import { createAuthSecondaryStorage } from "./auth/secondary-storage.ts";
+import worker, { type WorkerEnv } from "./index.ts";
+
+const origin = "http://localhost:5173";
+const secret = "local-d1-integration-test-with-a-random-string";
+const password = "Password-for-vitest-only";
+const emails = ["cometa@example.test", "orbita@example.test", "lua@example.test"];
+let platform: PlatformProxy<WorkerEnv>;
+let env: WorkerEnv;
+let userIds: string[];
+
+beforeAll(async () => {
+  platform = await getPlatformProxy<WorkerEnv>({ persist: false, remoteBindings: false, envFiles: [] });
+  env = { DB: platform.env.DB, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret, ALLOWED_EMAILS: emails.join(",") };
+  for (const name of ["0001_auth", "0002_finances"]) {
+    const sql = await readFile(new URL(`../../migrations/${name}.sql`, import.meta.url), "utf8");
+    await env.DB.batch(unstable_splitSqlQuery(sql).map(statement => env.DB.prepare(statement)));
+  }
+  const auth = createDindinAuth({ database: env.DB, baseURL: origin, secret, disableSignUp: true });
+  const { internalAdapter, password: hasher } = await auth.$context;
+  const hash = await hasher.hash(password);
+  userIds = [];
+  for (const email of emails) {
+    const user = await internalAdapter.createUser({ email, name: email.split("@")[0]!, emailVerified: true }, { method: "email-password" });
+    await internalAdapter.createAccount({ providerId: "credential", accountId: user.id, userId: user.id, password: hash });
+    userIds.push(user.id);
+  }
+}, 20_000);
+
+afterAll(async () => { await platform?.dispose(); });
+
+function request(path: string, cookie = "", body?: object, method = body ? "POST" : "GET") {
+  const headers = new Headers({ Origin: origin, "CF-Connecting-IP": "127.0.0.1" });
+  if (cookie) headers.set("Cookie", cookie);
+  if (body) headers.set("Content-Type", "application/json");
+  if (path === "/mcp") headers.set("Accept", "application/json, text/event-stream");
+  return worker.fetch(new Request(`${origin}${path}`, {
+    headers, method, ...(body ? { body: JSON.stringify(body) } : {}),
+  }), env, platform.ctx as unknown as ExecutionContext);
+}
+
+async function signIn(email: string) {
+  const response = await request("/api/auth/sign-in/email", "", { email, password });
+  expect(response.status, await response.clone().text()).toBe(200);
+  return response.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+}
+
+it("persiste uma conta a pagar, edita na API e isola os dados entre contas", async () => {
+  const first = await signIn(emails[0]!);
+  const second = await signIn(emails[1]!);
+  const onboarding = await request("/api/onboarding", first, {});
+  expect(onboarding.status, await onboarding.clone().text()).toBe(200);
+  const data = await onboarding.json<{ categories: { id: string }[] }>();
+  const body = {
+    description: "Queijo lunar", amountCents: 5555, categoryId: data.categories[0]!.id,
+    dueOn: "2026-12-25", purchasedOn: null, paidOn: null, note: "Entrega em Órbita", emoji: "🧀",
+  };
+  const created = await request("/api/payables", first, body);
+  expect(created.status, await created.clone().text()).toBe(201);
+  const { entry } = await created.json<{ entry: { id: string } }>();
+  const url = `/api/payables/${entry.id}`;
+  expect((await request(url, second, body, "PATCH")).status).toBe(404);
+  expect(await (await request("/api/payables", second)).json()).toEqual({ entries: [] });
+  expect((await request(url, first, { ...body, note: "Entregue por foguete" }, "PATCH")).status).toBe(200);
+  expect(await (await request("/api/payables", first)).json()).toMatchObject({
+    entries: [{ description: body.description, payable: { note: "Entregue por foguete", emoji: "🧀" } }],
+  });
+  expect((await request("/api/payables")).status).toBe(401);
+}, 10_000);
+
+it("confere o vínculo do casal no D1 em leituras e gravações", async () => {
+  const [first, second, third] = userIds as [string, string, string];
+  const a = new D1StorageAdapter(env.DB, { userId: first });
+  const b = new D1StorageAdapter(env.DB, { userId: second });
+  const c = new D1StorageAdapter(env.DB, { userId: third });
+  const entry = await a.createEntry(first, {
+    kind: "income", categoryId: null, cardId: null, description: "Prêmio intergaláctico",
+    amountCents: 1000, occurredOn: "2026-12-01", competencia: "2026-12",
+  });
+  expect(await b.getEntryByIdForUsers([first, second], entry.id)).toBeNull();
+  expect(await b.updateEntry(first, entry.id, { description: "Outro" })).toBeNull();
+
+  const household = await a.createHousehold(first, "Órbita", "EXMP99");
+  const results = await Promise.all([
+    b.joinHouseholdByCode(second, household.inviteCode),
+    c.joinHouseholdByCode(third, household.inviteCode),
+  ]);
+  expect(results.map(result => result.status).sort()).toEqual(["full", "joined"]);
+  const [partner, partnerId] = results[0]?.status === "joined" ? [b, second] : [c, third];
+  expect(await partner.getEntryByIdForUsers([first, partnerId], entry.id)).toMatchObject({ id: entry.id });
+  expect(await partner.updateEntry(first, entry.id, { description: "Novo prêmio" })).toMatchObject({ description: "Novo prêmio" });
+  await partner.leaveHousehold(partnerId);
+  expect(await partner.getEntryByIdForUsers([first, partnerId], entry.id)).toBeNull();
+});
+
+it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
+  const cookie = await signIn(emails[0]!);
+  const passkeys = await request("/api/auth/passkey/list-user-passkeys", cookie);
+  expect(passkeys.status, await passkeys.clone().text()).toBe(200);
+  expect(await passkeys.json()).toEqual([]);
+  const passkeyOptions = await request("/api/auth/passkey/generate-register-options", cookie);
+  expect(passkeyOptions.status, await passkeyOptions.clone().text()).toBe(200);
+  expect(await passkeyOptions.json()).toMatchObject({ rp: { id: "localhost" }, challenge: expect.any(String) });
+
+  const host = await request("/api/auth/host/create", cookie, { name: "Robô de testes" });
+  expect(host.status, await host.clone().text()).toBe(200);
+  expect(await host.json()).toMatchObject({ enrollmentToken: expect.any(String) });
+
+  const listing = await request("/mcp", "", { jsonrpc: "2.0", id: 1, method: "tools/list" });
+  expect(await listing.json()).toMatchObject({ result: { tools: expect.arrayContaining([{ name: "list_payables", description: expect.any(String), inputSchema: expect.any(Object), annotations: expect.any(Object) }]) } });
+  const denied = await request("/mcp", cookie, {
+    jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "list_payables" },
+  });
+  expect(await denied.json()).toMatchObject({ result: { isError: true } });
+}, 10_000);
+
+it("reserva um identificador de token de agente apenas uma vez em chamadas concorrentes", async () => {
+  const storage = createAuthSecondaryStorage(env.DB);
+  const key = "agent-auth:jti:d1-test";
+  const attempts = await Promise.allSettled([storage.set(key, "1", 60), storage.set(key, "1", 60)]);
+  expect(attempts.map(result => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+  expect(await storage.getAndDelete(key)).toBe("1");
+  expect(await storage.getAndDelete(key)).toBeNull();
+});
+
+it("preserva a curadoria durante reimportações e desvincula recorrências de forma atômica", async () => {
+  const userId = userIds[2]!;
+  const storage = new D1StorageAdapter(env.DB, { userId });
+  const [category, target] = await storage.createCategories(userId, [
+    { name: "Estações", icon: "tag", flavor: "ceu", isDefault: false, sortOrder: 0 },
+    { name: "Cometas", icon: "tag", flavor: "goiaba", isDefault: false, sortOrder: 1 },
+  ]);
+  const card = await storage.createCard(userId, { name: "Órbita", color: "ceu" });
+  const recurrence = await storage.createRecurrence(userId, {
+    kind: "expense", amountCents: 1500, description: "Foguete", categoryId: category!.id, cardId: card.id,
+    dayOfMonth: 1, startMonth: "2026-12",
+  });
+  const input = {
+    kind: "expense", amountCents: 1500, description: "Foguete", categoryId: category!.id,
+    cardId: card.id, occurredOn: "2026-12-01", competencia: "2026-12",
+  } as const;
+  const one = await storage.createEntry(userId, { ...input, recurrenceId: recurrence.id, recurrenceMonth: "2026-12" });
+  const remote = { ...input, externalSource: "pluggy", externalId: "example-transaction" };
+  const [imported] = await storage.createEntriesBulk(userId, [remote]);
+  await storage.updateEntriesBulk(userId, [{ existing: imported!, patch: { description: "Propulsor", manualOverride: true } }]);
+  const replayed = await storage.createEntriesBulk(userId, Array.from({ length: 60 }, () => remote));
+  expect(replayed).toHaveLength(60);
+  expect(replayed.every(entry => entry.id === imported!.id && entry.description === "Propulsor" && entry.manualOverride)).toBe(true);
+
+  expect(await storage.reassignAndDeleteCategory(userId, category!.id, target!.id))
+    .toEqual({ deleted: true, movedEntriesCount: 3 });
+  expect(await storage.unlinkAndDeleteCard(userId, card.id)).toEqual({ deleted: true, unlinkedEntriesCount: 3 });
+  expect(await storage.deleteRecurrence(userId, recurrence.id)).toBe(true);
+  expect(await storage.getEntryById(userId, one.id)).toMatchObject({
+    recurrenceId: null, recurrenceMonth: null, categoryId: target!.id, cardId: null,
+  });
+});
+
+it("executa uma ferramenta MCP com a conta delegante e recusa a reutilização do token", async () => {
+  const userId = userIds[1]!;
+  const hostId = crypto.randomUUID();
+  const agentId = crypto.randomUUID();
+  const key = await generateKeyPair("EdDSA", { extractable: true });
+  const publicKey = JSON.stringify(await exportJWK(key.publicKey));
+  const timestamp = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      'insert into "agentHost" (id, "userId", status, "createdAt", "updatedAt") values (?, ?, ?, ?, ?)',
+    ).bind(hostId, userId, "active", timestamp, timestamp),
+    env.DB.prepare(
+      'insert into "agent" (id, name, "userId", "hostId", status, mode, "publicKey", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(agentId, "Agente de testes", userId, hostId, "active", "delegated", publicKey, timestamp, timestamp),
+    env.DB.prepare(
+      'insert into "agentCapabilityGrant" (id, "agentId", capability, status, "grantedBy", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(crypto.randomUUID(), agentId, "list_payables", "active", userId, timestamp, timestamp),
+  ]);
+  const discovery = await request("/.well-known/agent-configuration");
+  const { default_location } = await discovery.json<{ default_location: string }>();
+  const token = await new SignJWT({ capabilities: ["list_payables"] })
+    .setProtectedHeader({ alg: "EdDSA", typ: "agent+jwt" })
+    .setAudience(default_location).setSubject(agentId).setIssuer(hostId)
+    .setIssuedAt().setExpirationTime("20s").setJti(crypto.randomUUID()).sign(key.privateKey);
+  const run = () => worker.fetch(new Request(`${origin}/mcp`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json, text/event-stream", "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_payables" } }),
+  }), env, platform.ctx as unknown as ExecutionContext);
+  expect(await (await run()).json()).toMatchObject({ result: { structuredContent: { result: { entries: [] } } } });
+  expect(await (await run()).json()).toMatchObject({ result: { isError: true } });
+});
+
+it("cria e confirma a primeira conta autorizada em um banco D1", async () => {
+  const verificationLinks: string[] = [];
+  const email = "nova-conta@example.test";
+  const auth = createDindinAuth({
+    database: env.DB, baseURL: origin, secret, disableSignUp: false, allowedEmails: [email],
+    secondaryStorage: createAuthSecondaryStorage(env.DB),
+    async sendEmail(_recipient, _subject, link) { verificationLinks.push(link); },
+  });
+  const callAuth = (path: string, body: object) => auth.handler(new Request(`${origin}/api/auth/${path}`, {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json", "X-Forwarded-For": "127.0.0.2" },
+    body: JSON.stringify(body),
+  }));
+  const result = await callAuth("sign-up/email", { email, password, name: "Conta nova" });
+  expect(result.status, await result.clone().text()).toBe(200);
+  expect(verificationLinks).toHaveLength(1);
+  const verified = await auth.handler(new Request(verificationLinks[0]!));
+  expect(verified.status).toBe(302);
+  expect(new URL(verified.headers.get("Location")!, origin).searchParams.has("error")).toBe(false);
+  const loggedIn = await callAuth("sign-in/email", { email, password });
+  expect(loggedIn.status, await loggedIn.clone().text()).toBe(200);
+  expect(loggedIn.headers.getSetCookie()).not.toHaveLength(0);
+}, 10_000);

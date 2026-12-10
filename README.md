@@ -16,7 +16,7 @@
     <a href="https://dindin.ryanpaulista2610.workers.dev/"><img src="https://img.shields.io/badge/Acessar_App-dindin.workers.dev-1FB874?style=flat-square&logo=cloudflareworkers&logoColor=white" alt="Acessar versão hospedada" /></a>
     <img src="https://img.shields.io/badge/React_19_+_Vite-11151C?style=flat-square&logo=react&logoColor=2CE08B" alt="React 19 + Vite" />
     <img src="https://img.shields.io/badge/Hono_+_Cloudflare_Workers-11151C?style=flat-square&logo=cloudflareworkers&logoColor=FFB020" alt="Hono + Cloudflare Workers" />
-    <img src="https://img.shields.io/badge/Supabase_Postgres_+_RLS-11151C?style=flat-square&logo=supabase&logoColor=2CE08B" alt="Supabase Postgres + RLS" />
+    <img src="https://img.shields.io/badge/Cloudflare_D1-11151C?style=flat-square&logo=cloudflare&logoColor=2CE08B" alt="Cloudflare D1" />
     <img src="https://img.shields.io/badge/Criptografia-AES--256--GCM-0D7044?style=flat-square" alt="AES-256-GCM" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/Licen%C3%A7a-MIT-1FB874?style=flat-square" alt="Licença MIT" /></a>
   </p>
@@ -37,7 +37,7 @@
 
 ## Sobre o dindin
 
-O **dindin** nasceu como uma plataforma privada para organizar as finanças de um casal sem planilhas complexas e sem mensalidades. Hoje é um projeto **open-source** que pode ser utilizado de duas formas: acessando diretamente a **versão hospedada** ou subindo sua própria instância **self-hosted** com privacidade total na faixa gratuita da **Cloudflare Workers** + **Supabase**, conectado aos bancos brasileiros pelo **Meu Pluggy**.
+O **dindin** nasceu como uma plataforma privada para organizar as finanças de um casal sem planilhas complexas e sem mensalidades. Hoje é um projeto **open-source** que pode ser utilizado de duas formas: acessando diretamente a **versão hospedada** ou subindo sua própria instância **self-hosted** com privacidade total na faixa gratuita da **Cloudflare Workers** e **D1**, conectado aos bancos brasileiros pelo **Meu Pluggy**.
 
 A identidade brinca com o duplo sentido brasileiro de *dindin* (o doce gelado e o apelido para dinheiro), guiada por dois elementos centrais:
 
@@ -53,8 +53,8 @@ Escolha a opção que faz mais sentido para você:
 | | ☁️ Versão Hospedada | 🏠 Self-Hosted (Sua instância) |
 | :--- | :--- | :--- |
 | **Acesso** | [**dindin.ryanpaulista2610.workers.dev**](https://dindin.ryanpaulista2610.workers.dev/) | Seu próprio domínio ou `*.workers.dev` |
-| **Configuração** | Zero instalação — abra no navegador ou instale como PWA | Deploy em minutos na Cloudflare Workers + Supabase |
-| **Controle dos dados** | Infraestrutura mantida pelo projeto — crie sua conta grátis ou teste no **Modo Exemplo** (com isolamento RLS por conta/casal) | 100% no seu banco Supabase, com sua própria chave `PLUGGY_ENCRYPTION_KEY` e modo privado opcional (`VITE_ALLOW_SIGNUP=false` + `ALLOWED_EMAILS`) |
+| **Configuração** | Zero instalação — abra no navegador ou instale como PWA | Deploy em minutos na Cloudflare Workers e D1 |
+| **Controle dos dados** | Infraestrutura mantida pelo projeto — teste no **Modo Exemplo** ou entre com uma conta autorizada | Banco D1 na sua conta Cloudflare, com sua própria chave `PLUGGY_ENCRYPTION_KEY` e acesso restrito por `ALLOWED_EMAILS` |
 | **Ideal para** | Testar o dindin agora ou usar sem gerenciar infraestrutura | Máxima privacidade e autonomia total sobre banco e credenciais Open Finance |
 
 > **Quer testar agora em 10 segundos?** Abra [**dindin.ryanpaulista2610.workers.dev**](https://dindin.ryanpaulista2610.workers.dev/) e toque em **Ver painel com exemplo** para explorar todas as telas com dados fictícios salvos apenas no seu navegador.
@@ -94,7 +94,7 @@ flowchart LR
 
     Worker -->|"Passkey, e-mail ou Google"| Auth["Better Auth"]
     Auth -->|"Sessões e credenciais"| DB
-    API -->|"JWT + RLS same_household"| DB["Supabase Postgres"]
+    API -->|"Consultas por conta e espaço do casal"| DB["Cloudflare D1"]
     API <-->|"API v2 + clientSecret AES-256-GCM"| Pluggy["Meu Pluggy (api.pluggy.ai)"]
     Pluggy -->|"Webhook HMAC-SHA256"| API
 ```
@@ -117,11 +117,11 @@ Como o dindin lida com dados bancários reais via Open Finance, a arquitetura fo
 | :--- | :--- | :--- |
 | **Credenciais Open Finance em repouso** | **AES-256-GCM** (Web Crypto API) com chave de 32 bytes (`PLUGGY_ENCRYPTION_KEY`) e **IV aleatório de 12 bytes por registro** + tag de autenticação GCM. O `clientSecret` nunca retorna em respostas da API nem entra no bundle do cliente. | [`src/server/services/crypto.ts`](src/server/services/crypto.ts) |
 | **Autenticidade de webhooks** | Assinatura **HMAC-SHA256** no cabeçalho `X-Pluggy-Signature` (`t=<unix>,v1=<hex>`), validada com comparação em **tempo constante** e janela **anti-replay de 300 segundos**. | [`src/server/services/crypto.ts`](src/server/services/crypto.ts) |
-| **Isolamento no banco (RLS)** | **Row Level Security** ativo em todas as tabelas do Postgres. Dados compartilhados do casal usam `same_household(user_id)` (com *trigger* travando no máximo 2 membros por *household*). A tabela `pluggy_connections` usa RLS estrito `auth.uid() = user_id` — nem o(a) parceiro(a) lê as credenciais cifradas da sua conexão. | [`supabase/migrations/0003_couple_household.sql`](supabase/migrations/0003_couple_household.sql) e [`0004_pluggy_open_finance.sql`](supabase/migrations/0004_pluggy_open_finance.sql) |
-| **Modo privado opcional (self-hosting)** | Defina `BETTER_AUTH_DISABLE_SIGNUP=true` e configure `ALLOWED_EMAILS` com os e-mails autorizados. O Better Auth aplica a lista ao criar sessões, e a API a verifica em rotas autenticadas. | [`src/server/middleware/auth.ts`](src/server/middleware/auth.ts) e [`src/client/App.tsx`](src/client/App.tsx) |
-| **Fronteira de segredos** | `SUPABASE_SERVICE_ROLE_KEY`, `PLUGGY_ENCRYPTION_KEY`, `PLUGGY_WEBHOOK_SECRET` e `ALLOWED_EMAILS` existem apenas em `wrangler secret` (produção) ou `.dev.vars` (local, ignorado no Git). Nenhuma chave sensível usa prefixo `VITE_*`. | [`.env.example`](.env.example) e [`src/server/index.ts`](src/server/index.ts) |
+| **Isolamento por conta** | As consultas do Worker limitam os registros ao titular ou ao Espaço do Casal. As credenciais cifradas do Meu Pluggy pertencem ao titular da conexão. | [Adaptador D1](src/server/adapters/d1.ts) |
+| **Acesso privado (self-hosting)** | Defina `BETTER_AUTH_DISABLE_SIGNUP=true` e configure `ALLOWED_EMAILS` com os e-mails autorizados. O Better Auth aplica a lista ao criar sessões, e a API a verifica em rotas autenticadas. | [`src/server/middleware/auth.ts`](src/server/middleware/auth.ts) e [`src/client/App.tsx`](src/client/App.tsx) |
+| **Fronteira de segredos** | `BETTER_AUTH_SECRET`, `PLUGGY_ENCRYPTION_KEY`, `PLUGGY_WEBHOOK_SECRET` e `ALLOWED_EMAILS` existem apenas em `wrangler secret` (produção) ou `.dev.vars` (local, ignorado no Git). Nenhuma chave sensível usa prefixo `VITE_*`. | [`.env.example`](.env.example) e [`src/server/index.ts`](src/server/index.ts) |
 
-> **Dica de self-hosting:** como você hospeda sua própria instância no seu Supabase e na sua conta Cloudflare, **somente você controla a chave `PLUGGY_ENCRYPTION_KEY` e o banco de dados**.
+> **Dica de self-hosting:** como você hospeda sua própria instância na sua conta Cloudflare, **somente você controla a chave `PLUGGY_ENCRYPTION_KEY` e o banco de dados**.
 
 ---
 
@@ -131,7 +131,7 @@ Como o dindin lida com dados bancários reais via Open Finance, a arquitetura fo
 | :--- | :--- |
 | **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS 4, Lucide Icons, PWA, Capacitor (Android opcional) |
 | **Backend** | Hono, Zod, Cloudflare Workers (Static Assets + Cron Triggers) |
-| **Banco & Auth** | Supabase (PostgreSQL com Row Level Security + Auth E-mail/Google) |
+| **Banco & Auth** | Cloudflare D1 e Better Auth com passkeys, e-mail, Google e Agent Auth |
 | **Open Finance** | Meu Pluggy (`https://api.pluggy.ai`) |
 | **Testes** | Vitest, Testing Library, JSDOM (testes nas seams HTTP via `app.request()` e React) |
 
@@ -141,8 +141,7 @@ dindin/
 │   ├── client/              # App React mobile-first (telas, componentes, Modo Exemplo, adapters)
 │   ├── server/              # API Hono (middleware auth + ALLOWED_EMAILS, rotas /api/*, crypto, sync Pluggy)
 │   └── shared/              # Contratos Zod, tipos de domínio, sabores e cálculos puros do Tubo de Sobra
-├── supabase/
-│   └── migrations/          # Schema SQL versionado, households, RLS same_household e tabelas Pluggy
+├── migrations/             # Tabelas D1 de autenticação e finanças
 ├── docs/                    # Arquitetura, ADRs, casos de uso e guia completo de deploy
 ├── public/                  # Ícones PWA, manifest e SVG oficial do Dindin Bot
 ├── DESIGN.md                # Sistema de design completo (Gelado Fosco & Companion Noturno)
@@ -156,7 +155,7 @@ dindin/
 
 ### 1. Desenvolvimento local
 
-Pré-requisitos: **Node.js 20+** e **npm**.
+Use Node.js 20.19 ou Node.js 22.12 em diante e npm.
 
 ```bash
 git clone https://github.com/ryanpaulista/dindin.git
@@ -164,23 +163,14 @@ cd dindin
 npm install
 ```
 
-Para rodar imediatamente (com **Modo Exemplo** no frontend e fallback *in-memory* na API local):
+Aplique as migrações no D1 local e inicie o app.
 
 ```bash
+npx wrangler d1 migrations apply DB --local
 npm run dev
 ```
 
-Para conectar ao seu próprio **Supabase** e testar **Open Finance (Meu Pluggy)** localmente:
-
-```bash
-cp .env.example .dev.vars
-```
-
-Preencha `.dev.vars` conforme o [guia de configuração](docs/deploy-privado-cloudflare-supabase.md). Para usar o Meu Pluggy, gere também a chave de criptografia de 32 bytes:
-
-```bash
-openssl rand -base64 32
-```
+Use **Ver painel com exemplo** para explorar o app com dados fictícios. Para testar login ou Open Finance, copie `.env.example` para `.dev.vars` e preencha os valores seguindo o [guia de configuração](docs/deploy-privado-cloudflare-d1.md).
 
 ### 2. Testes e validação
 
@@ -192,16 +182,16 @@ npm run build       # Build de produção (SPA + Worker)
 
 ### 3. Deploy da sua instância privada (Self-Hosting)
 
-O guia completo passo a passo para configurar **Better Auth e as migrations do Supabase**, gerar a chave **AES-256-GCM**, configurar os segredos no **Cloudflare Workers** e conectar seus bancos pelo **Meu Pluggy** está em:
+O guia completo passo a passo para configurar **Better Auth e as migrações do D1**, gerar a chave **AES-256-GCM**, configurar os segredos no **Cloudflare Workers** e conectar seus bancos pelo **Meu Pluggy** está em:
 
-👉 [**Guia de Deploy Privado — Cloudflare Workers + Supabase + Meu Pluggy**](docs/deploy-privado-cloudflare-supabase.md)
+👉 [**Guia de Deploy Privado — Cloudflare Workers e D1 + Meu Pluggy**](docs/deploy-privado-cloudflare-d1.md)
 
 ---
 
 ## Documentação
 
 - [**Como conectar seus bancos com o Meu Pluggy**](docs/conectar-meu-pluggy.md) — guia passo a passo para gerar `Client ID`, `Client Secret`, `Item ID` e sincronizar suas contas e cartões no dindin.
-- [Guia de Deploy Privado](docs/deploy-privado-cloudflare-supabase.md) — passo a passo para subir sua instância em produção.
+- [Guia de Deploy Privado](docs/deploy-privado-cloudflare-d1.md) — passo a passo para subir sua instância em produção.
 - [Arquitetura e Stack](docs/arquitetura-e-stack.md) — decisões técnicas, estrutura de rotas e estratégia de testes.
 - [ADR-0003 · Modo Privado, Casal e Meu Pluggy](docs/adr/0003-modo-privado-casal-e-integracao-meu-pluggy.md) — contexto arquitetural da modelagem de *households*, criptografia e sincronização idempotente.
 - [DESIGN.md](DESIGN.md) — tokens visuais, tipografia, temas Claro/Escuro e regras do sistema de design.

@@ -4,6 +4,9 @@
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "dindin", "migrations_dir": "migrations" }
+  ],
   "assets": {
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/.well-known/agent-configuration", "/mcp"]

@@ -80,7 +80,7 @@ export function createMonthsRoutes(): Hono<AppBindings> {
     const competencia = parsedMonth.data;
     const ownerScope = parsedOwner.data;
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     const onboarding = await ensureUserOnboarding(storage, user, { now });
@@ -181,7 +181,7 @@ export function createMonthsRoutes(): Hono<AppBindings> {
     const competencia = parsedMonth.data;
     const sourceCompetencia = shiftCompetencia(competencia, -1);
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     await ensureUserOnboarding(storage, user, { now });

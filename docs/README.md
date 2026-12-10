@@ -4,10 +4,11 @@ Documentação oficial do **dindin**, aplicativo mobile-first **privado do casal
 
 ## Índice
 
-- [Arquitetura e Stack](./arquitetura-e-stack.md) — React + Vite + Tailwind, API Hono em Cloudflare Workers (deploy único + Cron Trigger), Supabase Auth/RLS (`households`), trava privada (`ALLOWED_EMAILS`) e integração Meu Pluggy.
+- [Arquitetura e Stack](./arquitetura-e-stack.md) — React + Vite + Tailwind, API Hono em Cloudflare Workers (deploy único + Cron Trigger), Cloudflare D1 e Better Auth, trava privada (`ALLOWED_EMAILS`) e integração Meu Pluggy.
 - [ADR-0003 · Modo Privado do Casal e Integração Meu Pluggy](./adr/0003-modo-privado-casal-e-integracao-meu-pluggy.md) — decisões arquiteturais de allowlist, household de até 2 membros, criptografia AES-256-GCM e sincronização idempotente.
+- [ADR 0004](./adr/0004-cloudflare-d1.md). Migração de autenticação e finanças para o Cloudflare D1.
 - [Como conectar seus bancos via Open Finance (Meu Pluggy)](./conectar-meu-pluggy.md) — guia passo a passo para usuários gerarem `Client ID`, `Client Secret` e `Item ID`, conectarem múltiplos bancos e gerenciarem apelidos e regras.
-- [Guia de Deploy Privado (Cloudflare + Supabase + Meu Pluggy)](./deploy-privado-cloudflare-supabase.md) — passo a passo prático para publicar o app privado do casal em produção.
+- [Guia de Deploy Privado (Cloudflare D1 + Meu Pluggy)](./deploy-privado-cloudflare-d1.md) — passo a passo prático para publicar o app privado do casal em produção.
 - [Casos de Uso](./casos-de-uso/README.md) — fluxos principais, alternativos e regras de cada ação do app (`UC-01` a `UC-13`, incluindo **UC-12** e **UC-13**).
 - [Histórias de Usuário](./historias-de-usuario.md) — o que o usuário quer fazer no dia a dia e os critérios de aceitação do núcleo financeiro.
 - [Flow Development](./flow-development.md) — fluxo oficial de engenharia, TDD em duas seams e revisão de código.

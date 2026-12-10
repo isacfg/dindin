@@ -858,11 +858,11 @@ describe("Seam 1 · Motor de Sincronização Pluggy, Regras, Webhook e Cron (#18
     expect(cronResults[0]?.status).toBe("ok");
     expect(cronResults[0]?.createdCount).toBe(1);
 
-    // 3. Webhook sem adminStorageAdapter (quando createStorageForToken está ativo) retorna 503 ADMIN_STORAGE_NOT_CONFIGURED
+    // 3. Webhook sem adminStorageAdapter (quando createStorageForUser está ativo) retorna 503 ADMIN_STORAGE_NOT_CONFIGURED
     const noAdminApp = createApp({
       authAdapter: new InMemoryAuthAdapter(),
       storageAdapter,
-      createStorageForToken: () => storageAdapter,
+      createStorageForUser: () => storageAdapter,
       pluggyAdapter,
       pluggyEncryptionKey: TEST_ENCRYPTION_KEY,
       pluggyWebhookSecret: TEST_WEBHOOK_SECRET,

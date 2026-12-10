@@ -13,7 +13,7 @@ export function createProfileRoutes(): Hono<AppBindings> {
 
   router.get("/profile", requireAuth, async (c) => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     const onboarding = await ensureUserOnboarding(storage, user, { now });
@@ -30,7 +30,7 @@ export function createProfileRoutes(): Hono<AppBindings> {
     }
 
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     const onboarding = await ensureUserOnboarding(storage, user, { now });

@@ -1,8 +1,6 @@
 import { passkey } from "@better-auth/passkey";
-import { compare } from "bcryptjs";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
-import { hashPassword, verifyPassword } from "better-auth/crypto";
 import { dindinAgentAuth, type AgentApi } from "./agents.ts";
 
 export interface BetterAuthConfig {
@@ -45,12 +43,6 @@ export function createDindinAuth(config: BetterAuthConfig) {
       disableSignUp: config.disableSignUp || !sendEmail,
       requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
-      password: {
-        hash: hashPassword,
-        verify: ({ hash, password }) => /^\$2[aby]\$/.test(hash)
-          ? compare(password, hash)
-          : verifyPassword({ hash, password }),
-      },
       ...(sendEmail ? {
         sendResetPassword: ({ user, url }) => sendEmail(user.email, "Redefina sua senha do dindin", url),
       } : {}),

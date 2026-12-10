@@ -141,10 +141,10 @@ describe("Seam 1 · Autenticação Bearer, Onboarding Idempotente e Isolamento",
     expect(await me.json()).toEqual(secondBody);
   });
 
-  it("isola estritamente perfil e categorias entre Usuário A e Usuário B e repassa accessToken para createStorageForToken", async () => {
+  it("isola estritamente perfil e categorias entre Usuário A e Usuário B e repassa o usuário autenticado para createStorageForUser", async () => {
     const authAdapter = new InMemoryAuthAdapter();
     const storageAdapter = new InMemoryStorageAdapter();
-    const tokensPassedToStorage: string[] = [];
+    const usersPassedToStorage: string[] = [];
 
     authAdapter.registerToken("token-ana", {
       id: "user-ana",
@@ -159,8 +159,8 @@ describe("Seam 1 · Autenticação Bearer, Onboarding Idempotente e Isolamento",
 
     const app = createApp({
       authAdapter,
-      createStorageForToken: (token) => {
-        tokensPassedToStorage.push(token);
+      createStorageForUser: (user) => {
+        usersPassedToStorage.push(user.id);
         return storageAdapter;
       },
       now: () => new Date("2026-12-06T12:00:00.000Z"),
@@ -176,7 +176,7 @@ describe("Seam 1 · Autenticação Bearer, Onboarding Idempotente e Isolamento",
 
     expect(resAna.status).toBe(200);
     expect(resBruno.status).toBe(200);
-    expect(tokensPassedToStorage).toEqual(["token-ana", "token-bruno"]);
+    expect(usersPassedToStorage).toEqual(["user-ana", "user-bruno"]);
 
     const bodyAna = (await resAna.json()) as {
       profile: { userId: string; displayName: string };

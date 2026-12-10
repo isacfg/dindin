@@ -18,7 +18,7 @@ export function createSessionRoutes(): Hono<AppBindings> {
     }
 
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     const result = await ensureUserOnboarding(storage, user, {
@@ -31,19 +31,19 @@ export function createSessionRoutes(): Hono<AppBindings> {
 
   router.get("/agent-data/months", requireAuth, async c => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     return c.json({ months: await storage.listEntryMonths(user.id) });
   });
 
   router.get("/agent-data/recurrences", requireAuth, async (c) => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     return c.json({ recurrences: await storage.listRecurrences(user.id) });
   });
 
   router.get("/me", requireAuth, async (c) => {
     const user = c.get("user");
-    const storage = c.get("getStorage")(c.get("accessToken"));
+    const storage = c.get("getStorage")();
     const now = c.get("now")();
 
     const result = await ensureUserOnboarding(storage, user, { now });
