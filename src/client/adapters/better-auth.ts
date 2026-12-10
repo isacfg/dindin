@@ -11,6 +11,7 @@ import {
 
 const capabilitiesSchema = z.object({
   passkey: z.boolean(),
+  passkeyOnly: z.boolean().optional(),
   agentAuth: z.boolean().optional(),
   mcp: z.boolean().optional(),
   google: z.boolean(),
@@ -94,6 +95,19 @@ export function createBetterAuthClient(): AuthAdapterClient {
     async signInWithPasskey() {
       const result = await client.signIn.passkey();
       check(result.error, "Não foi possível entrar com a passkey. Confira a chave no seu dispositivo.");
+      return requireSession();
+    },
+    async registerInvitedPasskey(token) {
+      const response = await fetch("/api/auth/passkey-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!response.ok) {
+        throw new AuthClientError("UNKNOWN", "O convite está inválido, expirado ou já foi usado.");
+      }
+      const result = await client.passkey.addPasskey({ context: "invite", createSession: true });
+      check(result.error, "Não foi possível cadastrar a passkey.");
       return requireSession();
     },
     passkeys: {

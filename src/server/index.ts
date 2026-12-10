@@ -4,6 +4,7 @@ import { handleDindinMcp } from "./auth/mcp.ts";
 import { guardAgentRoute } from "./auth/agents.ts";
 import { clearExpiredAuthCache, createAuthSecondaryStorage } from "./auth/secondary-storage.ts";
 import { createDindinAuth } from "./auth/better-auth.ts";
+import { createPasskeyInvites } from "./auth/passkey-invites.ts";
 import { createApp, DEFAULT_CORS_ORIGINS, type CreateAppOptions } from "./app.ts";
 import { createExpenseClassifier } from "./services/expense-classifier.ts";
 import { syncAllActivePluggyConnections } from "./services/pluggy-sync.ts";
@@ -13,6 +14,7 @@ export interface WorkerEnv {
   BETTER_AUTH_URL?: string;
   BETTER_AUTH_SECRET?: string;
   BETTER_AUTH_DISABLE_SIGNUP?: string;
+  BETTER_AUTH_PASSKEY_ONLY?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   RESEND_API_KEY?: string;
@@ -52,6 +54,7 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
   const allowedEmails = parseList(env.ALLOWED_EMAILS);
   const configured = Boolean(baseURL && secret && allowedEmails.length);
   const disableSignUp = env.BETTER_AUTH_DISABLE_SIGNUP === "true";
+  const passkeyOnly = env.BETTER_AUTH_PASSKEY_ONLY === "true";
   const google = env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
     ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET }
     : undefined;
@@ -64,9 +67,10 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
       passkey: configured,
       agentAuth: configured,
       mcp: configured,
-      google: configured && Boolean(google),
-      passwordReset: configured && Boolean(mail),
-      signUp: configured && !disableSignUp && Boolean(mail),
+      passkeyOnly,
+      google: configured && !passkeyOnly && Boolean(google),
+      passwordReset: configured && !passkeyOnly && Boolean(mail),
+      signUp: configured && !passkeyOnly && !disableSignUp && Boolean(mail),
     });
   }
 
@@ -91,11 +95,17 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
 
   if (!authRoute && !usesSessionCookie) return createWorkerApp(env).fetch(request, env, ctx);
 
+  const passkeyInvites = passkeyOnly ? createPasskeyInvites(env.DB, allowedEmails, origin) : undefined;
+  if (url.pathname === "/api/auth/passkey-invite") {
+    return passkeyInvites ? passkeyInvites.start(request) : new Response(null, { status: 404 });
+  }
+
   const auth = createDindinAuth({
     database: env.DB,
     baseURL: origin,
     secret,
     disableSignUp,
+    passkeyInvites,
     secondaryStorage: createAuthSecondaryStorage(env.DB),
     async agentApi(user, path, body, method) {
       const app = createWorkerApp(env, async () => user);

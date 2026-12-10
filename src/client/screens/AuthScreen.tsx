@@ -32,6 +32,7 @@ export interface AuthScreenProps {
   theme: ThemeMode;
   mascotFlavor?: MascotFlavorId;
   allowSignUp?: boolean;
+  inviteToken?: string | null;
   authClient: AuthAdapterClient;
   capabilities?: AuthCapabilities;
   onModeChange: (nextMode: AuthScreenMode) => void;
@@ -125,6 +126,7 @@ export function AuthScreen({
   theme,
   mascotFlavor = "limao",
   allowSignUp = true,
+  inviteToken = null,
   authClient,
   capabilities,
   onModeChange,
@@ -160,19 +162,28 @@ export function AuthScreen({
   const isSignup = effectiveMode === "signup";
   const isPasswordResetMode = effectiveMode === "recovery";
   const isBusy = submitting !== "idle";
+  const isPasskeyInvite = inviteToken !== null;
+  const passkeyOnly = isPasskeyInvite || capabilities?.passkeyOnly;
+  const canUsePasskey = Boolean(capabilities?.passkey && (isPasskeyInvite
+    ? capabilities.passkeyOnly && authClient.registerInvitedPasskey
+    : authClient.signInWithPasskey));
   const showPasskey = !isSignup && capabilities?.passkey && Boolean(authClient.signInWithPasskey);
   const showGoogle = capabilities?.google ?? !authClient.getCapabilities;
   const showPasswordReset = capabilities?.passwordReset ?? !authClient.getCapabilities;
 
   const handlePasskeyAuth = async () => {
-    if (isBusy || !authClient.signInWithPasskey) return;
+    if (isBusy) return;
     setFormError(null);
     setFieldErrors({});
     setSubmitting("passkey");
     try {
-      await onAuthenticated(await authClient.signInWithPasskey());
+      if (isPasskeyInvite && inviteToken && authClient.registerInvitedPasskey) {
+        await onAuthenticated(await authClient.registerInvitedPasskey(inviteToken), { isSignUp: true });
+      } else if (!isPasskeyInvite && authClient.signInWithPasskey) {
+        await onAuthenticated(await authClient.signInWithPasskey());
+      }
     } catch (error) {
-      setFormError(resolveAuthErrorMessage(error, "Não foi possível entrar com a passkey."));
+      setFormError(resolveAuthErrorMessage(error, isPasskeyInvite ? "Não foi possível cadastrar a passkey." : "Não foi possível entrar com a passkey."));
     } finally {
       setSubmitting("idle");
     }
@@ -397,7 +408,7 @@ export function AuthScreen({
     switchMode("login");
   };
 
-  const showTopAction = allowSignUp || isPasswordResetMode;
+  const showTopAction = !passkeyOnly && (allowSignUp || isPasswordResetMode);
   const topActionLabel =
     isSignup || isPasswordResetMode ? "Entrar" : "Criar conta";
   const topActionTarget: AuthScreenMode =
@@ -436,7 +447,9 @@ export function AuthScreen({
         />
 
         <h1 className="mt-3.5 font-display text-[26px] font-extrabold md:text-4xl leading-[1.08] tracking-[-0.03em] text-ink">
-          {isPasswordResetMode
+          {isPasskeyInvite
+            ? "Cadastre sua passkey"
+            : isPasswordResetMode
             ? "Definir nova senha"
             : isRecoveryOpen
               ? "Recuperar acesso"
@@ -446,7 +459,9 @@ export function AuthScreen({
         </h1>
 
         <p className="mt-1.5 max-w-[310px] text-[14px] leading-[1.4] text-ink-muted">
-          {isPasswordResetMode
+          {isPasskeyInvite
+            ? "Use o gerenciador de senhas do seu dispositivo para ativar a conta."
+            : isPasswordResetMode
             ? "Escolha uma nova senha para voltar ao seu dindin."
             : isRecoveryOpen
               ? "Enviaremos um link para você redefinir sua senha."
@@ -478,7 +493,26 @@ export function AuthScreen({
 
       {/* Bottom sheet ancorado (30px top radius, borda hairline única) */}
       <section className="dindin-split-card dindin-safe-bottom-sheet mt-auto rounded-t-[30px] border-t border-border bg-surface px-6 pt-[22px]">
-        {isPasswordResetMode ? (
+        {passkeyOnly ? (
+          <div className="flex flex-col gap-3">
+            {isPasskeyInvite && !inviteToken ? (
+              <p role="alert" className="dindin-error-banner rounded-[14px] p-3 text-sm">Link de convite incompleto.</p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handlePasskeyAuth()}
+                disabled={isBusy || !canUsePasskey}
+                className="dindin-cta-primary flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-4 text-sm font-semibold disabled:opacity-60"
+              >
+                {isBusy ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+                {isPasskeyInvite ? "Cadastrar passkey" : "Entrar com passkey"}
+              </button>
+            )}
+            {formError && (
+              <p role="alert" className="dindin-error-banner rounded-[14px] p-3 text-sm">{formError}</p>
+            )}
+          </div>
+        ) : isPasswordResetMode ? (
           passwordUpdated ? (
             <div className="flex flex-col gap-4">
               <div

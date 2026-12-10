@@ -39,6 +39,7 @@ export const AUTH_COOKIE_SESSION_PREFIX = "cookie-session:";
 
 export interface AuthCapabilities {
   passkey: boolean;
+  passkeyOnly?: boolean;
   agentAuth?: boolean;
   mcp?: boolean;
   google: boolean;
@@ -55,6 +56,7 @@ export interface PasskeysClient {
 export interface AuthAdapterClient {
   getCapabilities?(): Promise<AuthCapabilities | null>;
   signInWithPasskey?(): Promise<AuthSession>;
+  registerInvitedPasskey?(token: string): Promise<AuthSession>;
   passkeys?: PasskeysClient;
   getSession(): Promise<AuthSession | null>;
   signUpWithEmail(input: SignUpInput): Promise<AuthSession | null>;

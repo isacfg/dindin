@@ -218,7 +218,19 @@ export function App({
     readInitialMascotFlavor(resolvedStorage),
   );
   const isAgentApproval = typeof window !== "undefined" && window.location.pathname === "/device/capabilities";
-  const [screen, setScreen] = useState<AppScreen>(() => isAgentApproval ? { kind: "auth", mode: "login" } : { kind: "home" });
+  const [inviteToken, setInviteToken] = useState<string | null>(() =>
+    typeof window !== "undefined" && window.location.pathname === "/ativar-passkey"
+      ? new URLSearchParams(window.location.hash.slice(1)).get("convite") ?? ""
+      : null,
+  );
+  const [screen, setScreen] = useState<AppScreen>(() =>
+    isAgentApproval || inviteToken !== null ? { kind: "auth", mode: "login" } : { kind: "home" },
+  );
+  const clearPasskeyInvite = () => {
+    if (inviteToken === null) return;
+    window.history.replaceState(window.history.state, "", "/");
+    setInviteToken(null);
+  };
   const [demoState, setDemoState] = useState<DemoState | null>(null);
 
   const [account, setAccount] = useState<MeResponse | null>(null);
@@ -2112,6 +2124,7 @@ export function App({
           theme={theme}
           mascotFlavor={activeFlavor}
           allowSignUp={allowSignUp}
+          inviteToken={inviteToken}
           authClient={resolvedAuthClient}
           capabilities={authCapabilities ?? undefined}
           onModeChange={(nextMode) =>
@@ -2120,8 +2133,14 @@ export function App({
               mode: !allowSignUp && nextMode === "signup" ? "login" : nextMode,
             })
           }
-          onBack={() => setScreen({ kind: "home" })}
-          onAuthenticated={hydrateAuthenticatedSession}
+          onBack={() => {
+            clearPasskeyInvite();
+            setScreen({ kind: "home" });
+          }}
+          onAuthenticated={async (session, options) => {
+            await hydrateAuthenticatedSession(session, options);
+            clearPasskeyInvite();
+          }}
         />
       )}
     </AppShell>

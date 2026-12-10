@@ -1,3 +1,5 @@
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { encodeCBOR } from "@levischuck/tiny-cbor";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -24,7 +26,7 @@ beforeAll(async () => {
     envFiles: [],
   });
   env = { DB: platform.env.DB, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret, ALLOWED_EMAILS: emails.join(",") };
-  for (const name of ["0001_auth", "0002_finances"]) {
+  for (const name of ["0001_auth", "0002_finances", "0003_passkey_invites"]) {
     const sql = await readFile(new URL(`../../migrations/${name}.sql`, import.meta.url), "utf8");
     await env.DB.batch(unstable_splitSqlQuery(sql).map(statement => env.DB.prepare(statement)));
   }
@@ -41,14 +43,14 @@ beforeAll(async () => {
 
 afterAll(async () => { await platform?.dispose(); });
 
-function request(path: string, cookie = "", body?: object, method = body ? "POST" : "GET") {
+function request(path: string, cookie = "", body?: object, method = body ? "POST" : "GET", workerEnv = env) {
   const headers = new Headers({ Origin: origin, "CF-Connecting-IP": "127.0.0.1" });
   if (cookie) headers.set("Cookie", cookie);
   if (body) headers.set("Content-Type", "application/json");
   if (path === "/mcp") headers.set("Accept", "application/json, text/event-stream");
   return worker.fetch(new Request(`${origin}${path}`, {
     headers, method, ...(body ? { body: JSON.stringify(body) } : {}),
-  }), env, platform.ctx as unknown as ExecutionContext);
+  }), workerEnv, platform.ctx as unknown as ExecutionContext);
 }
 
 async function signIn(email: string) {
@@ -222,4 +224,81 @@ it("cria e confirma a primeira conta autorizada em um banco D1", async () => {
   const loggedIn = await callAuth("sign-in/email", { email, password });
   expect(loggedIn.status, await loggedIn.clone().text()).toBe(200);
   expect(loggedIn.headers.getSetCookie()).not.toHaveLength(0);
+}, 10_000);
+
+it("usa um convite de passkey uma vez e autentica com a chave cadastrada", async () => {
+  const email = "passkey@example.test";
+  const passkeyEnv = { ...env, ALLOWED_EMAILS: email, BETTER_AUTH_PASSKEY_ONLY: "true" };
+  const call = (path: string, cookie = "", body?: object) =>
+    request(`/api/auth/${path}`, cookie, body, undefined, passkeyEnv);
+  const invite = randomBytes(32).toString("base64url");
+  const otherInvite = randomBytes(32).toString("base64url");
+  const addInvite = (token: string, invitedEmail: string, expiresAt: number) =>
+    env.DB.prepare("insert into passkey_invites (token_hash, email, expires_at) values (?, ?, ?)")
+      .bind(createHash("sha256").update(token).digest("hex"), invitedEmail, expiresAt).run();
+  const expires = Math.floor(Date.now() / 1000) + 600;
+  await addInvite(invite, email, expires);
+  await addInvite(otherInvite, "fora-da-lista@example.test", expires);
+
+  expect(await (await call("config")).json()).toMatchObject({
+    passkey: true, passkeyOnly: true, google: false, signUp: false,
+  });
+  expect((await call("passkey/generate-register-options?context=invite")).status).toBe(403);
+  expect((await call("passkey-invite", "", { token: otherInvite })).status).toBe(403);
+  await env.DB.prepare("update passkey_invites set expires_at = 0 where email = ?").bind(email).run();
+  expect((await call("passkey-invite", "", { token: invite })).status).toBe(403);
+  await env.DB.prepare("update passkey_invites set expires_at = ? where email = ?").bind(expires, email).run();
+  const inviteResponse = await call("passkey-invite", "", { token: invite });
+  expect(inviteResponse.status).toBe(204);
+  const cookies = (response: Response) => response.headers.getSetCookie().map(value => value.split(";", 1)[0]).join("; ");
+  const inviteCookie = cookies(inviteResponse);
+  const options = await call("passkey/generate-register-options?context=invite", inviteCookie);
+  expect(options.status, await options.clone().text()).toBe(200);
+  const registrationChallenge = (await options.json() as { challenge: string }).challenge;
+
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const jwk = publicKey.export({ format: "jwk" });
+  const coseKey = encodeCBOR(new Map<number, number | Uint8Array>([
+    [1, 2], [3, -7], [-1, 1], [-2, Buffer.from(jwk.x!, "base64url")], [-3, Buffer.from(jwk.y!, "base64url")],
+  ]));
+  const credentialId = randomBytes(16);
+  const asBase64 = (data: Uint8Array) => Buffer.from(data).toString("base64url");
+  const rpIdHash = createHash("sha256").update("localhost").digest();
+  const attestation = encodeCBOR(new Map<string, string | Uint8Array | Map<string, never>>([
+    ["fmt", "none"],
+    ["attStmt", new Map<string, never>()],
+    ["authData", Buffer.concat([rpIdHash, Buffer.from([0x45, 0, 0, 0, 0]), Buffer.alloc(16), Buffer.from([0, 16]), credentialId, coseKey])],
+  ]));
+  const credential = { id: asBase64(credentialId), rawId: asBase64(credentialId), type: "public-key", clientExtensionResults: {} };
+  const registered = await call("passkey/verify-registration", [inviteCookie, cookies(options)].join("; "), {
+    createSession: true,
+    response: {
+      ...credential,
+      response: {
+        clientDataJSON: asBase64(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: registrationChallenge, origin }))),
+        attestationObject: asBase64(attestation),
+      },
+    },
+  });
+  expect(registered.status, await registered.clone().text()).toBe(200);
+  const registrationSession = await call("get-session", cookies(registered));
+  expect(await registrationSession.json()).toMatchObject({ user: { email } });
+  expect((await call("passkey-invite", "", { token: invite })).status).toBe(403);
+
+  const authOptions = await call("passkey/generate-authenticate-options");
+  expect(authOptions.status).toBe(200);
+  const challenge = (await authOptions.json() as { challenge: string }).challenge;
+  const clientData = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge, origin }));
+  const authenticatorData = Buffer.concat([rpIdHash, Buffer.from([0x05, 0, 0, 0, 1])]);
+  const signature = sign("sha256", Buffer.concat([authenticatorData, createHash("sha256").update(clientData).digest()]), privateKey);
+  const authenticated = await call("passkey/verify-authentication", cookies(authOptions), {
+    response: { ...credential, response: {
+      clientDataJSON: asBase64(clientData),
+      authenticatorData: asBase64(authenticatorData),
+      signature: asBase64(signature),
+    } },
+  });
+  expect(authenticated.status, await authenticated.clone().text()).toBe(200);
+  expect(await (await call("get-session", cookies(authenticated))).json()).toMatchObject({ user: { email } });
+  expect((await call("sign-in/email", "", { email, password })).ok).toBe(false);
 }, 10_000);

@@ -34,6 +34,18 @@ Defina as variáveis do Worker pelo painel Cloudflare. Use [`.env.example`](../.
 - Para usar o Meu Pluggy, gere `PLUGGY_ENCRYPTION_KEY` com `openssl rand -base64 32`. Para receber webhooks, configure também `PLUGGY_WEBHOOK_SECRET`.
 - Para sugerir emojis e categorias no app, configure `GEMINI_API_KEY`. [Documentação do Gemini Decision 1](https://aistudio.google.com/docs/models/gemini-decision-1)
 
+## Ative o primeiro acesso por passkey
+
+Defina `BETTER_AUTH_PASSKEY_ONLY=true` no Worker. Preencha também `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET` e `ALLOWED_EMAILS`. Nesse modo, cada usuário autorizado cadastra a primeira passkey com um convite de uso único.
+
+Gere o convite depois de aplicar as migrações. Use `DINDIN_D1_DATABASE_ID` e `DINDIN_PUBLIC_URL` do ambiente de destino.
+
+```bash
+node scripts/passkey-invite.mjs pessoa@example.com
+```
+
+Entregue o link em particular à pessoa autorizada. Ele expira em 30 minutos. Gerar outro convite para o mesmo endereço invalida o anterior. O convite permite cadastrar a primeira passkey e abre uma sessão após o cadastro.
+
 ## Publique manualmente
 
 ```bash
@@ -42,7 +54,7 @@ npm run build
 npx cf deploy --prebuilt --no-provision
 ```
 
-Entre com e-mail e senha ou com o Google, conforme a configuração. Se a conta estiver sem passkey, cadastre uma após o login. Encerre a sessão e entre com a passkey no mesmo domínio.
+Abra o endereço publicado e confira o acesso configurado para a sua conta. Use o mesmo domínio para cadastrar a passkey e entrar novamente.
 
 ## Rode o app localmente
 
