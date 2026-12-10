@@ -1,7 +1,8 @@
-import { ChevronLeft, ChevronRight, Search, Settings2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CurrencyText } from "../components/AmountPrivacy.tsx";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ZodError } from "zod";
-import { formatCurrencyBRL, parseBRLInputToCents } from "../../shared/currency.ts";
+import { parseBRLInputToCents } from "../../shared/currency.ts";
 import {
   competenciaSchema,
   savePayableSchema,
@@ -29,8 +30,6 @@ interface PayablesScreenProps {
   onSelectTab: (tab: DockTab) => void;
   onSaved: () => void;
   onMonthChange: (month: Competencia) => void;
-  onOpenPreferences: () => void;
-  signOutAction?: ReactNode;
 }
 
 const pageSize = 50;
@@ -44,7 +43,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function PayablesScreen({
-  api, receivables, receiving, onViewChange, getMonthSummary, token, categories, month, today, onSelectTab, onSaved, onMonthChange, onOpenPreferences, signOutAction,
+  api, receivables, receiving, onViewChange, getMonthSummary, token, categories, month, today, onSelectTab, onSaved, onMonthChange,
 }: PayablesScreenProps) {
   const [entries, setEntries] = useState<AccountRow[] | null>(null);
   const [fixed, setFixed] = useState<{ month: Competencia; entries: AccountRow[] } | null>(null);
@@ -200,12 +199,7 @@ export function PayablesScreen({
     <div className="dindin-dashboard flex min-h-0 flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-3 pt-4 pb-2 lg:px-5">
         <h1 className="font-display text-xl font-extrabold tracking-tight">{title}</h1>
-        <div className="flex items-center gap-2">
-          <button type="button" aria-label="Preferências e conta" className="rounded-full bg-surface-frost p-2" onClick={onOpenPreferences}>
-            <Settings2 className="size-4" />
-          </button>
-          {signOutAction}
-        </div>
+
       </header>
 
       <div className="dindin-dashboard-content dindin-payables-content flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-2 lg:px-5">
@@ -249,15 +243,15 @@ export function PayablesScreen({
           <dl className="flex flex-wrap gap-x-5 gap-y-1 rounded-md bg-surface-frost px-2.5 py-1.5 text-xs">
             <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-muted">Sobra prevista</dt>
-              <dd className="font-bold tabular-nums">{formatCurrencyBRL(balance.cents - balance.pendingCents)}</dd>
+              <dd className="font-bold tabular-nums"><CurrencyText cents={balance.cents - balance.pendingCents} /></dd>
             </div>
             <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-muted">Saldo atual do mês</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(balance.cents)}</dd>
+              <dd className="font-semibold tabular-nums"><CurrencyText cents={balance.cents} /></dd>
             </div>
             <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-muted">A pagar no mês</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(balance.pendingCents)}</dd>
+              <dd className="font-semibold tabular-nums"><CurrencyText cents={balance.pendingCents} /></dd>
             </div>
           </dl>
         ) : balanceError ? <p role="alert" className="text-xs">{balanceError}</p> : <p role="status" className="text-xs">Calculando o saldo…</p>)}
@@ -266,11 +260,11 @@ export function PayablesScreen({
           <dl className="flex flex-wrap gap-x-5 gap-y-1 rounded-md bg-surface-frost px-2.5 py-1.5 text-xs">
             <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-muted">Pendente nos filtros</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(visibleTotal - receivedTotal)}</dd>
+              <dd className="font-semibold tabular-nums"><CurrencyText cents={visibleTotal - receivedTotal} /></dd>
             </div>
             <div className="flex items-baseline gap-1.5">
               <dt className="text-ink-muted">Recebido nos filtros</dt>
-              <dd className="font-semibold tabular-nums">{formatCurrencyBRL(receivedTotal)}</dd>
+              <dd className="font-semibold tabular-nums"><CurrencyText cents={receivedTotal} /></dd>
             </div>
           </dl>
         )}
@@ -362,7 +356,7 @@ export function PayablesScreen({
                 </table>
               </div>
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-border bg-ground px-2 py-1 text-xs">
-                <span className="font-semibold">Total filtrado {formatCurrencyBRL(visibleTotal)}</span>
+                <span className="font-semibold">Total filtrado <CurrencyText cents={visibleTotal} /></span>
                 <span role="status" className="text-ink-muted">{saving ? "Salvando…" : `${visible.length} ${visible.length === 1 ? "conta" : "contas"}`}</span>
                 {!receiving && allMonths && fixedEntries.length > 0 && (
                   <span className="text-ink-muted">Fixos de {monthFormat.format(new Date(`${month}-01T00:00:00Z`))}</span>

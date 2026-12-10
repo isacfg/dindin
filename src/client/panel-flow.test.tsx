@@ -296,7 +296,7 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
 
     // FloatingDock com 3 abas + FAB +
     const nav = screen.getByRole("navigation", { name: /Navegação principal/i });
-    expect(within(nav).getByRole("button", { name: "Início" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("button", { name: "Início" })).not.toBeInTheDocument();
     expect(within(nav).getByRole("button", { name: "Painel" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -425,13 +425,15 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
     );
     expect(screen.getByText("Ana Silva")).toBeInTheDocument();
     expect(screen.getByText("ana@dindin.app")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Fechar preferências/i }));
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
 
     await user.click(
       screen.getByRole("button", { name: /Alternar para tema escuro/i }),
     );
     expect(document.documentElement.dataset.theme).toBe("dark");
 
-    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await user.click(screen.getByRole("button", { name: "Sair" }));
     await waitFor(() => {
       expect(
         screen.getByRole("button", { name: /Começar meu mês/i }),
@@ -593,10 +595,8 @@ describe("Seam 2 · Painel do Mês, Tubo de Sobra e Navegação entre Competênc
     expect(screen.getByText("100% livre")).toBeInTheDocument();
 
     // Modo Exemplo: garante também conexão com handleCopyPreviousIncome
-    await user.click(
-      screen.getByRole("button", { name: /Preferências e conta/i }),
-    );
-    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Sair" }));
     await waitFor(() => {
       expect(
         screen.getByRole("button", { name: /Ver painel com exemplo/i }),

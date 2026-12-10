@@ -8,6 +8,7 @@ export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const mcpConfig = JSON.stringify({
     mcpServers: {
@@ -41,6 +42,7 @@ export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
     void change(async () => {
       const result = await agentApi.createHost(device);
       setToken(result.enrollmentToken);
+      setCopiedToken(false);
       setName("");
     });
   }
@@ -56,7 +58,11 @@ export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
         {mcp && (
           <details className="mt-3 text-xs">
             <summary className="cursor-pointer font-semibold">Conectar via MCP</summary>
-            <p className="mt-2 text-ink-muted">Use o código de pareamento e aprove as ferramentas que o agente solicitar.</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-4 text-ink-muted">
+              <li>Adicione a configuração abaixo ao cliente MCP do agente.</li>
+              <li>Na ponte, use <code>discover_provider</code> com a origem do DinDin. Em seguida, use <code>enroll_host</code> com o código de uso único.</li>
+              <li>Use <code>connect_agent</code> para solicitar as ferramentas e abra o link de aprovação.</li>
+            </ol>
             <label className="mt-2 grid gap-1">Endpoint HTTP
               <input readOnly value={`${origin}/mcp`} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border p-1 font-mono" />
             </label>
@@ -66,10 +72,14 @@ export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
             <pre className="mt-2 overflow-x-auto rounded bg-ground p-2 font-mono">{mcpConfig}</pre>
           </details>
         )}
-        {token && <label className="mt-2 grid gap-1 text-xs text-ink-muted">
-          Código de pareamento de uso único
-          <input readOnly value={token} onFocus={event => event.currentTarget.select()} className="w-full rounded border border-border p-1 font-mono text-ink" />
-        </label>}
+        {token && (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-ink-muted">Código de pareamento de uso único</span>
+            <button type="button" className="font-semibold underline" onClick={() => void navigator.clipboard.writeText(token).then(() => setCopiedToken(true)).catch(() => setError("Não foi possível copiar o código."))}>
+              {copiedToken ? "Código copiado" : "Copiar código"}
+            </button>
+          </div>
+        )}
         {agents.length > 0 && <ul className="mt-2">
           {agents.map(agent => <li key={agent.agent_id} className="flex justify-between gap-2 border-t border-border py-2 text-xs">
             <div><p className="font-semibold">{agent.name}</p><p className="text-ink-muted">{agent.agent_capability_grants.filter(grant => grant.status === "active").map(grant => capabilityLabel(grant.capability)).join(", ")}</p></div>

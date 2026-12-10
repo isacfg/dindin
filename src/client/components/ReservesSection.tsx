@@ -1,3 +1,4 @@
+import { AmountInput, CurrencyText } from "./AmountPrivacy.tsx";
 import {
   AlertCircle,
   Check,
@@ -14,7 +15,6 @@ import { useState, type FormEvent } from "react";
 import {
   CATEGORY_FLAVORS,
   CATEGORY_FLAVOR_IDS,
-  formatCurrencyBRL,
   type CategoryFlavorId,
   type CreateReserveRequest,
   type MonthOwnerScope,
@@ -379,7 +379,7 @@ export function ReservesSection({
                       </div>
 
                       <span className="shrink-0 text-[13px] font-semibold text-ink tabular-nums">
-                        {formatCurrencyBRL(reserve.balanceCents)}
+                        <CurrencyText cents={reserve.balanceCents} />
                       </span>
                     </div>
 
@@ -402,7 +402,7 @@ export function ReservesSection({
                               ? "Meta atingida"
                               : `${goalPercent}% da meta`}
                           </span>
-                          <span>{formatCurrencyBRL(reserve.goalCents)}</span>
+                          <span><CurrencyText cents={reserve.goalCents} /></span>
                         </div>
                       </div>
                     )}
@@ -451,7 +451,7 @@ export function ReservesSection({
                         {reserve.customName || reserve.name}
                       </span>
                       <span className="shrink-0 font-semibold tabular-nums">
-                        {formatCurrencyBRL(reserve.balanceCents)}
+                        <CurrencyText cents={reserve.balanceCents} />
                       </span>
                     </button>
                   </li>
@@ -528,9 +528,8 @@ export function ReservesSection({
                     >
                       Saldo atual (R$)
                     </label>
-                    <input
+                    <AmountInput
                       id="reserve-balance"
-                      type="text"
                       inputMode="decimal"
                       value={formBalance}
                       onChange={(e) => setFormBalance(e.target.value)}
@@ -566,9 +565,8 @@ export function ReservesSection({
                 >
                   Meta opcional (R$)
                 </label>
-                <input
+                <AmountInput
                   id="reserve-goal"
-                  type="text"
                   inputMode="decimal"
                   value={formGoal}
                   onChange={(e) => setFormGoal(e.target.value)}

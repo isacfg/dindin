@@ -175,7 +175,18 @@ it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
 
   const host = await request("/api/auth/host/create", cookie, { name: "Robô de testes" });
   expect(host.status, await host.clone().text()).toBe(200);
-  expect(await host.json()).toMatchObject({ enrollmentToken: expect.any(String) });
+  const { enrollmentToken } = await host.json<{ enrollmentToken: string }>();
+  const key = await generateKeyPair("EdDSA", { extractable: true });
+  const body = { token: enrollmentToken, public_key: await exportJWK(key.publicKey), name: "Muse" };
+  const enroll = () => worker.fetch(new Request(`${origin}/api/auth/host/enroll`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "127.0.0.3" },
+    body: JSON.stringify(body),
+  }), env, platform.ctx as unknown as ExecutionContext);
+  const enrolled = await enroll();
+  expect(enrolled.status, await enrolled.clone().text()).toBe(200);
+  expect(await enrolled.json()).toMatchObject({ name: "Muse", status: "active" });
+  expect((await enroll()).ok).toBe(false);
 
   const listing = await request("/mcp", "", { jsonrpc: "2.0", id: 1, method: "tools/list" });
   expect(await listing.json()).toMatchObject({ result: { tools: expect.arrayContaining([{ name: "list_payables", description: expect.any(String), inputSchema: expect.any(Object), annotations: expect.any(Object) },

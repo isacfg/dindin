@@ -1,3 +1,4 @@
+import { CurrencyText } from "./AmountPrivacy.tsx";
 import {
   AlertCircle,
   Building2,
@@ -17,7 +18,6 @@ import {
 import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import {
   createPluggyConnectionRequestSchema,
-  formatCurrencyBRL,
   type Category,
   type CreatePluggyConnectionRequest,
   type PluggyCategoryRule,
@@ -705,7 +705,7 @@ export function OpenFinanceManager({
                                     </span>
                                   </div>
                                   <p className="mt-0.5 text-[11px] font-medium text-ink-muted tabular-nums">
-                                    {formatCurrencyBRL(acc.balanceCents)}
+                                    <CurrencyText cents={acc.balanceCents} />
                                     {acc.numberMask ? ` · ${acc.numberMask}` : ""}
                                   </p>
                                 </div>

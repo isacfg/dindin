@@ -1,5 +1,5 @@
+import { MaskedAmount, useAmountsHidden } from "../components/AmountPrivacy.tsx";
 import { ArrowRight, Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
 import type { MascotFlavorId, ThemeMode } from "../../shared/index.ts";
 import { DindinBot } from "../components/DindinBot.tsx";
 import { TuboDeSobra, type TuboSegment } from "../components/TuboDeSobra.tsx";
@@ -19,7 +19,6 @@ export interface HomeScreenProps {
   mascotFlavor?: MascotFlavorId;
   privateMode?: boolean;
   isAuthenticated?: boolean;
-  signOutAction?: ReactNode;
   onToggleTheme: () => void;
   onStartMonth: () => void;
   onOpenPanel: () => void;
@@ -34,7 +33,6 @@ export function HomeScreen({
   mascotFlavor = "limao",
   privateMode = false,
   isAuthenticated = false,
-  signOutAction,
   onToggleTheme,
   onStartMonth,
   onOpenPanel,
@@ -45,6 +43,7 @@ export function HomeScreen({
       ? "Alternar para tema escuro"
       : "Alternar para tema claro";
 
+  const amountsHidden = useAmountsHidden();
   const isDark = theme === "dark";
 
   return (
@@ -69,7 +68,6 @@ export function HomeScreen({
             )}
           </button>
 
-          {signOutAction}
           {!isAuthenticated && <button
             type="button"
             onClick={onOpenPanel}
@@ -104,7 +102,7 @@ export function HomeScreen({
                 Prévia · Dezembro
               </span>
               <span className="font-display text-[15px] font-bold tracking-[-0.02em] text-accent-limao-text">
-                R$ 1.840 livres
+                {amountsHidden ? <MaskedAmount /> : "R$ 1.840"} livres
               </span>
             </div>
 
@@ -116,7 +114,7 @@ export function HomeScreen({
 
             <div className="mt-2 flex items-center justify-between text-[11px] text-ink-muted">
               <span className="font-medium">Moradia · Mercado · Lazer</span>
-              <span className="font-semibold">Entra R$ 5.200</span>
+              <span className="font-semibold">Entra {amountsHidden ? <MaskedAmount /> : "R$ 5.200"}</span>
             </div>
           </>
         )}

@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { Category, Entry, FixedExpense, PayableDetails } from "../../shared/domain.ts";
 import { formatCentsForInput, formatCurrencyBRL } from "../../shared/currency.ts";
+import { AmountInput, MaskedAmount, useAmountsHidden } from "../components/AmountPrivacy.tsx";
 import { payableEmojis } from "../../shared/payable-emoji.ts";
 
 export type AccountRow = Pick<Entry, "id" | "description" | "amountCents" | "categoryId"> & {
@@ -89,6 +90,8 @@ function Cell({
   value, label, text = value, type = "text", options, maxLength, max, decimal, badge,
   draft, saving, autofocus, readOnly, onChange,
 }: CellProps) {
+  const amountsHidden = useAmountsHidden();
+  const masked = decimal && amountsHidden;
   const [editing, setEditing] = useState(false);
   const focusTrigger = useRef(false);
   const finished = useRef(false);
@@ -117,8 +120,8 @@ function Cell({
   }
 
   if (readOnly) {
-    return <div className={`flex min-h-7 items-center px-1 ${decimal ? "justify-end" : ""}`} title={text}>
-      <span className={`truncate ${badge ?? ""}`}>{text || "–"}</span>
+    return <div className={`flex min-h-7 items-center px-1 ${decimal ? "justify-end" : ""}`} title={masked ? undefined : text}>
+      <span className={`truncate ${badge ?? ""}`}>{masked ? <MaskedAmount /> : text || "–"}</span>
     </div>;
   }
 
@@ -134,11 +137,11 @@ function Cell({
         type="button"
         disabled={saving}
         aria-label={`Editar ${label}`}
-        title={text || "Editar"}
+        title={masked ? undefined : text || "Editar"}
         className={`flex min-h-7 w-full min-w-0 items-center overflow-hidden rounded-sm px-1 text-left hover:bg-surface-frost focus-visible:outline focus-visible:outline-accent-limao ${decimal ? "justify-end" : ""}`}
         onClick={() => { finished.current = false; setEditing(true); }}
       >
-        <span className={`truncate ${badge ?? (text ? "" : "text-ink-muted")}`}>{text || "–"}</span>
+        <span className={`truncate ${badge ?? (text ? "" : "text-ink-muted")}`}>{masked ? <MaskedAmount /> : text || "–"}</span>
       </button>
     );
   }
@@ -164,8 +167,9 @@ function Cell({
     );
   }
 
+  const Input = decimal ? AmountInput : "input";
   return (
-    <input
+    <Input
       className={`${fieldClass} ${decimal ? "text-right" : ""}`}
       aria-label={label}
       title={label}

@@ -119,7 +119,7 @@ afterEach(() => {
 });
 
 describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logout (UC-10, UC-01 A3)", () => {
-  it("abre Preferências e conta pelo mini Dindin Bot, alterna Claro/Escuro com persistência na API e localStorage sem afetar os números do Painel", async () => {
+  it("abre Preferências e conta pelo menu lateral, alterna Claro/Escuro com persistência na API e localStorage sem afetar os números do Painel", async () => {
     const user = userEvent.setup();
     const { apiClient, authClient, storage, storageAdapter } =
       await createSeededHarness();
@@ -154,17 +154,16 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     expect(within(dialog).getByText("Ana Silva")).toBeInTheDocument();
     expect(within(dialog).getByText("ana@dindin.app")).toBeInTheDocument();
 
-    const lightBtn = within(dialog).getByRole("button", { name: /Claro/i });
-    const darkBtn = within(dialog).getByRole("button", { name: /Escuro/i });
-    expect(lightBtn).toHaveAttribute("aria-pressed", "true");
-    expect(darkBtn).toHaveAttribute("aria-pressed", "false");
-
-    await user.click(darkBtn);
+    await user.click(within(dialog).getByRole("button", { name: /Fechar preferências/i }));
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    const themeToggle = () => within(screen.getByRole("complementary", { name: "Menu lateral" }))
+      .getByRole("button", { name: /Alternar para tema/i });
+    expect(themeToggle()).toHaveAccessibleName("Alternar para tema escuro");
+    await user.click(themeToggle());
 
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(storage.getItem("dindin:theme")).toBe("dark");
-    expect(darkBtn).toHaveAttribute("aria-pressed", "true");
-    expect(lightBtn).toHaveAttribute("aria-pressed", "false");
+    expect(themeToggle()).toHaveAccessibleName("Alternar para tema claro");
 
     await waitFor(async () => {
       const savedProfile = await storageAdapter.getProfile("user-ana");
@@ -172,7 +171,7 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     });
 
     // Alterna de volta para Claro
-    await user.click(lightBtn);
+    await user.click(themeToggle());
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(storage.getItem("dindin:theme")).toBe("light");
     await waitFor(async () => {
@@ -188,7 +187,7 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     expect(screen.getAllByText("R$ 1.550,00")).toHaveLength(2);
   });
 
-  it("exibe todos os 10 Sabores oficiais, atualiza o Dindin Bot e HomeScreen na hora e persiste ao remontar", async () => {
+  it("exibe todos os 10 Sabores oficiais, atualiza o Dindin Bot e persiste ao remontar", async () => {
     const user = userEvent.setup();
     const { apiClient, authClient, storage, storageAdapter } =
       await createSeededHarness();
@@ -213,6 +212,8 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
       );
     });
 
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Alternar para tema escuro" }));
     await user.click(
       screen.getByRole("button", { name: /Preferências e conta/i }),
     );
@@ -236,7 +237,6 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     }
 
     // Escolhe tema escuro + sabor Açaí e depois Pedacinho do Céu
-    await user.click(within(dialog).getByRole("button", { name: /Escuro/i }));
     await user.click(within(flavorGroup).getByRole("button", { name: "Açaí" }));
 
     expect(
@@ -268,12 +268,6 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     await user.click(
       within(dialog).getByRole("button", { name: /Fechar preferências/i }),
     );
-    expect(
-      screen.getByRole("img", { name: /Dindin Bot sabor Pedacinho do Céu/i }),
-    ).toHaveAttribute("data-theme", "dark");
-
-    // Navega para Início via FloatingDock e verifica que HomeScreen respeita tema e sabor
-    await user.click(screen.getByRole("button", { name: "Início" }));
     expect(
       screen.getByRole("img", { name: /Dindin Bot sabor Pedacinho do Céu/i }),
     ).toHaveAttribute("data-theme", "dark");
@@ -447,6 +441,8 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     );
     expect(screen.getByText("Modo exemplo")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Alternar para tema escuro" }));
     await user.click(
       screen.getByRole("button", { name: /Preferências e conta/i }),
     );
@@ -458,7 +454,6 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
       within(dialog).queryByRole("button", { name: /Sair da conta/i }),
     ).not.toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: /Escuro/i }));
     await user.click(within(dialog).getByRole("button", { name: "Pistache" }));
 
     expect(document.documentElement.dataset.theme).toBe("dark");
@@ -531,10 +526,8 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
       );
     });
 
-    await user.click(
-      screen.getByRole("button", { name: /Preferências e conta/i }),
-    );
-    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Sair" }));
 
     await waitFor(() => {
       expect(
@@ -559,7 +552,7 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     ).toBeInTheDocument();
   });
 
-  it("oferece Sair no topo das telas autenticadas e permite tentar novamente", async () => {
+  it("oferece Sair no menu lateral das telas autenticadas e permite tentar novamente", async () => {
     const user = userEvent.setup();
     const { apiClient, authClient, storage } = await createSeededHarness();
     await authClient.signInWithEmail({ email: "ana@dindin.app", password: "segredo123" });
@@ -578,8 +571,8 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     expect(signOut()).toBeVisible();
     await navigate("Contas a pagar");
     expect(signOut()).toBeVisible();
-    await navigate("Início");
-    expect(signOut()).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Início" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
 
     await user.click(signOut());
     expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível sair.");
@@ -590,6 +583,30 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     expect(await authClient.getSession()).toBeNull();
     await user.click(screen.getByRole("button", { name: /Ver painel com exemplo/i }));
     expect(screen.queryByRole("button", { name: "Sair" })).not.toBeInTheDocument();
+  });
+
+  it("oculta valores no Painel e em Contas e mantém a escolha ao recarregar", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+    await authClient.signInWithEmail({ email: "ana@dindin.app", password: "segredo123" });
+    const app = <App apiClient={apiClient} authClient={authClient} storage={storage} now={() => FIXED_NOW} />;
+    const { unmount } = render(app);
+
+    expect(await screen.findByText("R$ 5.200,00")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Ocultar valores" }));
+    expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent("Valor oculto");
+    expect(screen.queryByText("R$ 5.200,00")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Fechar menu lateral" }));
+
+    await user.click(screen.getByRole("button", { name: "Contas a pagar" }));
+    expect(await screen.findByText(/Total filtrado/)).toHaveTextContent("Valor oculto");
+    unmount();
+    render(app);
+    expect(await screen.findByTestId("panel-sobra-value")).toHaveTextContent("Valor oculto");
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Mostrar valores" }));
+    expect(screen.getByTestId("panel-sobra-value")).toHaveTextContent("R$ 3.650,00");
   });
 
   it("cria e dá baixa em uma conta a receber na tabela", async () => {

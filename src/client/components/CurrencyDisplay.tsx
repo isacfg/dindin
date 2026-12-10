@@ -1,3 +1,4 @@
+import { MaskedAmount, useAmountsHidden } from "./AmountPrivacy.tsx";
 import { splitCurrencyParts } from "../../shared/index.ts";
 
 export interface CurrencyDisplayProps {
@@ -19,6 +20,7 @@ export function CurrencyDisplay({
   integerClassName = "text-ink",
   mutedClassName = "text-ink-soft",
 }: CurrencyDisplayProps) {
+  const hidden = useAmountsHidden();
   const { sign, symbol, integerPart, decimalPart } = splitCurrencyParts(cents);
 
   return (
@@ -26,6 +28,7 @@ export function CurrencyDisplay({
       data-testid={testId}
       className={`inline-flex items-baseline font-display font-extrabold tracking-[-0.035em] tabular-nums ${className}`.trim()}
     >
+      {hidden ? <MaskedAmount /> : <>
       <span className={`mr-1.5 text-[0.52em] font-bold ${mutedClassName}`}>
         {sign}
         {symbol}{" "}
@@ -34,6 +37,7 @@ export function CurrencyDisplay({
       <span className={`text-[0.63em] font-bold ${mutedClassName}`}>
         {decimalPart}
       </span>
+      </>}
     </span>
   );
 }

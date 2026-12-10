@@ -194,7 +194,9 @@ describe("Seam 2 · Autenticação (Cadastro Público e Modo Privado Opcional) e
       screen.getByRole("button", { name: /Preferências e conta/i }),
     );
     expect(screen.getByText("Carlos Lima")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await user.click(screen.getByRole("button", { name: /Fechar preferências/i }));
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Sair" }));
     await user.click(screen.getByRole("button", { name: /^Painel$/i }));
 
     await user.click(
@@ -365,10 +367,8 @@ describe("Seam 2 · Autenticação (Cadastro Público e Modo Privado Opcional) e
     });
 
     // Sai e entra novamente usando a nova senha
-    await user.click(
-      screen.getByRole("button", { name: /Preferências e conta/i }),
-    );
-    await user.click(screen.getByRole("button", { name: /Sair da conta/i }));
+    await user.click(screen.getByRole("button", { name: "Menu lateral" }));
+    await user.click(screen.getByRole("button", { name: "Sair" }));
     await user.click(screen.getByRole("button", { name: /^Painel$/i }));
     await user.type(screen.getByLabelText(/^E-mail/i), "ana@dindin.app");
     await user.type(screen.getByLabelText(/^Senha/i), "novaSenha99");

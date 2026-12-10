@@ -151,12 +151,12 @@ describe("Seam 2 · Sincronia de Tema PWA & Contenção Visual 390×844", () => 
     });
 
     await user.click(
-      screen.getByRole("button", { name: /Preferências e conta/i }),
+      screen.getByRole("button", { name: "Menu lateral" }),
     );
 
     await user.click(
       screen.getByRole("button", {
-        name: /Alternar para tema escuro \(Companion Noturno\)/i,
+        name: "Alternar para tema escuro",
       }),
     );
 
@@ -175,7 +175,7 @@ describe("Seam 2 · Sincronia de Tema PWA & Contenção Visual 390×844", () => 
 
     await user.click(
       screen.getByRole("button", {
-        name: /Alternar para tema claro \(Gelado Fosco\)/i,
+        name: "Alternar para tema claro",
       }),
     );
 

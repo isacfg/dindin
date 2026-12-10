@@ -1,5 +1,5 @@
-import { AlertCircle, Check, ChevronRight, Copy, Landmark, LogOut, Moon, Sun, Users, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { AlertCircle, Check, ChevronRight, Copy, Landmark, Users, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   MASCOT_FLAVORS,
   MASCOT_FLAVOR_IDS,
@@ -22,7 +22,6 @@ export interface PreferencesSheetProps {
   passkeys?: PasskeysClient;
   agentAuth?: boolean;
   mcp?: boolean;
-  isSigningOut?: boolean;
   errorMessage?: string | null;
   household?: Household | null;
   isHouseholdBusy?: boolean;
@@ -32,16 +31,13 @@ export interface PreferencesSheetProps {
   onCreateHousehold?: (name?: string) => Promise<void> | void;
   onJoinHousehold?: (inviteCode: string) => Promise<void> | void;
   onLeaveHousehold?: () => Promise<void> | void;
-  onSelectTheme: (theme: ThemeMode) => void;
   onSelectFlavor: (flavor: MascotFlavorId) => void;
-  onSignOut: () => void;
   onClose: () => void;
 }
 
 /**
  * Sheet de Preferências e Conta (UC-10 / UC-01 A3 / DESIGN.md).
- * Permite alternar entre Gelado Fosco (Claro) e Companion Noturno (Escuro),
- * personalizar entre os 10 Sabores oficiais do Dindin Bot e encerrar a sessão.
+ * Reúne a personalização do Dindin Bot e as configurações da conta.
  */
 export function PreferencesSheet({
   open,
@@ -53,7 +49,6 @@ export function PreferencesSheet({
   passkeys,
   agentAuth,
   mcp,
-  isSigningOut = false,
   errorMessage = null,
   household = null,
   isHouseholdBusy = false,
@@ -63,13 +58,16 @@ export function PreferencesSheet({
   onCreateHousehold,
   onJoinHousehold,
   onLeaveHousehold,
-  onSelectTheme,
   onSelectFlavor,
-  onSignOut,
   onClose,
 }: PreferencesSheetProps) {
   const [inviteCodeInput, setInviteCodeInput] = useState("");
   const [copiedCode, setCopiedCode] = useState(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (open) closeButton.current?.focus();
+  }, [open]);
 
   if (!open) {
     return null;
@@ -128,6 +126,7 @@ export function PreferencesSheet({
 
           <button
             type="button"
+            ref={closeButton}
             onClick={onClose}
             aria-label="Fechar preferências"
             className="dindin-card-frost inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink transition-opacity hover:opacity-85 active:scale-95"
@@ -145,90 +144,6 @@ export function PreferencesSheet({
             <span>{errorMessage}</span>
           </div>
         )}
-
-        {/* Seletor de tema Claro (Gelado Fosco) / Escuro (Companion Noturno) */}
-        <section className="mt-5">
-          <p className="text-[12px] font-semibold text-ink-muted">
-            Tema do app
-          </p>
-          <div className="mt-2 grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => onSelectTheme("light")}
-              aria-pressed={theme === "light"}
-              aria-label={
-                theme === "light"
-                  ? "Tema claro (Gelado Fosco)"
-                  : "Alternar para tema claro (Gelado Fosco)"
-              }
-              className={`flex items-center justify-between rounded-[14px] px-3.5 py-3 text-left transition-colors ${
-                theme === "light"
-                  ? "border-[1.5px] border-accent-limao bg-accent-limao-soft text-ink"
-                  : "dindin-card-frost text-ink hover:opacity-85"
-              }`}
-            >
-              <div>
-                <p className="text-[13px] font-semibold leading-tight text-ink">
-                  Claro
-                </p>
-                <p
-                  className={`mt-0.5 text-[11px] font-medium ${
-                    theme === "light"
-                      ? "text-accent-limao-text"
-                      : "text-ink-muted"
-                  }`}
-                >
-                  Gelado Fosco
-                </p>
-              </div>
-              <Sun
-                className={`h-4 w-4 shrink-0 ${
-                  theme === "light"
-                    ? "text-accent-limao-text"
-                    : "text-ink-muted"
-                }`}
-                strokeWidth={2}
-              />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onSelectTheme("dark")}
-              aria-pressed={theme === "dark"}
-              aria-label={
-                theme === "dark"
-                  ? "Tema escuro (Companion Noturno)"
-                  : "Alternar para tema escuro (Companion Noturno)"
-              }
-              className={`flex items-center justify-between rounded-[14px] px-3.5 py-3 text-left transition-colors ${
-                theme === "dark"
-                  ? "border-[1.5px] border-accent-limao bg-accent-limao-soft text-ink"
-                  : "dindin-card-frost text-ink hover:opacity-85"
-              }`}
-            >
-              <div>
-                <p className="text-[13px] font-semibold leading-tight text-ink">
-                  Escuro
-                </p>
-                <p
-                  className={`mt-0.5 text-[11px] font-medium ${
-                    theme === "dark"
-                      ? "text-accent-limao-text"
-                      : "text-ink-muted"
-                  }`}
-                >
-                  Companion Noturno
-                </p>
-              </div>
-              <Moon
-                className={`h-4 w-4 shrink-0 ${
-                  theme === "dark" ? "text-accent-limao-text" : "text-ink-muted"
-                }`}
-                strokeWidth={2}
-              />
-            </button>
-          </div>
-        </section>
 
         {isAuthenticated && passkeys && <PasskeysSettings client={passkeys} />}
         {isAuthenticated && agentAuth && <AgentsSettings mcp={mcp} />}
@@ -484,19 +399,6 @@ export function PreferencesSheet({
           </section>
         )}
 
-        {/* Ação de logout (visível quando autenticado) */}
-        {isAuthenticated && (
-          <button
-            type="button"
-            onClick={onSignOut}
-            disabled={isSigningOut}
-            aria-label="Sair da conta"
-            className="dindin-error-banner mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-[14px] px-4 text-[14px] font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
-          >
-            <LogOut className="h-4 w-4" strokeWidth={2} />
-            <span>{isSigningOut ? "Saindo..." : "Sair da conta"}</span>
-          </button>
-        )}
       </div>
     </div>
   );

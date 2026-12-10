@@ -1,3 +1,4 @@
+import { CurrencyText } from "../components/AmountPrivacy.tsx";
 import {
   Check,
   ChevronLeft,
@@ -10,7 +11,6 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import {
   CARD_COLORS,
   CATEGORY_FLAVORS,
-  formatCurrencyBRL,
   type Card,
   type Category,
   type CreateEntryRequest,
@@ -287,7 +287,7 @@ export function QuickAddScreen({
           }`}
         >
           <span>
-            Sobra após lançar: {formatCurrencyBRL(projectedSobraCents)}
+            Sobra após lançar: <CurrencyText cents={projectedSobraCents} />
           </span>
         </div>
       </section>

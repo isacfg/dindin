@@ -1,6 +1,6 @@
+import { CurrencyText } from "./AmountPrivacy.tsx";
 import {
   CATEGORY_FLAVORS,
-  formatCurrencyBRL,
   type CategoryBreakdownItem,
   type ThemeMode,
 } from "../../shared/index.ts";
@@ -127,7 +127,7 @@ export function InvoiceCategoryBreakdown({
               </div>
 
               <span className="shrink-0 font-semibold text-ink tabular-nums">
-                {formatCurrencyBRL(item.amountCents)}
+                <CurrencyText cents={item.amountCents} />
               </span>
             </button>
           );

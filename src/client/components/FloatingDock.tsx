@@ -1,6 +1,9 @@
-import { Home, LayoutGrid, ListChecks, Plus, Wallet } from "lucide-react";
+import { LayoutGrid, ListChecks, Plus, Wallet } from "lucide-react";
+import { useContext } from "react";
+import { SidebarMenu } from "./AppShell.tsx";
+import { SidebarActions } from "./SidebarActions.tsx";
 
-export type DockTab = "home" | "panel" | "income" | "payables";
+export type DockTab = "panel" | "income" | "payables";
 
 export interface FloatingDockProps {
   activeTab: DockTab;
@@ -13,9 +16,8 @@ export interface FloatingDockProps {
 const DOCK_TABS: readonly {
   id: DockTab;
   label: string;
-  Icon: typeof Home;
+  Icon: typeof LayoutGrid;
 }[] = [
-  { id: "home", label: "Início", Icon: Home },
   { id: "panel", label: "Painel", Icon: LayoutGrid },
   { id: "income", label: "Renda", Icon: Wallet },
   { id: "payables", label: "Contas a pagar", Icon: ListChecks },
@@ -31,12 +33,13 @@ export function FloatingDock({
   showPayables = false,
   quickAddLabel = "Novo lançamento",
 }: FloatingDockProps) {
+  const menu = useContext(SidebarMenu);
   return (
-    <div className="dindin-dock dindin-safe-bottom-dock shrink-0 px-[22px] pt-2 lg:border-r lg:border-border lg:bg-surface lg:px-4 lg:pt-8">
-      <div className="flex items-center gap-1.5 min-[390px]:gap-[10px] lg:flex-col lg:items-stretch lg:gap-6">
+    <div className="dindin-dock dindin-safe-bottom-dock shrink-0 px-3 lg:flex lg:flex-col pt-2 lg:border-r lg:border-border lg:bg-surface lg:px-4 lg:pt-8">
+      <div className="flex items-center gap-1.5 min-[390px]:gap-[10px] lg:h-full lg:flex-col lg:items-stretch lg:gap-4">
         <nav
           aria-label="Navegação principal"
-          className="dindin-card-bordered flex h-[54px] flex-1 items-center rounded-full p-[5px] lg:h-auto lg:flex-col lg:items-stretch lg:gap-1 lg:rounded-none lg:p-0"
+          className="dindin-card-bordered flex h-[54px] flex-1 items-center rounded-full p-[5px] lg:h-auto lg:flex-none lg:flex-col lg:items-stretch lg:gap-1 lg:rounded-none lg:p-0"
         >
           {DOCK_TABS.filter(tab => tab.id !== "payables" || showPayables).map(({ id, label, Icon }) => {
             const isActive = activeTab === id;
@@ -74,6 +77,7 @@ export function FloatingDock({
           <Plus className="h-[22px] w-[22px] lg:h-[18px] lg:w-[18px]" strokeWidth={2.4} />
           <span className="hidden lg:inline">{quickAddLabel}</span>
         </button>
+        {menu && <SidebarActions {...menu} />}
       </div>
     </div>
   );

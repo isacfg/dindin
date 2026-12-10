@@ -1,3 +1,4 @@
+import { CurrencyText } from "../components/AmountPrivacy.tsx";
 import {
   AlertCircle,
   Check,
@@ -14,12 +15,11 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   CARD_COLORS,
   CATEGORY_FLAVORS,
   formatCompetenciaShort,
-  formatCurrencyBRL,
   type Category,
   type Competencia,
   type Entry,
@@ -59,8 +59,6 @@ export interface PanelScreenProps {
   onRetry?: () => void;
   onPreviousCompetencia: () => void;
   onNextCompetencia: () => void;
-  onOpenPreferences?: () => void;
-  signOutAction?: ReactNode;
   onOpenIncome?: () => void;
   onCopyPreviousIncome?: () => Promise<void> | void;
   onOpenQuickAdd?: () => void;
@@ -132,8 +130,6 @@ export function PanelScreen({
   onRetry,
   onPreviousCompetencia,
   onNextCompetencia,
-  onOpenPreferences,
-  signOutAction,
   onOpenIncome,
   onCopyPreviousIncome,
   onOpenQuickAdd,
@@ -373,9 +369,7 @@ export function PanelScreen({
       onSelectTab(tab);
       return;
     }
-    if (tab === "home") {
-      onBackHome?.();
-    } else if (tab === "income") {
+    if (tab === "income") {
       onOpenIncome?.();
     }
   };
@@ -434,17 +428,10 @@ export function PanelScreen({
 
       {/* Cabeçalho: mini Dindin Bot + wordmark + seletor < Competência > */}
       <header className="mx-auto flex w-full max-w-[1240px] items-center justify-between px-[22px] pt-6 pb-2 lg:px-8 lg:pt-8 lg:pb-4">
-        <button
-          type="button"
-          onClick={onOpenPreferences}
-          aria-label="Preferências e conta"
-          className="flex items-center gap-2 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
-        >
+        <div className="flex items-center gap-2 py-1">
           <DindinBot flavor={mascotFlavor} theme={theme} size="mini" />
-          <span className={`font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink ${signOutAction ? "max-[369px]:hidden" : ""}`}>
-            dindin
-          </span>
-        </button>
+          <span className="font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink">dindin</span>
+        </div>
 
         <div className="flex items-center gap-1.5">
           {hasPluggyConnections && onSyncPluggy && (
@@ -488,7 +475,6 @@ export function PanelScreen({
               <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
             </button>
           </div>
-          {signOutAction}
         </div>
       </header>
 
@@ -559,7 +545,7 @@ export function PanelScreen({
 
               {(summary.pendingPayablesCents ?? 0) > 0 && (
                 <p className="mt-2 text-sm font-semibold text-ink-muted">
-                  Sobra prevista: {formatCurrencyBRL(summary.closing.projectedSobraCents)}
+                  Sobra prevista: <CurrencyText cents={summary.closing.projectedSobraCents} />
                 </p>
               )}
 
@@ -578,7 +564,7 @@ export function PanelScreen({
                     </span>
                     {summary.expenseCents > 0 && (
                       <span className="font-semibold text-ink-muted tabular-nums">
-                        Gastos: {formatCurrencyBRL(summary.expenseCents)}
+                        Gastos: <CurrencyText cents={summary.expenseCents} />
                       </span>
                     )}
                   </>
@@ -593,7 +579,7 @@ export function PanelScreen({
                     </span>
                     <span className="font-semibold text-[var(--dindin-error-text)] tabular-nums">
                       Excedido:{" "}
-                      {formatCurrencyBRL(Math.abs(summary.sobraCents))}
+                      <CurrencyText cents={Math.abs(summary.sobraCents)} />
                     </span>
                   </>
                 ) : (
@@ -606,7 +592,7 @@ export function PanelScreen({
                         : "categorias"}
                     </span>
                     <span className="font-semibold text-accent-limao-text tabular-nums">
-                      Livre: {formatCurrencyBRL(summary.sobraCents)}
+                      Livre: <CurrencyText cents={summary.sobraCents} />
                     </span>
                   </>
                 )}
@@ -625,7 +611,7 @@ export function PanelScreen({
                   <Pencil className="h-3.5 w-3.5 text-ink-soft" strokeWidth={2} />
                 </div>
                 <p className="mt-1 font-display text-[19px] font-bold tracking-[-0.02em] text-ink tabular-nums">
-                  {formatCurrencyBRL(summary.incomeCents)}
+                  <CurrencyText cents={summary.incomeCents} />
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                   {summary.incomeCount}{" "}
@@ -638,7 +624,7 @@ export function PanelScreen({
                   Você gastou
                 </p>
                 <p className="mt-1 font-display text-[19px] font-bold tracking-[-0.02em] text-ink tabular-nums">
-                  {formatCurrencyBRL(summary.expenseCents)}
+                  <CurrencyText cents={summary.expenseCents} />
                 </p>
                 <p className="mt-0.5 text-[11px] font-medium text-ink-muted">
                   {summary.expenseCount}{" "}
@@ -731,7 +717,7 @@ export function PanelScreen({
                             <div className="flex shrink-0 items-center gap-2">
                               <div className="text-right">
                                 <p className="text-[14px] font-semibold leading-tight text-ink tabular-nums">
-                                  {formatCurrencyBRL(amountCents)}
+                                  <CurrencyText cents={amountCents} />
                                 </p>
                                 <p className="mt-0.5 text-[11px] font-medium text-ink-muted tabular-nums">
                                   {percentOfExpenses}%
@@ -800,7 +786,7 @@ export function PanelScreen({
 
                                       <div className="flex shrink-0 flex-col items-end gap-0.5">
                                         <span className="text-[13px] font-semibold leading-tight text-ink tabular-nums">
-                                          {formatCurrencyBRL(entry.amountCents)}
+                                          <CurrencyText cents={entry.amountCents} />
                                         </span>
                                         {onUpdateEntry &&
                                           (isOutros ? (
@@ -862,7 +848,7 @@ export function PanelScreen({
                   <p className="mt-1.5 text-[13px] leading-[1.45] text-ink-muted">
                     {summary.incomeCount === 0
                       ? "Informe sua renda mensal ou toque no botão + para registrar seu primeiro gasto."
-                      : `Sua renda de ${formatCurrencyBRL(summary.incomeCents)} está livre. Toque no botão + para lançar seu primeiro gasto.`}
+                      : <>Sua renda de <CurrencyText cents={summary.incomeCents} /> está livre. Toque no botão + para lançar seu primeiro gasto.</>}
                   </p>
 
                   {summary.categories.length > 0 && (
@@ -907,7 +893,7 @@ export function PanelScreen({
                             </span>
                           </span>
                           <span className="tabular-nums">
-                            {formatCurrencyBRL(summary.previousMonthIncomeCents)}
+                            <CurrencyText cents={summary.previousMonthIncomeCents} />
                           </span>
                         </button>
                       </div>
@@ -989,7 +975,7 @@ export function PanelScreen({
 
                           <div className="flex shrink-0 items-center gap-2">
                             <span className="text-[14px] font-semibold text-ink tabular-nums">
-                              {formatCurrencyBRL(invoice.totalCents)}
+                              <CurrencyText cents={invoice.totalCents} />
                             </span>
                             {isExpanded ? (
                               <ChevronUp
@@ -1090,7 +1076,7 @@ export function PanelScreen({
                                         </div>
                                         <div className="flex shrink-0 flex-col items-end gap-1">
                                           <span className="font-semibold text-ink tabular-nums">
-                                            {formatCurrencyBRL(entry.amountCents)}
+                                            <CurrencyText cents={entry.amountCents} />
                                           </span>
                                           {canCategorize && isOutrosItem && (
                                             <span className="inline-flex items-center gap-1 rounded-full bg-accent-limao-soft px-2 py-0.5 text-[10px] font-semibold text-accent-limao-text">
@@ -1194,7 +1180,7 @@ export function PanelScreen({
                     cardNameById.get(categorizingEntry.cardId)
                       ? ` · ${cardNameById.get(categorizingEntry.cardId)}`
                       : ""}{" "}
-                    · {formatCurrencyBRL(categorizingEntry.amountCents)}
+                    · <CurrencyText cents={categorizingEntry.amountCents} />
                   </p>
                 </div>
                 <button

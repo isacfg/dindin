@@ -1,4 +1,3 @@
-import { LogOut } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MASCOT_FLAVOR_IDS,
@@ -83,6 +82,7 @@ import { PayablesScreen } from "./screens/PayablesScreen.tsx";
 import { QuickAddScreen } from "./screens/QuickAddScreen.tsx";
 
 const THEME_STORAGE_KEY = "dindin:theme";
+const AMOUNTS_HIDDEN_STORAGE_KEY = "dindin:amounts-hidden";
 const MASCOT_FLAVOR_STORAGE_KEY = "dindin:mascot-flavor";
 const DEMO_REFERENCE_DATE = new Date("2026-12-18T12:00:00.000Z");
 
@@ -214,6 +214,22 @@ export function App({
     applyThemeToDocument(initial);
     return initial;
   });
+
+  const [amountsHidden, setAmountsHidden] = useState(() => {
+    try {
+      return resolvedStorage?.getItem(AMOUNTS_HIDDEN_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      resolvedStorage?.setItem(AMOUNTS_HIDDEN_STORAGE_KEY, String(amountsHidden));
+    } catch {
+      // O modo de privacidade continua ativo nesta sessão.
+    }
+  }, [amountsHidden, resolvedStorage]);
 
   const [activeFlavor, setActiveFlavor] = useState<MascotFlavorId>(() =>
     readInitialMascotFlavor(resolvedStorage),
@@ -1221,9 +1237,7 @@ export function App({
   };
 
   const handleDockSelectTab = (tab: DockTab) => {
-    if (tab === "home") {
-      setScreen({ kind: "home" });
-    } else if (tab === "panel") {
+    if (tab === "panel") {
       setScreen({ kind: account ? "panel" : "demo" });
     } else if (tab === "income") {
       handleOpenIncome();
@@ -1529,24 +1543,18 @@ export function App({
     account?.user.email ||
     "Modo exemplo";
 
-  const signOutAction = account ? (
-    <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => void handleSignOut()}
-        disabled={signingOut}
-        className="dindin-card-frost inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-ink transition-opacity hover:opacity-85 disabled:opacity-60"
-      >
-        <LogOut aria-hidden="true" className="hidden size-3.5 min-[420px]:inline" strokeWidth={2} />
-        {signingOut ? "Saindo…" : "Sair"}
-      </button>
-      {signOutError && !preferencesOpen && (
-        <p role="alert" className="dindin-error-banner absolute top-full right-0 z-10 mt-2 w-56 rounded-[14px] px-3 py-2 text-sm font-medium">
-          {signOutError}
-        </p>
-      )}
-    </div>
-  ) : null;
+  const sidebarMenu = {
+    theme,
+    onToggleTheme: toggleTheme,
+    onToggleAmounts: () => setAmountsHidden(hidden => !hidden),
+    onOpenPreferences: () => {
+      setPreferencesError(null);
+      setPreferencesOpen(true);
+    },
+    onSignOut: account ? () => void handleSignOut() : undefined,
+    signingOut,
+    error: signOutError ?? (preferencesOpen ? null : preferencesError),
+  };
 
   const preferencesSheet = (
     <PreferencesSheet
@@ -1559,8 +1567,7 @@ export function App({
       passkeys={authCapabilities?.passkey ? resolvedAuthClient.passkeys : undefined}
       agentAuth={authCapabilities?.agentAuth}
       mcp={authCapabilities?.mcp}
-      isSigningOut={signingOut}
-      errorMessage={preferencesError ?? signOutError}
+      errorMessage={preferencesError}
       household={household}
       isHouseholdBusy={householdBusy}
       householdError={householdError}
@@ -1569,9 +1576,7 @@ export function App({
       onCreateHousehold={handleCreateHousehold}
       onJoinHousehold={handleJoinHousehold}
       onLeaveHousehold={handleLeaveHousehold}
-      onSelectTheme={handleSelectTheme}
       onSelectFlavor={handleSelectFlavor}
-      onSignOut={() => void handleSignOut()}
       onClose={() => {
         setPreferencesOpen(false);
         setPreferencesError(null);
@@ -1605,14 +1610,13 @@ export function App({
     : null;
 
   if (account && isAgentApproval) {
-    return <AppShell><AgentApprovalScreen /></AppShell>;
+    return <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}><AgentApprovalScreen /></AppShell>;
   }
 
   if (account && accessToken && screen.kind === "payables" && resolvedClient.payables) {
     return (
-      <AppShell>
+      <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}>
         <PayablesScreen
-          signOutAction={signOutAction}
           key={screen.receiving ? "receivables" : "payables"}
           api={resolvedClient.payables}
           receivables={resolvedClient.receivables}
@@ -1625,10 +1629,6 @@ export function App({
           today={getNow().toISOString().slice(0, 10)}
           onSelectTab={handleDockSelectTab}
           onMonthChange={setActiveCompetencia}
-          onOpenPreferences={() => {
-            setPreferencesError(null);
-            setPreferencesOpen(true);
-          }}
           onSaved={() => void refreshMonthSummary(accessToken, activeCompetencia)}
         />
         {openFinanceManager}
@@ -1646,7 +1646,7 @@ export function App({
     const activeCards =
       accountCards.length > 0 ? accountCards : ownSummaryCards;
     return (
-      <AppShell>
+      <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}>
         <QuickAddScreen
           categories={activeCategories}
           cards={activeCards}
@@ -1686,9 +1686,8 @@ export function App({
       accountCards.length > 0 ? accountCards : ownSummaryCards;
     if (screen.kind === "income") {
       return (
-        <AppShell>
+        <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}>
           <IncomeScreen
-            signOutAction={signOutAction}
             summary={monthSummary}
             cards={activeAuthCards}
             competencia={activeCompetencia}
@@ -1709,10 +1708,6 @@ export function App({
             onNextCompetencia={() =>
               setActiveCompetencia((prev) => shiftCompetencia(prev, 1))
             }
-            onOpenPreferences={() => {
-              setPreferencesError(null);
-              setPreferencesOpen(true);
-            }}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onOpenCards={handleOpenCards}
@@ -1787,9 +1782,8 @@ export function App({
     }
 
     return (
-      <AppShell>
+      <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}>
         <PanelScreen
-          signOutAction={signOutAction}
           summary={monthSummary}
           competencia={activeCompetencia}
           theme={theme}
@@ -1810,10 +1804,6 @@ export function App({
           onNextCompetencia={() =>
             setActiveCompetencia((prev) => shiftCompetencia(prev, 1))
           }
-          onOpenPreferences={() => {
-            setPreferencesError(null);
-            setPreferencesOpen(true);
-          }}
           onOpenIncome={handleOpenIncome}
           onCopyPreviousIncome={handleCopyPreviousIncome}
           onOpenQuickAdd={handleOpenQuickAdd}
@@ -1867,14 +1857,13 @@ export function App({
   }
 
   return (
-    <AppShell>
+    <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}>
       {screen.kind === "home" && (
         <HomeScreen
           theme={theme}
           mascotFlavor={activeFlavor}
           privateMode={!allowSignUp}
           isAuthenticated={Boolean(account)}
-          signOutAction={signOutAction}
           onToggleTheme={toggleTheme}
           onStartMonth={() =>
             account
@@ -1928,19 +1917,13 @@ export function App({
                   : prev,
               )
             }
-            onOpenPreferences={() => {
-              setPreferencesError(null);
-              setPreferencesOpen(true);
-            }}
             onOpenIncome={handleOpenIncome}
             onCopyPreviousIncome={handleCopyPreviousIncome}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onUpdateEntry={handleUpdateEntry}
             onSelectTab={(tab) => {
-              if (tab === "home") {
-                setScreen({ kind: "home" });
-              } else if (tab === "income") {
+              if (tab === "income") {
                 handleOpenIncome();
               }
             }}
@@ -2029,10 +2012,6 @@ export function App({
                   : prev,
               )
             }
-            onOpenPreferences={() => {
-              setPreferencesError(null);
-              setPreferencesOpen(true);
-            }}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenCategories={handleOpenCategories}
             onOpenCards={handleOpenCards}
@@ -2040,9 +2019,7 @@ export function App({
             pluggyConnectionsCount={pluggyConnections.length}
             onAddToInvoice={handleAddToInvoice}
             onSelectTab={(tab) => {
-              if (tab === "home") {
-                setScreen({ kind: "home" });
-              } else if (tab === "panel") {
+              if (tab === "panel") {
                 setScreen({ kind: "demo" });
               }
             }}

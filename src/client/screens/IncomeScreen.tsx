@@ -1,3 +1,4 @@
+import { AmountInput, CurrencyText } from "../components/AmountPrivacy.tsx";
 import { formatCentsForInput, parseBRLInputToCents } from "../../shared/currency.ts";
 import {
   AlertCircle,
@@ -18,12 +19,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   CARD_COLORS,
   CATEGORY_FLAVORS,
   formatCompetenciaShort,
-  formatCurrencyBRL,
   getCurrentCompetencia,
   type Card,
   type Category,
@@ -68,8 +68,6 @@ export interface IncomeScreenProps {
   onRetry?: () => void;
   onPreviousCompetencia: () => void;
   onNextCompetencia: () => void;
-  onOpenPreferences?: () => void;
-  signOutAction?: ReactNode;
   onOpenQuickAdd?: () => void;
   onOpenCategories?: () => void;
   onOpenCards?: () => void;
@@ -164,8 +162,6 @@ export function IncomeScreen({
   onRetry,
   onPreviousCompetencia,
   onNextCompetencia,
-  onOpenPreferences,
-  signOutAction,
   onOpenQuickAdd,
   onOpenCategories,
   onOpenCards,
@@ -470,9 +466,6 @@ export function IncomeScreen({
       onSelectTab(tab);
       return;
     }
-    if (tab === "home") {
-      onBackHome?.();
-    }
   };
 
   return (
@@ -519,17 +512,10 @@ export function IncomeScreen({
 
       {/* Cabeçalho: mini Dindin Bot + wordmark + seletor < Competência > */}
       <header className="mx-auto flex w-full max-w-[1240px] items-center justify-between px-[22px] pt-6 pb-2 lg:px-8 lg:pt-8 lg:pb-4">
-        <button
-          type="button"
-          onClick={onOpenPreferences}
-          aria-label="Preferências e conta"
-          className="flex items-center gap-2 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
-        >
+        <div className="flex items-center gap-2 py-1">
           <DindinBot flavor={mascotFlavor} theme={theme} size="mini" />
-          <span className={`font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink ${signOutAction ? "max-[369px]:hidden" : ""}`}>
-            dindin
-          </span>
-        </button>
+          <span className="font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink">dindin</span>
+        </div>
 
         <div className="flex items-center gap-1.5">
           <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
@@ -558,7 +544,6 @@ export function IncomeScreen({
               <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
             </button>
           </div>
-          {signOutAction}
         </div>
       </header>
 
@@ -688,7 +673,7 @@ export function IncomeScreen({
                             </p>
                           </div>
                           <span className="ml-3 shrink-0 text-[13px] font-semibold text-[#2CE08B] tabular-nums">
-                            {formatCurrencyBRL(entry.amountCents)}
+                            <CurrencyText cents={entry.amountCents} />
                           </span>
                         </button>
                       </li>
@@ -722,7 +707,7 @@ export function IncomeScreen({
                         </span>
                       </span>
                       <span className="tabular-nums">
-                        {formatCurrencyBRL(summary.previousMonthIncomeCents)}
+                        <CurrencyText cents={summary.previousMonthIncomeCents} />
                       </span>
                     </button>
                   ) : null}
@@ -766,7 +751,7 @@ export function IncomeScreen({
                     data-testid="closing-daily-average"
                     className="mt-1 font-display text-[14px] font-bold text-ink tabular-nums"
                   >
-                    {formatCurrencyBRL(summary.closing.dailyAverageCents)}
+                    <CurrencyText cents={summary.closing.dailyAverageCents} />
                   </p>
                 </div>
 
@@ -794,7 +779,7 @@ export function IncomeScreen({
                         : "text-accent-limao-text"
                     }`}
                   >
-                    {formatCurrencyBRL(summary.closing.projectedSobraCents)}
+                    <CurrencyText cents={summary.closing.projectedSobraCents} />
                   </p>
                 </div>
               </div>
@@ -866,7 +851,7 @@ export function IncomeScreen({
 
                           <div className="flex shrink-0 items-center gap-2">
                             <span className="text-[14px] font-semibold text-ink tabular-nums">
-                              {formatCurrencyBRL(invoice.totalCents)}
+                              <CurrencyText cents={invoice.totalCents} />
                             </span>
                             {isExpanded ? (
                               <ChevronUp
@@ -973,7 +958,7 @@ export function IncomeScreen({
                                             </p>
                                           </div>
                                           <span className="shrink-0 text-[13px] font-semibold text-ink tabular-nums">
-                                            {formatCurrencyBRL(entry.amountCents)}
+                                            <CurrencyText cents={entry.amountCents} />
                                           </span>
                                         </button>
                                       </li>
@@ -1041,7 +1026,7 @@ export function IncomeScreen({
                           </button>
                         ) : (
                           <span className="text-[13px] font-semibold text-ink-muted tabular-nums">
-                            {formatCurrencyBRL(0)}
+                            <CurrencyText cents={0} />
                           </span>
                         )}
                       </div>
@@ -1194,7 +1179,7 @@ export function IncomeScreen({
                             }`}
                           >
                             {entry.kind === "income" ? "+ " : ""}
-                            {formatCurrencyBRL(entry.amountCents)}
+                            <CurrencyText cents={entry.amountCents} />
                           </span>
                         </button>
                       </li>
@@ -1282,7 +1267,7 @@ export function IncomeScreen({
                                 </span>{" "}
                                 · {formatShortBrDate(entry.occurredOn)} ·{" "}
                                 <span className="tabular-nums">
-                                  {formatCurrencyBRL(entry.amountCents)}
+                                  <CurrencyText cents={entry.amountCents} />
                                 </span>
                               </p>
                             </button>
@@ -1430,9 +1415,8 @@ export function IncomeScreen({
                   Valor (R$)
                 </label>
                 <div className="dindin-auth-input flex h-[48px] items-center rounded-[14px] px-3.5">
-                  <input
+                  <AmountInput
                     id="income-modal-amount"
-                    type="text"
                     inputMode="decimal"
                     placeholder="Ex.: 4.600,00"
                     value={formAmount}
