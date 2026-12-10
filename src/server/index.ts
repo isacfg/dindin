@@ -1,7 +1,7 @@
 import { D1StorageAdapter } from "./adapters/d1.ts";
 import { HttpPluggyAdapter } from "./adapters/pluggy.ts";
 import { handleDindinMcp } from "./auth/mcp.ts";
-import { guardAgentRoute, handleAgentApprovalRequests } from "./auth/agents.ts";
+import { guardAgentRoute, useHostCapabilities } from "./auth/agents.ts";
 import { clearExpiredAuthCache, createAuthSecondaryStorage } from "./auth/secondary-storage.ts";
 import { createDindinAuth } from "./auth/better-auth.ts";
 import { createPasskeyInvites } from "./auth/passkey-invites.ts";
@@ -130,13 +130,7 @@ async function handleApi(request: Request, env: WorkerEnv, ctx: ExecutionContext
 
   if (mcp) return handleDindinMcp(request, origin, incoming => auth.handler(incoming));
   if (discovery && request.method === "GET") return Response.json(await auth.api.getAgentConfiguration());
-  if (authRoute) {
-    const approval = await handleAgentApprovalRequests(request, env.DB, async () => {
-      const session = await auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } });
-      return session?.user.id;
-    });
-    return approval ?? await guardAgentRoute(request) ?? await auth.handler(request);
-  }
+  if (authRoute) return await guardAgentRoute(request) ?? await auth.handler(await useHostCapabilities(request));
   const app = createWorkerApp(env, async (incoming) => {
     const session = await auth.api.getSession({ headers: incoming.headers, query: { disableRefresh: true } });
     return session ? { id: session.user.id, email: session.user.email, displayName: session.user.name } : null;

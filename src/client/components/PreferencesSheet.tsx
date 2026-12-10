@@ -22,7 +22,6 @@ export interface PreferencesSheetProps {
   passkeys?: PasskeysClient;
   agentAuth?: boolean;
   mcp?: boolean;
-  onConfirmPasskey?: () => Promise<unknown>;
   errorMessage?: string | null;
   household?: Household | null;
   isHouseholdBusy?: boolean;
@@ -50,7 +49,6 @@ export function PreferencesSheet({
   passkeys,
   agentAuth,
   mcp,
-  onConfirmPasskey,
   errorMessage = null,
   household = null,
   isHouseholdBusy = false,
@@ -148,7 +146,7 @@ export function PreferencesSheet({
         )}
 
         {isAuthenticated && passkeys && <PasskeysSettings client={passkeys} />}
-        {isAuthenticated && agentAuth && <AgentsSettings mcp={mcp} onConfirmPasskey={onConfirmPasskey} />}
+        {isAuthenticated && agentAuth && <AgentsSettings mcp={mcp} />}
 
         {/* Seletor dos 10 Sabores oficiais do Dindin Bot */}
         <section className="mt-5">

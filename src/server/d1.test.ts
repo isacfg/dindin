@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { D1StorageAdapter } from "./adapters/d1.ts";
 import { createDindinAuth } from "./auth/better-auth.ts";
 import { createAuthSecondaryStorage } from "./auth/secondary-storage.ts";
+import { agentTools } from "./auth/agent-tools.ts";
 import worker, { type WorkerEnv } from "./index.ts";
 
 const origin = "http://localhost:5173";
@@ -164,7 +165,7 @@ it("confere o vínculo do casal no D1 em leituras e gravações", async () => {
   expect(await partner.getEntryByIdForUsers([first, partnerId], entry.id)).toBeNull();
 });
 
-it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
+it("oferece passkeys e concede o catálogo ao dispositivo pareado", async () => {
   const cookie = await signIn(emails[0]!);
   const passkeys = await request("/api/auth/passkey/list-user-passkeys", cookie);
   expect(passkeys.status, await passkeys.clone().text()).toBe(200);
@@ -175,7 +176,7 @@ it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
 
   const host = await request("/api/auth/host/create", cookie, { name: "Robô de testes" });
   expect(host.status, await host.clone().text()).toBe(200);
-  const { enrollmentToken } = await host.json<{ enrollmentToken: string }>();
+  const { enrollmentToken, hostId } = await host.json<{ enrollmentToken: string; hostId: string }>();
   const key = await generateKeyPair("EdDSA", { extractable: true });
   const body = { token: enrollmentToken, public_key: await exportJWK(key.publicKey), name: "Muse" };
   const enroll = () => worker.fetch(new Request(`${origin}/api/auth/host/enroll`, {
@@ -188,6 +189,49 @@ it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
   expect(await enrolled.json()).toMatchObject({ name: "Muse", status: "active" });
   expect((await enroll()).ok).toBe(false);
 
+  const agentKey = await generateKeyPair("EdDSA", { extractable: true });
+  const register = async (hostKey: typeof key, issuer: string) => {
+    const token = await new SignJWT({ host_public_key: await exportJWK(hostKey.publicKey), agent_public_key: await exportJWK(agentKey.publicKey) })
+      .setProtectedHeader({ alg: "EdDSA", typ: "host+jwt" }).setIssuer(issuer).setSubject(issuer)
+      .setAudience(`${origin}/api/auth`).setIssuedAt().setExpirationTime("20s").setJti(crypto.randomUUID()).sign(hostKey.privateKey);
+    return worker.fetch(new Request(`${origin}/api/auth/agent/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "CF-Connecting-IP": "127.0.0.4" },
+      body: JSON.stringify({ name: "Muse", mode: "delegated", capabilities: ["list_payables"], force_approval: true }),
+    }), env, platform.ctx as unknown as ExecutionContext);
+  };
+  const unpaired = await generateKeyPair("EdDSA", { extractable: true });
+  expect((await register(unpaired, crypto.randomUUID())).ok).toBe(false);
+  const registered = await register(key, hostId);
+  expect(registered.status, await registered.clone().text()).toBe(200);
+  const agent = await registered.json<{ agent_id: string; agent_capability_grants: { capability: string; status: string }[]; status: string }>();
+  expect(agent.status).toBe("active");
+  expect(agent).not.toHaveProperty("approval");
+  expect(agent.agent_capability_grants.map(grant => grant.capability).sort()).toEqual(Object.keys(agentTools).sort());
+  expect(agent.agent_capability_grants.every(grant => grant.status === "active")).toBe(true);
+
+  const call = async (name: string, args: object) => {
+    const token = await new SignJWT({ capabilities: [name] })
+      .setProtectedHeader({ alg: "EdDSA", typ: "agent+jwt" }).setSubject(agent.agent_id)
+      .setAudience(`${origin}/api/auth/capability/execute`).setIssuedAt().setExpirationTime("20s")
+      .setJti(crypto.randomUUID()).sign(agentKey.privateKey);
+    const response = await worker.fetch(new Request(`${origin}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: args } }),
+    }), env, platform.ctx as unknown as ExecutionContext);
+    return response.json();
+  };
+  const newEntry = { description: "Reembolso de teste do Muse", debtor: "Lua", amountCents: 250, dueOn: "2025-03-01" };
+  expect(await call("create_receivable", newEntry)).toMatchObject({
+    result: { structuredContent: { result: { entry: { userId: userIds[0], description: newEntry.description } } } },
+  });
+  const other = await signIn(emails[1]!);
+  expect(await (await request("/api/receivables?month=2025-03", other)).json()).toEqual({ entries: [] });
+  expect((await request("/api/auth/host/revoke", other, { host_id: hostId })).ok).toBe(false);
+  expect((await request("/api/auth/host/revoke", cookie, { host_id: hostId })).ok).toBe(true);
+  expect(await call("list_payables", {})).toMatchObject({ result: { isError: true } });
+
   const listing = await request("/mcp", "", { jsonrpc: "2.0", id: 1, method: "tools/list" });
   expect(await listing.json()).toMatchObject({ result: { tools: expect.arrayContaining([{ name: "list_payables", description: expect.any(String), inputSchema: expect.any(Object), annotations: expect.any(Object) },
     expect.objectContaining({ name: "list_receivables", annotations: expect.objectContaining({ readOnlyHint: true }) }),
@@ -199,43 +243,38 @@ it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
   expect(await denied.json()).toMatchObject({ result: { isError: true } });
 }, 10_000);
 
-it("lista os pedidos de agente apenas para o titular e exige o código para aprovar", async () => {
-  const owner = await signIn(emails[0]!);
-  const other = await signIn(emails[1]!);
+it("migra o agente pendente de um dispositivo pareado sem reativar dispositivos revogados", async () => {
   const ownerId = userIds[0]!;
   const hostId = crypto.randomUUID();
+  const revokedHost = crypto.randomUUID();
   const agentId = crypto.randomUUID();
+  const revokedAgent = crypto.randomUUID();
   const approvalId = crypto.randomUUID();
-  const code = "ABCD-2345";
   const now = new Date().toISOString();
-  const expiry = new Date(Date.now() + 60_000).toISOString();
+  const key = await generateKeyPair("EdDSA", { extractable: true });
+  const publicKey = JSON.stringify(await exportJWK(key.publicKey));
+  const hostRow = 'insert into agentHost (id, userId, status, publicKey, createdAt, updatedAt) values (?, ?, ?, ?, ?, ?)';
+  const agentRow = "insert into agent (id, name, hostId, status, mode, publicKey, createdAt, updatedAt) values (?, ?, ?, 'pending', 'delegated', ?, ?, ?)";
   await env.DB.batch([
-    env.DB.prepare('insert into "agentHost" (id, "userId", status, "createdAt", "updatedAt") values (?, ?, ?, ?, ?)')
-      .bind(hostId, ownerId, "active", now, now),
-    env.DB.prepare('insert into "agent" (id, name, "userId", "hostId", status, mode, "publicKey", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(agentId, "Muse de teste", null, hostId, "pending", "delegated", "{}", now, now),
-    env.DB.prepare('insert into "agentCapabilityGrant" (id, "agentId", capability, status, "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), agentId, "list_receivables", "pending", now, now),
-    env.DB.prepare('insert into "approvalRequest" (id, method, "agentId", "hostId", "userId", capabilities, "userCodeHash", status, interval, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(approvalId, "device_authorization", agentId, hostId, null, "list_receivables", createHash("sha256").update(code).digest("base64url"), "pending", 5, expiry, now, now),
-    env.DB.prepare('insert into "approvalRequest" (id, method, "agentId", "hostId", capabilities, "userCodeHash", status, interval, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), "device_authorization", agentId, hostId, "list_receivables", "old-hash", "pending", 5, new Date(Date.now() - 60_000).toISOString(), now, now),
+    env.DB.prepare(hostRow).bind(hostId, ownerId, "active", publicKey, now, now),
+    env.DB.prepare(hostRow).bind(revokedHost, ownerId, "revoked", publicKey, now, now),
+    env.DB.prepare(agentRow).bind(agentId, "Muse anterior", hostId, publicKey, now, now),
+    env.DB.prepare(agentRow).bind(revokedAgent, "Muse revogado", revokedHost, publicKey, now, now),
+    env.DB.prepare('insert into approvalRequest (id, method, agentId, hostId, status, interval, expiresAt, createdAt, updatedAt) values (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(approvalId, "device_authorization", agentId, hostId, "pending", 5, now, now, now),
   ]);
-  const list = (cookie?: string) => request("/api/auth/agent/pending-approvals", cookie);
-  expect((await list()).status).toBe(401);
-  expect(await (await list(other)).json()).toEqual({ requests: [] });
-  const pending = await (await list(owner)).json<{ requests: object[] }>();
-  expect(pending.requests).toHaveLength(1);
-  expect(pending.requests[0]).toMatchObject({ agent_id: agentId, agent_name: "Muse de teste", capabilities: ["list_receivables"] });
-  expect(pending.requests[0]).not.toHaveProperty("user_code");
-  const approve = (cookie: string, userCode: string) => request("/api/auth/agent/approve-capability", cookie, {
-    approval_id: approvalId, user_code: userCode, action: "approve", capabilities: ["list_receivables"], ttl: 3600,
-  });
-  expect((await approve(other, code)).status).toBe(404);
-  expect((await approve(owner, "ABCD-0000")).status).toBe(403);
-  const approved = await approve(owner, code);
-  expect(approved.status, await approved.clone().text()).toBe(200);
-  expect(await (await list(owner)).json()).toEqual({ requests: [] });
+
+  const sql = await readFile(new URL("../../migrations/0005_full_agent_access.sql", import.meta.url), "utf8");
+  await env.DB.batch(unstable_splitSqlQuery(sql).map(statement => env.DB.prepare(statement)));
+
+  expect(await env.DB.prepare("select status, userId, expiresAt from agent where id = ?").bind(agentId).first())
+    .toEqual({ status: "active", userId: ownerId, expiresAt: null });
+  expect(await env.DB.prepare("select status from agent where id = ?").bind(revokedAgent).first("status")).toBe("pending");
+  expect(await env.DB.prepare("select status from approvalRequest where id = ?").bind(approvalId).first("status")).toBe("approved");
+  const { results } = await env.DB.prepare("select capability from agentCapabilityGrant where agentId = ? and status = 'active'")
+    .bind(agentId).all<{ capability: string }>();
+  expect(results.map(row => row.capability).sort()).toEqual(Object.keys(agentTools).sort());
+  expect((await request("/api/auth/agent/pending-approvals", await signIn(emails[0]!))).status).toBe(404);
 }, 10_000);
 
 it("reserva um identificador de token de agente apenas uma vez em chamadas concorrentes", async () => {

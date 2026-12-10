@@ -31,7 +31,7 @@ export async function handleDindinMcp(
 
   const server = new Server({ name: "dindin", version: "0.1.0" }, {
     capabilities: { tools: {} },
-    instructions: "O catálogo é público. Cada chamada de ferramenta requer um JWT único de um agente delegado e a permissão aprovada para a ferramenta.",
+    instructions: "O catálogo é público. Cada chamada de ferramenta requer um JWT único de um agente delegado e um dispositivo pareado à conta.",
   });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
@@ -48,7 +48,7 @@ export async function handleDindinMcp(
       body: JSON.stringify({ capability: params.name, arguments: params.arguments ?? {} }),
     }));
     if (response.status === 401) return toolError("Token de agente inválido, expirado ou já utilizado.");
-    if (response.status === 403) return toolError("A conta ainda precisa conceder a permissão para esta ferramenta.");
+    if (response.status === 403) return toolError("Confira se o dispositivo continua pareado e se a ferramenta está no escopo do token.");
     const parsed = responseSchema.safeParse(await response.json().catch(() => null));
     if (!response.ok || !parsed.success || parsed.data.data === undefined) {
       return toolError(response.status < 500 && parsed.success && parsed.data.message

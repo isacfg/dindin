@@ -40,6 +40,7 @@ import {
   type ApiClient,
 } from "./adapters/http.ts";
 import { AppShell } from "./components/AppShell.tsx";
+import { DindinBot } from "./components/DindinBot.tsx";
 import { CardsManager } from "./components/CardsManager.tsx";
 import {
   CategoriesManager,
@@ -77,10 +78,10 @@ import { AuthScreen, type AuthScreenMode } from "./screens/AuthScreen.tsx";
 import { HomeScreen } from "./screens/HomeScreen.tsx";
 import { IncomeScreen } from "./screens/IncomeScreen.tsx";
 import { PanelScreen } from "./screens/PanelScreen.tsx";
-import { AgentApprovalScreen } from "./screens/AgentApprovalScreen.tsx";
 import { PayablesScreen } from "./screens/PayablesScreen.tsx";
 import { QuickAddScreen } from "./screens/QuickAddScreen.tsx";
 
+const SESSION_HINT_KEY = "dindin:session-hint";
 const THEME_STORAGE_KEY = "dindin:theme";
 const AMOUNTS_HIDDEN_STORAGE_KEY = "dindin:amounts-hidden";
 const MASCOT_FLAVOR_STORAGE_KEY = "dindin:mascot-flavor";
@@ -234,14 +235,21 @@ export function App({
   const [activeFlavor, setActiveFlavor] = useState<MascotFlavorId>(() =>
     readInitialMascotFlavor(resolvedStorage),
   );
-  const isAgentApproval = typeof window !== "undefined" && window.location.pathname === "/device/capabilities";
   const [inviteToken, setInviteToken] = useState<string | null>(() =>
     typeof window !== "undefined" && window.location.pathname === "/ativar-passkey"
       ? new URLSearchParams(window.location.hash.slice(1)).get("convite") ?? ""
       : null,
   );
+  const [restoringSession, setRestoringSession] = useState(() => {
+    try {
+      return resolvedStorage?.getItem(SESSION_HINT_KEY) === "true" && inviteToken === null;
+    } catch {
+      return false;
+    }
+  });
+  const prefetchOnRestore = useRef(restoringSession);
   const [screen, setScreen] = useState<AppScreen>(() =>
-    isAgentApproval || inviteToken !== null ? { kind: "auth", mode: "login" } : { kind: "home" },
+    inviteToken !== null ? { kind: "auth", mode: "login" } : { kind: "home" },
   );
   const clearPasskeyInvite = () => {
     if (inviteToken === null) return;
@@ -309,6 +317,7 @@ export function App({
   const hydratingRef = useRef<{ token: string; promise: Promise<void> } | null>(
     null,
   );
+  const prefetchedMonthRef = useRef<{ token: string; month: Competencia; summary: Promise<MonthSummaryResponse> } | null>(null);
   const profilePatchSeqRef = useRef(0);
   const themeRef = useRef(theme);
   const activeFlavorRef = useRef(activeFlavor);
@@ -348,6 +357,13 @@ export function App({
     (options?: { resetFlavor?: boolean }) => {
       hydratedTokenRef.current = null;
       hydratingRef.current = null;
+      prefetchedMonthRef.current = null;
+      prefetchOnRestore.current = false;
+      try {
+        resolvedStorage?.removeItem(SESSION_HINT_KEY);
+      } catch {
+        // O navegador pode estar com o armazenamento indisponível.
+      }
       setAccessToken(null);
       setAccount(null);
       setHousehold(null);
@@ -381,7 +397,7 @@ export function App({
         setActiveFlavor("limao");
       }
     },
-    [],
+    [resolvedStorage],
   );
 
   const hydrateAuthenticatedSession = useCallback(
@@ -399,6 +415,13 @@ export function App({
       }
 
       const wasUnauthenticated = hydratedTokenRef.current === null;
+      const month = getCurrentCompetencia(getNow());
+      if (wasUnauthenticated && prefetchOnRestore.current && !options) {
+        prefetchOnRestore.current = false;
+        const summary = resolvedClient.getMonthSummary(session.accessToken, month, "all");
+        void summary.catch(() => {});
+        prefetchedMonthRef.current = { token: session.accessToken, month, summary };
+      }
       const promise = (async () => {
         try {
           const me = options?.isSignUp
@@ -407,19 +430,7 @@ export function App({
                 options.displayName ?? session.user.displayName,
               )
             : await resolvedClient.getMe(session.accessToken);
-          const [householdRes, pluggyConnRes, pluggyRulesRes] = await Promise.all(
-            [
-              resolvedClient
-                .getHousehold(session.accessToken)
-                .catch(() => ({ household: null })),
-              resolvedClient
-                .listPluggyConnections(session.accessToken)
-                .catch(() => ({ connections: [] })),
-              resolvedClient
-                .listPluggyRules(session.accessToken)
-                .catch(() => ({ rules: [] })),
-            ],
-          );
+          if (hydratingRef.current?.token !== session.accessToken) return;
 
           let resolvedAccount = me;
           if (options?.isSignUp) {
@@ -447,18 +458,20 @@ export function App({
             setActiveFlavor(me.profile.mascotFlavor);
           }
 
+          if (hydratingRef.current?.token !== session.accessToken) return;
           hydratedTokenRef.current = session.accessToken;
+          try {
+            resolvedStorage?.setItem(SESSION_HINT_KEY, "true");
+          } catch {
+            // A sessão continua válida pelo cookie.
+          }
           setAccessToken(session.accessToken);
           setAccount(resolvedAccount);
-          setHousehold(householdRes.household);
-          setHouseholdError(null);
-          setPluggyConnections(pluggyConnRes.connections);
-          setPluggyRules(pluggyRulesRes.rules);
-          setPluggyError(null);
-          setPluggyLastSyncResult(null);
-          setOwnerScope("all");
+          setRestoringSession(false);
           if (wasUnauthenticated || options !== undefined) {
-            setActiveCompetencia(getCurrentCompetencia(getNow()));
+            setSummaryLoading(true);
+            setOwnerScope("all");
+            setActiveCompetencia(month);
             setPreferencesOpen(false);
             setScreen({ kind: "panel" });
           }
@@ -482,7 +495,7 @@ export function App({
       hydratingRef.current = { token: session.accessToken, promise };
       return promise;
     },
-    [resolvedClient, resolvedAuthClient, getNow, clearAuthenticatedState],
+    [resolvedClient, resolvedAuthClient, getNow, clearAuthenticatedState, resolvedStorage],
   );
 
   useEffect(() => {
@@ -507,7 +520,10 @@ export function App({
         return undefined;
       })
       .catch(() => {
-        // Falha silenciosa na restauração inicial; usuário permanece deslogado.
+        // Fluxos interativos mostram falhas de autenticação na tela de login.
+      })
+      .finally(() => {
+        if (active) setRestoringSession(false);
       });
 
     const unsubscribe = resolvedAuthClient.onAuthStateChange((session) => {
@@ -544,6 +560,26 @@ export function App({
       unsubscribeRecovery?.();
     };
   }, [resolvedAuthClient, hydrateAuthenticatedSession, clearAuthenticatedState]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let active = true;
+
+    void resolvedClient.getHousehold(accessToken).then(
+      result => { if (active) setHousehold(result.household); },
+      () => {},
+    );
+    void resolvedClient.listPluggyConnections(accessToken).then(
+      result => { if (active) setPluggyConnections(result.connections); },
+      () => {},
+    );
+    void resolvedClient.listPluggyRules(accessToken).then(
+      result => { if (active) setPluggyRules(result.rules); },
+      () => {},
+    );
+
+    return () => { active = false; };
+  }, [accessToken, resolvedClient]);
 
   const accountUserId = account?.user.id ?? null;
 
@@ -624,8 +660,12 @@ export function App({
     setSummaryLoading(true);
     setSummaryError(null);
 
-    resolvedClient
-      .getMonthSummary(accessToken, activeCompetencia, ownerScope)
+    const prefetched = prefetchedMonthRef.current;
+    prefetchedMonthRef.current = null;
+    const summaryRequest = prefetched?.token === accessToken && prefetched.month === activeCompetencia && ownerScope === "all"
+      ? prefetched.summary
+      : resolvedClient.getMonthSummary(accessToken, activeCompetencia, ownerScope);
+    summaryRequest
       .then((summary) => {
         if (!cancelled) {
           setMonthSummary(summary);
@@ -1567,7 +1607,6 @@ export function App({
       passkeys={authCapabilities?.passkey ? resolvedAuthClient.passkeys : undefined}
       agentAuth={authCapabilities?.agentAuth}
       mcp={authCapabilities?.mcp}
-      onConfirmPasskey={resolvedAuthClient.signInWithPasskey}
       errorMessage={preferencesError}
       household={household}
       isHouseholdBusy={householdBusy}
@@ -1610,8 +1649,15 @@ export function App({
     ? <PasskeySetup key={account.user.id} accountId={account.user.id} client={resolvedAuthClient.passkeys} />
     : null;
 
-  if (account && isAgentApproval) {
-    return <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}><AgentApprovalScreen onConfirmPasskey={resolvedAuthClient.signInWithPasskey} /></AppShell>;
+  if (restoringSession && !account && screen.kind === "home") {
+    return (
+      <AppShell amountsHidden={amountsHidden}>
+        <div role="status" className="m-auto flex flex-col items-center gap-3 text-sm text-ink-muted">
+          <DindinBot flavor={activeFlavor} theme={theme} size="compact" />
+          Abrindo o painel…
+        </div>
+      </AppShell>
+    );
   }
 
   if (account && accessToken && screen.kind === "payables" && resolvedClient.payables) {

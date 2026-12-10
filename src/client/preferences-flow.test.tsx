@@ -634,35 +634,71 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     expect(within(table).getByRole("button", { name: "Editar recebimento de Parte do foguete" })).toHaveTextContent("06/12/2026");
   });
 
-  it("revisa um pedido de agente nas preferências e confirma com passkey quando solicitado", async () => {
+  it("restaura o painel e carrega o mês sem esperar consultas secundárias", async () => {
+    const { apiClient, authClient, storage } = await createSeededHarness();
+    await authClient.signInWithEmail({ email: "ana@dindin.app", password: "segredo123" });
+    storage.setItem("dindin:session-hint", "true");
+    let resolveProfile!: () => void;
+    let resolveSecondary!: () => void;
+    const profile = new Promise<void>(resolve => { resolveProfile = resolve; });
+    const secondary = new Promise<void>(resolve => { resolveSecondary = resolve; });
+    const getMonthSummary = vi.fn(apiClient.getMonthSummary);
+    const getHousehold = vi.fn(async () => {
+      await secondary;
+      return { household: null };
+    });
+    const deferredClient: ApiClient = {
+      ...apiClient,
+      getMonthSummary,
+      getHousehold,
+      async getMe(token) {
+        await profile;
+        return apiClient.getMe(token);
+      },
+      async listPluggyConnections() {
+        await secondary;
+        return { connections: [] };
+      },
+      async listPluggyRules() {
+        await secondary;
+        return { rules: [] };
+      },
+    };
+
+    render(<App apiClient={deferredClient} authClient={authClient} storage={storage} now={() => FIXED_NOW} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Abrindo o painel");
+    await waitFor(() => expect(getMonthSummary).toHaveBeenCalledOnce());
+    expect(getHousehold).not.toHaveBeenCalled();
+
+    resolveProfile();
+    try {
+      expect(await screen.findByTestId("panel-sobra-value")).toHaveTextContent("R$ 3.650,00");
+      expect(getHousehold).toHaveBeenCalledOnce();
+      expect(getMonthSummary).toHaveBeenCalledOnce();
+    } finally {
+      resolveSecondary();
+    }
+  });
+
+  it("mostra o dispositivo pareado e permite revogar todo o acesso pelo menu", async () => {
     const user = userEvent.setup();
-    const confirmPasskey = vi.fn(async () => {});
-    const approvals: unknown[] = [];
+    const revoke = vi.fn(async () => Response.json({ status: "revoked" }));
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/auth/agent/list?status=active") return Response.json({ agents: [] });
-      if (url === "/api/auth/agent/pending-approvals") return Response.json({ requests: approvals.length > 1 ? [] : [{
-        approval_id: "approval", agent_id: "muse", agent_name: "Muse", capabilities: ["list_receivables", "create_receivable"], expires_in: 60,
-      }] });
-      if (url === "/api/auth/agent/approve-capability") {
-        approvals.push(JSON.parse(String(init?.body)));
-        return approvals.length === 1
-          ? Response.json({ error: "fresh_session_required" }, { status: 403 })
-          : Response.json({ status: "approved" });
+      if (url === "/api/auth/host/list") return Response.json({ hosts: [{ id: "muse", name: "Muse", status: "active" }] });
+      if (url === "/api/auth/host/revoke") {
+        expect(JSON.parse(String(init?.body))).toEqual({ host_id: "muse" });
+        return revoke();
       }
       throw new Error(`Rota inesperada ${url}`);
     }));
 
     try {
-      render(<AgentsSettings onConfirmPasskey={confirmPasskey} />);
-      await user.click(await screen.findByRole("button", { name: "Revisar pedido" }));
-      await user.click(screen.getByRole("checkbox", { name: "Consultar contas a receber" }));
-      expect(screen.getByRole("button", { name: "Aprovar permissões" })).toBeDisabled();
-      await user.type(screen.getByRole("textbox", { name: "Código de aprovação fornecido pelo agente" }), "ABCD-2345");
-      await user.click(screen.getByRole("button", { name: "Aprovar permissões" }));
-      await user.click(await screen.findByRole("button", { name: "Confirmar com passkey" }));
-      expect(await screen.findByRole("status")).toHaveTextContent("Permissões concedidas.");
-      expect(confirmPasskey).toHaveBeenCalledOnce();
-      expect(approvals[1]).toMatchObject({ approval_id: "approval", user_code: "ABCD-2345", capabilities: ["list_receivables"] });
+      render(<AgentsSettings mcp />);
+      expect(await screen.findByText("Muse")).toBeInTheDocument();
+      expect(screen.queryByText("Pedidos de acesso")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Revogar dispositivo" }));
+      await waitFor(() => expect(screen.queryByText("Muse")).not.toBeInTheDocument());
+      expect(revoke).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllGlobals();
     }

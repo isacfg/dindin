@@ -70,24 +70,24 @@ npm run dev
 
 1. Na sua conta, abra **Preferências e conta → Agentes da minha conta**. Dê um nome ao dispositivo do agente e selecione **Gerar código de pareamento**.
 2. Configure o agente para descobrir o serviço em `/.well-known/agent-configuration` na origem do dindin. Use o código de uso único para parear a chave pública do dispositivo em `/api/auth/host/enroll`. [Protocolo Agent Auth e configuração do cliente](https://better-auth.com/docs/plugins/agent-auth)
-3. Depois que o agente solicitar acesso, abra **Preferências e conta → Agentes da minha conta → Pedidos de acesso**, ou abra o link fornecido pelo agente. Selecione as permissões, use o código fornecido pelo agente e confirme com a passkey se o DinDin pedir.
-4. Para interromper o acesso, volte a **Agentes da minha conta** e selecione **Revogar**.
+3. Conecte o agente ao DinDin. O pareamento concede todas as ferramentas MCP disponíveis para a conta titular.
+4. Para interromper o acesso, volte a **Agentes da minha conta** e selecione **Revogar dispositivo**.
 
-As permissões disponíveis cobrem consultas, configurações, classificação por descrição e registro de contas pendentes. Os agentes ficam vinculados à conta que aprovou o acesso. Cada chamada usa um token assinado de curta duração. As permissões concedidas pela tela expiram em uma hora.
+As permissões disponíveis cobrem consultas, configurações, classificação por descrição e registro de contas pendentes. Os agentes ficam vinculados à conta que pareou o dispositivo. Cada chamada usa um token assinado de curta duração. O acesso do dispositivo permanece ativo até a revogação.
 
 ## Conecte um cliente MCP
 
-Abra **Preferências e conta → Agentes da minha conta → Conectar via MCP** e copie a configuração. A ponte oficial do Agent Auth usa MCP via stdio, guarda a chave do agente no cliente e gera um token por chamada. Configure `AGENT_AUTH_ENCRYPTION_KEY` no ambiente do cliente para criptografar as chaves locais. Na ponte, rode `discover_provider` com a origem do DinDin, depois `enroll_host` com o código de uso único. O campo `name` do pareamento é opcional e serve para renomear o dispositivo. Em seguida, rode `connect_agent` com as ferramentas desejadas e aprove o acesso no link retornado. [Ponte MCP oficial do Agent Auth](https://github.com/better-auth/agent-auth)
+Abra **Preferências e conta → Agentes da minha conta → Conectar via MCP** e copie a configuração. A ponte oficial do Agent Auth usa MCP via stdio, guarda a chave do agente no cliente e gera um token por chamada. Configure `AGENT_AUTH_ENCRYPTION_KEY` no ambiente do cliente para criptografar as chaves locais. Na ponte, rode `discover_provider` com a origem do DinDin, depois `enroll_host` com o código de uso único. O campo `name` do pareamento é opcional e serve para renomear o dispositivo. Em seguida, rode `connect_agent` para registrar o agente. [Ponte MCP oficial do Agent Auth](https://github.com/better-auth/agent-auth)
 
 Clientes que já assinam tokens do Agent Auth também podem usar o endpoint HTTP `/mcp`. O catálogo de ferramentas é público. Para chamar uma ferramenta, envie um JWT novo no cabeçalho `Authorization: Bearer …`, com a audiência `default_location` publicada em `/.well-known/agent-configuration` e com a ferramenta no escopo. Autenticação por cookie e OAuth genérico do cliente MCP não substituem o pareamento do Agent Auth. [Transporte Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
-As ferramentas cobrem competências, lançamentos, faturas, recorrências, contas a pagar e a receber, categorias, cartões, reservas, conexões bancárias e regras automáticas. O resumo do casal continua sujeito às permissões do titular. Aprove as ferramentas de configuração separadamente para editar preferências, categorias, cartões, reservas, conexões e regras. A lista de conexões apresenta os campos visíveis no app e exige a permissão de consulta do Open Finance. O MCP mantém fora do catálogo as credenciais bancárias, as chaves de acesso e as operações de pagamento.
+As ferramentas cobrem competências, lançamentos, faturas, recorrências, contas a pagar e a receber, categorias, cartões, reservas, conexões bancárias e regras automáticas. O resumo do casal continua sujeito às permissões do titular. A lista de conexões apresenta os campos visíveis no app. O MCP mantém fora do catálogo as credenciais bancárias, as chaves de acesso e as operações de pagamento.
 
 ### Contas e compras divididas pelo MCP
 
 - `list_payables` lista as contas a pagar. A resposta inclui `fixedExpenses` com as despesas recorrentes do mês consultado. Quando o mês é omitido, a lista cobre todas as contas a pagar e os fixos do mês atual.
-- `list_receivables` lista as contas a receber com devedor, vencimento e data de recebimento. O filtro opcional `month` usa o vencimento no formato `YYYY-MM`. Aprove essa permissão no pareamento.
-- `create_receivable` registra uma pendência para cada devedor. Informe `description`, `debtor`, `amountCents` em centavos, `dueOn` em `YYYY-MM-DD` e, se precisar, `note`. Aprove essa permissão separadamente.
+- `list_receivables` lista as contas a receber com devedor, vencimento e data de recebimento. O filtro opcional `month` usa o vencimento no formato `YYYY-MM`.
+- `create_receivable` registra uma pendência para cada devedor. Informe `description`, `debtor`, `amountCents` em centavos, `dueOn` em `YYYY-MM-DD` e, se precisar, `note`.
 - Para compras divididas, confira os lançamentos existentes e mostre a proposta ao titular antes de registrar. Quando só a parte do titular estiver em Contas a pagar, deixe os reembolsos em **Só controle**. Na tabela, marque **Recebido** quando o dinheiro entrar. Use **Somar ao saldo** quando a despesa integral tiver entrado no orçamento e o crédito ainda não estiver lançado no banco ou manualmente.
 
 ## Conecte os bancos pelo Meu Pluggy
