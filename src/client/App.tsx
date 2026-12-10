@@ -295,9 +295,11 @@ export function App({
   const themeRef = useRef(theme);
   const activeFlavorRef = useRef(activeFlavor);
   const screenRef = useRef(screen);
+  const hasPasskeyInvite = useRef(inviteToken !== null);
   themeRef.current = theme;
   activeFlavorRef.current = activeFlavor;
   screenRef.current = screen;
+  hasPasskeyInvite.current = inviteToken !== null;
 
   useEffect(() => {
     if (!syncToast || syncToast.tone !== "ok") {
@@ -509,7 +511,7 @@ export function App({
       inPasswordRecovery = false;
       if (
         screenRef.current.kind === "auth" &&
-        screenRef.current.mode === "signup"
+        (screenRef.current.mode === "signup" || hasPasskeyInvite.current)
       ) {
         return;
       }
