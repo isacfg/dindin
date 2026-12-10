@@ -51,7 +51,7 @@ dindin/
 │   └── shared/              # Contratos Zod, tipos de domínio e cálculos puros (Sobra, Tubo de Sobra, faturas)
 ├── migrations/             # Tabelas D1 de autenticação e finanças
 ├── capacitor.config.ts      # Configuração opcional de build Android
-├── wrangler.jsonc           # Configuração do Cloudflare Worker + Static Assets (+ Cron Triggers)
+├── cloudflare.config.ts    # Worker, arquivos estáticos, D1 e Cron Trigger
 └── vite.config.ts           # Integração Vite + @cloudflare/vite-plugin
 ```
 

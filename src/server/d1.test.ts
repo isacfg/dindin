@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { getPlatformProxy, unstable_splitSqlQuery, type PlatformProxy } from "wrangler";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -16,7 +17,12 @@ let env: WorkerEnv;
 let userIds: string[];
 
 beforeAll(async () => {
-  platform = await getPlatformProxy<WorkerEnv>({ persist: false, remoteBindings: false, envFiles: [] });
+  platform = await getPlatformProxy<WorkerEnv>({
+    configPath: fileURLToPath(new URL("./test/wrangler.jsonc", import.meta.url)),
+    persist: false,
+    remoteBindings: false,
+    envFiles: [],
+  });
   env = { DB: platform.env.DB, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret, ALLOWED_EMAILS: emails.join(",") };
   for (const name of ["0001_auth", "0002_finances"]) {
     const sql = await readFile(new URL(`../../migrations/${name}.sql`, import.meta.url), "utf8");

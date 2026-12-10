@@ -4,22 +4,27 @@ O Cloudflare Worker serve o frontend, a API e o MCP. O D1 guarda as contas e os 
 
 ## Prepare o D1
 
-Use Node.js 20.19 ou Node.js 22.12 em diante. Instale as dependências com `npm ci`.
+Use Node.js 24.22.0. Instale as dependências com `npm ci`.
 
 ```bash
-npx wrangler login
-npx wrangler d1 create dindin
+npx cf auth login
+npx cf d1 create --name dindin
 ```
 
-Copie o `database_id` retornado para o binding `DB` de [`wrangler.jsonc`](../wrangler.jsonc). Aplique as migrações do Better Auth e dos registros financeiros.
+Defina `DINDIN_D1_DATABASE_ID` com o UUID que o comando retornou. O [arquivo de configuração](../cloudflare.config.ts) lê esse valor para vincular o Worker ao mesmo banco em que as migrações são aplicadas. [Migrações D1](https://developers.cloudflare.com/d1/reference/migrations/)
 
-```bash
-npx wrangler d1 migrations apply DB --remote
-```
+## Configure o GitHub Actions
+
+O GitHub Actions roda o typecheck, os testes e uma simulação de deploy em pull requests. Cada push para `production` passa pelos mesmos testes, aplica as migrações remotas e publica o build aprovado. [Cloudflare CLI no CI](https://developers.cloudflare.com/cf/ci/)
+
+1. Adicione `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` aos segredos de Actions. Restrinja o token à conta de destino. Autorize a edição de Workers e D1.
+2. Adicione `DINDIN_D1_DATABASE_ID` às variáveis de Actions com o UUID do banco de produção.
+3. Adicione `DINDIN_PUBLIC_URL` com a origem HTTPS do Worker para verificar a API após cada publicação. Para disponibilizar o formulário de cadastro por e-mail, adicione `VITE_ALLOW_SIGNUP=true` às variáveis antes de publicar.
+4. Envie a branch `production` para o repositório. Abra a aba **Actions** para ver o resultado do deploy.
 
 ## Configure o acesso
 
-Defina as variáveis do Worker pelo painel Cloudflare ou por `npx wrangler secret put NOME_DA_VARIAVEL`. Use [`.env.example`](../.env.example) como referência.
+Defina as variáveis do Worker pelo painel Cloudflare. Use [`.env.example`](../.env.example) como referência.
 
 - Defina `BETTER_AUTH_URL` como a origem HTTPS do app. O domínio define onde as passkeys funcionam. [Configuração de passkeys no Better Auth](https://better-auth.com/docs/plugins/passkey)
 - Defina `BETTER_AUTH_SECRET` com um valor gerado por `openssl rand -base64 32`.
@@ -29,18 +34,25 @@ Defina as variáveis do Worker pelo painel Cloudflare ou por `npx wrangler secre
 - Para usar o Meu Pluggy, gere `PLUGGY_ENCRYPTION_KEY` com `openssl rand -base64 32`. Para receber webhooks, configure também `PLUGGY_WEBHOOK_SECRET`.
 - Para sugerir emojis e categorias no app, configure `GEMINI_API_KEY`. [Documentação do Gemini Decision 1](https://aistudio.google.com/docs/models/gemini-decision-1)
 
-## Publique e verifique
+## Publique manualmente
 
 ```bash
-npm run typecheck
-npm test
+npx cf d1 migrations apply "$DINDIN_D1_DATABASE_ID" --dir migrations
 npm run build
-npx wrangler deploy --config dist/dindin/wrangler.json
+npx cf deploy --prebuilt --no-provision
 ```
 
-Entre com e-mail e senha ou com o Google, conforme a configuração. A conta sem passkey oferece o cadastro após o login. Cadastre uma passkey, encerre a sessão e entre novamente com ela no mesmo domínio.
+Entre com e-mail e senha ou com o Google, conforme a configuração. Se a conta estiver sem passkey, cadastre uma após o login. Encerre a sessão e entre com a passkey no mesmo domínio.
 
-Para testar localmente, copie `.env.example` para `.dev.vars` e use `http://localhost:5173` como `BETTER_AUTH_URL`. Aplique as migrações com `npx wrangler d1 migrations apply DB --local` e inicie com `npm run dev`.
+## Rode o app localmente
+
+Copie `.env.example` para `.dev.vars`. Use `http://localhost:5173` como `BETTER_AUTH_URL`.
+
+```bash
+export DINDIN_D1_DATABASE_ID=00000000-0000-4000-8000-000000000001
+npx cf d1 migrations apply "$DINDIN_D1_DATABASE_ID" --local --dir migrations
+npm run dev
+```
 
 ## Delegue acesso a um agente
 

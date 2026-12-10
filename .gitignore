@@ -3,6 +3,7 @@ node_modules/
 dist/
 dist-ssr/
 .wrangler/
+.cloudflare/
 *.local
 
 # Environment & secrets

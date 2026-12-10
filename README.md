@@ -146,7 +146,7 @@ dindin/
 ├── public/                  # Ícones PWA, manifest e SVG oficial do Dindin Bot
 ├── DESIGN.md                # Sistema de design completo (Gelado Fosco & Companion Noturno)
 ├── GLOSSARY.md              # Vocabulário canônico do domínio
-└── wrangler.jsonc           # Configuração do Cloudflare Worker + Static Assets + Cron Trigger
+└── cloudflare.config.ts    # Worker, arquivos estáticos, D1 e Cron Trigger
 ```
 
 ---
@@ -155,7 +155,7 @@ dindin/
 
 ### 1. Desenvolvimento local
 
-Use Node.js 20.19 ou Node.js 22.12 em diante e npm.
+Use Node.js 24.22.0 e npm.
 
 ```bash
 git clone https://github.com/ryanpaulista/dindin.git
@@ -166,7 +166,8 @@ npm install
 Aplique as migrações no D1 local e inicie o app.
 
 ```bash
-npx wrangler d1 migrations apply DB --local
+export DINDIN_D1_DATABASE_ID=00000000-0000-4000-8000-000000000001
+npx cf d1 migrations apply "$DINDIN_D1_DATABASE_ID" --local --dir migrations
 npm run dev
 ```
 
