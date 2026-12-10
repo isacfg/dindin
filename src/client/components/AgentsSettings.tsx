@@ -1,8 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { agentApi, capabilityLabel } from "../adapters/agent-auth.ts";
+import { agentApi, capabilityLabel, type PendingApproval } from "../adapters/agent-auth.ts";
+import { AgentPermissionForm } from "./AgentPermissionForm.tsx";
 
-export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
+export function AgentsSettings({ mcp = false, onConfirmPasskey }: {
+  mcp?: boolean;
+  onConfirmPasskey?: () => Promise<unknown>;
+}) {
   const [agents, setAgents] = useState<Awaited<ReturnType<typeof agentApi.list>>>([]);
+  const [pending, setPending] = useState<PendingApproval[] | null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [notice, setNotice] = useState("");
   const [token, setToken] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -21,11 +29,15 @@ export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
 
   useEffect(() => {
     let active = true;
-    void agentApi.list().then(items => { if (active) setAgents(items); }, failure => {
-      if (active) setError(failure.message);
+    void Promise.all([agentApi.list(), agentApi.listPending()]).then(([items, requests]) => {
+      if (!active) return;
+      setAgents(items);
+      setPending(requests);
+    }).catch(failure => {
+      if (active) setError(failure instanceof Error ? failure.message : "Não foi possível carregar os pedidos.");
     });
     return () => { active = false; };
-  }, []);
+  }, [refresh]);
 
   async function change(action: () => Promise<void>) {
     setBusy(true);
@@ -51,6 +63,35 @@ export function AgentsSettings({ mcp = false }: { mcp?: boolean }) {
     <section className="mt-5" aria-labelledby="agents-title">
       <h2 id="agents-title" className="text-[12px] font-semibold text-ink-muted">Agentes da minha conta</h2>
       <div className="mt-2 rounded-[14px] border border-border p-3">
+        <div className="mb-3 grid gap-2 border-b border-border pb-3">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <h3 className="font-semibold">Pedidos de acesso</h3>
+            <button type="button" className="underline" onClick={() => {
+              setError("");
+              setRefresh(value => value + 1);
+            }}>Atualizar pedidos</button>
+          </div>
+          {notice && <p role="status" className="text-xs text-accent-limao-text">{notice}</p>}
+          {pending?.length === 0 && <p className="text-xs text-ink-muted">Nenhum pedido pendente.</p>}
+          {pending?.map(request => reviewId === request.approval_id ? (
+            <AgentPermissionForm key={request.approval_id} agentId={request.agent_id} approvalId={request.approval_id} name={request.agent_name}
+              capabilities={[...new Set(request.capabilities)]} onConfirmPasskey={onConfirmPasskey}
+              onApproved={() => {
+                setPending(current => current?.filter(item => item.agent_id !== request.agent_id) ?? []);
+                setReviewId(null);
+                setNotice("Permissões concedidas.");
+                setRefresh(value => value + 1);
+              }} />
+          ) : (
+            <div key={request.approval_id} className="flex items-center justify-between gap-2 text-xs">
+              <span>{request.agent_name}</span>
+              <button type="button" className="font-semibold underline" onClick={() => {
+                setNotice("");
+                setReviewId(request.approval_id);
+              }}>Revisar pedido</button>
+            </div>
+          ))}
+        </div>
         <form onSubmit={createHost} className="flex flex-wrap items-center gap-2">
           <input aria-label="Nome do dispositivo do agente" required maxLength={80} placeholder="Nome do dispositivo" value={name} onChange={event => setName(event.target.value)} className="min-w-40 flex-1 rounded-lg border border-border px-2 py-1.5 text-xs" />
           <button type="submit" disabled={busy} className="dindin-cta-primary rounded-lg px-2 py-1.5 text-xs font-semibold">Gerar código de pareamento</button>

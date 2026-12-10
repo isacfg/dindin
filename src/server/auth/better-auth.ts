@@ -19,6 +19,8 @@ export interface BetterAuthConfig {
   runInBackground?: (promise: Promise<unknown>) => void;
 }
 
+const dayInSeconds = 24 * 60 * 60;
+
 export function createDindinAuth(config: BetterAuthConfig) {
   const site = new URL(config.baseURL);
   const allowedEmails = new Set(config.allowedEmails?.map(email => email.trim().toLowerCase()));
@@ -35,7 +37,12 @@ export function createDindinAuth(config: BetterAuthConfig) {
     basePath: "/api/auth",
     secret: config.secret,
     database: config.database,
-    ...(config.secondaryStorage ? { secondaryStorage: config.secondaryStorage, session: { storeSessionInDatabase: true } } : {}),
+    secondaryStorage: config.secondaryStorage,
+    session: {
+      expiresIn: 30 * dayInSeconds,
+      updateAge: dayInSeconds,
+      storeSessionInDatabase: Boolean(config.secondaryStorage),
+    },
     advanced: {
       database: { generateId: "uuid" },
       ...(config.ipAddressHeaders ? { ipAddress: { ipAddressHeaders: config.ipAddressHeaders } } : {}),

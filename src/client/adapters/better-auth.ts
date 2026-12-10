@@ -52,11 +52,22 @@ function check(error: AuthFailure | null, fallback: string) {
 }
 
 export function createBetterAuthClient(): AuthAdapterClient {
-  const client = createAuthClient({ basePath: "/api/auth", plugins: [passkeyClient()] });
+  const client = createAuthClient({
+    basePath: "/api/auth",
+    plugins: [passkeyClient()],
+    sessionOptions: { refetchInterval: 60 * 60 },
+  });
   const recoveryUrl = () => new URL(window.location.href);
 
   async function getSession() {
-    const result = await client.getSession();
+    const result = await client.getSession({
+      fetchOptions: {
+        retry: {
+          type: "linear", attempts: 1, delay: 500,
+          shouldRetry: response => !response || response.status >= 500,
+        },
+      },
+    });
     return result.error ? null : mapSession(result.data);
   }
 

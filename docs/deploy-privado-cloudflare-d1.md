@@ -44,7 +44,7 @@ Gere o convite depois de aplicar as migrações. Use `DINDIN_D1_DATABASE_ID` e `
 node scripts/passkey-invite.mjs pessoa@example.com
 ```
 
-Entregue o link em particular à pessoa autorizada. Ele expira em 30 minutos. Gerar outro convite para o mesmo endereço invalida o anterior. O convite permite cadastrar a primeira passkey e abre uma sessão após o cadastro.
+Entregue o link em particular à pessoa autorizada. Ele expira em 30 minutos. Gerar outro convite para o mesmo endereço invalida o anterior. O convite permite cadastrar a primeira passkey e abre uma sessão após o cadastro. A sessão dura 30 dias desde a última renovação e é renovada com o uso, no máximo uma vez por dia.
 
 ## Publique manualmente
 
@@ -70,7 +70,7 @@ npm run dev
 
 1. Na sua conta, abra **Preferências e conta → Agentes da minha conta**. Dê um nome ao dispositivo do agente e selecione **Gerar código de pareamento**.
 2. Configure o agente para descobrir o serviço em `/.well-known/agent-configuration` na origem do dindin. Use o código de uso único para parear a chave pública do dispositivo em `/api/auth/host/enroll`. [Protocolo Agent Auth e configuração do cliente](https://better-auth.com/docs/plugins/agent-auth)
-3. Depois que o agente solicitar acesso, abra o link de aprovação fornecido por ele. Compare o código, confira o nome e selecione as permissões que você quer conceder.
+3. Depois que o agente solicitar acesso, abra **Preferências e conta → Agentes da minha conta → Pedidos de acesso**, ou abra o link fornecido pelo agente. Selecione as permissões, use o código fornecido pelo agente e confirme com a passkey se o DinDin pedir.
 4. Para interromper o acesso, volte a **Agentes da minha conta** e selecione **Revogar**.
 
 As permissões disponíveis cobrem consultas, configurações, classificação por descrição e registro de contas pendentes. Os agentes ficam vinculados à conta que aprovou o acesso. Cada chamada usa um token assinado de curta duração. As permissões concedidas pela tela expiram em uma hora.

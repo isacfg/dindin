@@ -199,6 +199,45 @@ it("oferece passkeys e pareamento de agentes no Worker com D1", async () => {
   expect(await denied.json()).toMatchObject({ result: { isError: true } });
 }, 10_000);
 
+it("lista os pedidos de agente apenas para o titular e exige o código para aprovar", async () => {
+  const owner = await signIn(emails[0]!);
+  const other = await signIn(emails[1]!);
+  const ownerId = userIds[0]!;
+  const hostId = crypto.randomUUID();
+  const agentId = crypto.randomUUID();
+  const approvalId = crypto.randomUUID();
+  const code = "ABCD-2345";
+  const now = new Date().toISOString();
+  const expiry = new Date(Date.now() + 60_000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare('insert into "agentHost" (id, "userId", status, "createdAt", "updatedAt") values (?, ?, ?, ?, ?)')
+      .bind(hostId, ownerId, "active", now, now),
+    env.DB.prepare('insert into "agent" (id, name, "userId", "hostId", status, mode, "publicKey", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(agentId, "Muse de teste", null, hostId, "pending", "delegated", "{}", now, now),
+    env.DB.prepare('insert into "agentCapabilityGrant" (id, "agentId", capability, status, "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), agentId, "list_receivables", "pending", now, now),
+    env.DB.prepare('insert into "approvalRequest" (id, method, "agentId", "hostId", "userId", capabilities, "userCodeHash", status, interval, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(approvalId, "device_authorization", agentId, hostId, null, "list_receivables", createHash("sha256").update(code).digest("base64url"), "pending", 5, expiry, now, now),
+    env.DB.prepare('insert into "approvalRequest" (id, method, "agentId", "hostId", capabilities, "userCodeHash", status, interval, "expiresAt", "createdAt", "updatedAt") values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), "device_authorization", agentId, hostId, "list_receivables", "old-hash", "pending", 5, new Date(Date.now() - 60_000).toISOString(), now, now),
+  ]);
+  const list = (cookie?: string) => request("/api/auth/agent/pending-approvals", cookie);
+  expect((await list()).status).toBe(401);
+  expect(await (await list(other)).json()).toEqual({ requests: [] });
+  const pending = await (await list(owner)).json<{ requests: object[] }>();
+  expect(pending.requests).toHaveLength(1);
+  expect(pending.requests[0]).toMatchObject({ agent_id: agentId, agent_name: "Muse de teste", capabilities: ["list_receivables"] });
+  expect(pending.requests[0]).not.toHaveProperty("user_code");
+  const approve = (cookie: string, userCode: string) => request("/api/auth/agent/approve-capability", cookie, {
+    approval_id: approvalId, user_code: userCode, action: "approve", capabilities: ["list_receivables"], ttl: 3600,
+  });
+  expect((await approve(other, code)).status).toBe(404);
+  expect((await approve(owner, "ABCD-0000")).status).toBe(403);
+  const approved = await approve(owner, code);
+  expect(approved.status, await approved.clone().text()).toBe(200);
+  expect(await (await list(owner)).json()).toEqual({ requests: [] });
+}, 10_000);
+
 it("reserva um identificador de token de agente apenas uma vez em chamadas concorrentes", async () => {
   const storage = createAuthSecondaryStorage(env.DB);
   const key = "agent-auth:jti:d1-test";
@@ -370,8 +409,27 @@ it("usa um convite de passkey uma vez e autentica com a chave cadastrada", async
     } },
   });
   expect(authenticated.status, await authenticated.clone().text()).toBe(200);
+  expect(authenticated.headers.getSetCookie()).toEqual(expect.arrayContaining([
+    expect.stringMatching(/session_token=.*Max-Age=2592000.*HttpOnly/i),
+  ]));
   const sessionCookies = cookies(authenticated);
   expect(await (await call("get-session", sessionCookies)).json()).toMatchObject({ user: { email } });
+
+  // A session created under the previous seven-day policy renews on reopening.
+  const { session } = await authenticated.json<{ session: { token: string } }>();
+  const previousExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare('update session set "expiresAt" = ? where token = ?').bind(previousExpiry, session.token),
+    env.DB.prepare("delete from auth_cache where key = ?").bind(session.token),
+  ]);
+  const renewed = await call("get-session", sessionCookies);
+  expect(renewed.status, await renewed.clone().text()).toBe(200);
+  expect(renewed.headers.getSetCookie()).toEqual(expect.arrayContaining([
+    expect.stringMatching(/session_token=.*Max-Age=2592000.*HttpOnly/i),
+  ]));
+  const persisted = await env.DB.prepare('select "expiresAt" from session where token = ?').bind(session.token).first<string>("expiresAt");
+  expect(Date.parse(persisted!)).toBeGreaterThan(Date.now() + 29 * 24 * 60 * 60 * 1000);
+  expect(await (await call("get-session", cookies(renewed))).json()).toMatchObject({ user: { email } });
   expect((await call("sign-in/email", "", { email, password })).ok).toBe(false);
   expect((await call("sign-out", sessionCookies, {})).status).toBe(200);
   expect(await (await call("get-session", sessionCookies)).json()).toBeNull();

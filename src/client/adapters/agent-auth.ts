@@ -6,6 +6,17 @@ export const agentSchema = z.object({
   name: z.string(),
   agent_capability_grants: z.array(grant),
 });
+const pendingApprovalSchema = z.object({
+  approval_id: z.string(),
+  agent_id: z.string(),
+  agent_name: z.string(),
+  capabilities: z.array(z.string()),
+  expires_in: z.number(),
+});
+export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
+
+export class AgentReauthenticationRequired extends Error {}
+
 const messages = z.object({ error: z.string().optional(), message: z.string().optional() });
 
 const labels: Record<string, string> = {
@@ -51,7 +62,7 @@ async function request(path: string, body?: object): Promise<unknown> {
   if (!response.ok) {
     const error = messages.safeParse(data);
     if (error.success && error.data.error === "fresh_session_required") {
-      throw new Error("Por segurança, saia e entre novamente antes de aprovar o agente.");
+      throw new AgentReauthenticationRequired("Confirme sua identidade com a passkey para aprovar o agente.");
     }
     throw new Error(error.success && error.data.message ? error.data.message : "Não foi possível concluir a operação do agente.");
   }
@@ -65,11 +76,14 @@ export const agentApi = {
   async list() {
     return z.object({ agents: z.array(agentSchema) }).parse(await request("/agent/list?status=active")).agents;
   },
+  async listPending() {
+    return z.object({ requests: z.array(pendingApprovalSchema) }).parse(await request("/agent/pending-approvals")).requests;
+  },
   async get(id: string) {
     return agentSchema.parse(await request(`/agent/get?agent_id=${encodeURIComponent(id)}`));
   },
-  approve(id: string, code: string, capabilities: string[]) {
-    return request("/agent/approve-capability", { agent_id: id, user_code: code, action: "approve", capabilities, ttl: 3600 });
+  approve(id: string, code: string, capabilities: string[], approvalId?: string) {
+    return request("/agent/approve-capability", { ...(approvalId ? { approval_id: approvalId } : { agent_id: id }), user_code: code.trim(), action: "approve", capabilities, ttl: 3600 });
   },
   revoke(id: string) {
     return request("/agent/revoke", { agent_id: id });

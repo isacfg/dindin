@@ -11,6 +11,7 @@ import { MASCOT_FLAVORS, MASCOT_FLAVOR_IDS } from "../shared/index.ts";
 import { InMemoryAuthClient } from "./adapters/auth.ts";
 import { createAppRequestApiClient, type ApiClient } from "./adapters/http.ts";
 import { App } from "./App.tsx";
+import { AgentsSettings } from "./components/AgentsSettings.tsx";
 import { DEMO_STORAGE_KEY } from "./demo/demoStore.ts";
 
 function createMemoryStorage(): Storage {
@@ -631,6 +632,40 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     await waitFor(() => expect(within(table).getByRole("button", { name: `Editar ${statusName}` })).toHaveTextContent("Recebido"));
     expect(within(table).getByRole("button", { name: "Editar efeito no saldo de Parte do foguete" })).toHaveTextContent("Só controle");
     expect(within(table).getByRole("button", { name: "Editar recebimento de Parte do foguete" })).toHaveTextContent("06/12/2026");
+  });
+
+  it("revisa um pedido de agente nas preferências e confirma com passkey quando solicitado", async () => {
+    const user = userEvent.setup();
+    const confirmPasskey = vi.fn(async () => {});
+    const approvals: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/agent/list?status=active") return Response.json({ agents: [] });
+      if (url === "/api/auth/agent/pending-approvals") return Response.json({ requests: approvals.length > 1 ? [] : [{
+        approval_id: "approval", agent_id: "muse", agent_name: "Muse", capabilities: ["list_receivables", "create_receivable"], expires_in: 60,
+      }] });
+      if (url === "/api/auth/agent/approve-capability") {
+        approvals.push(JSON.parse(String(init?.body)));
+        return approvals.length === 1
+          ? Response.json({ error: "fresh_session_required" }, { status: 403 })
+          : Response.json({ status: "approved" });
+      }
+      throw new Error(`Rota inesperada ${url}`);
+    }));
+
+    try {
+      render(<AgentsSettings onConfirmPasskey={confirmPasskey} />);
+      await user.click(await screen.findByRole("button", { name: "Revisar pedido" }));
+      await user.click(screen.getByRole("checkbox", { name: "Consultar contas a receber" }));
+      expect(screen.getByRole("button", { name: "Aprovar permissões" })).toBeDisabled();
+      await user.type(screen.getByRole("textbox", { name: "Código de aprovação fornecido pelo agente" }), "ABCD-2345");
+      await user.click(screen.getByRole("button", { name: "Aprovar permissões" }));
+      await user.click(await screen.findByRole("button", { name: "Confirmar com passkey" }));
+      expect(await screen.findByRole("status")).toHaveTextContent("Permissões concedidas.");
+      expect(confirmPasskey).toHaveBeenCalledOnce();
+      expect(approvals[1]).toMatchObject({ approval_id: "approval", user_code: "ABCD-2345", capabilities: ["list_receivables"] });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("exibe erro suave caso falhe ao salvar preferências na API sem alterar dados financeiros", async () => {

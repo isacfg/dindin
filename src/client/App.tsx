@@ -1567,6 +1567,7 @@ export function App({
       passkeys={authCapabilities?.passkey ? resolvedAuthClient.passkeys : undefined}
       agentAuth={authCapabilities?.agentAuth}
       mcp={authCapabilities?.mcp}
+      onConfirmPasskey={resolvedAuthClient.signInWithPasskey}
       errorMessage={preferencesError}
       household={household}
       isHouseholdBusy={householdBusy}
@@ -1610,7 +1611,7 @@ export function App({
     : null;
 
   if (account && isAgentApproval) {
-    return <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}><AgentApprovalScreen /></AppShell>;
+    return <AppShell amountsHidden={amountsHidden} menu={sidebarMenu}><AgentApprovalScreen onConfirmPasskey={resolvedAuthClient.signInWithPasskey} /></AppShell>;
   }
 
   if (account && accessToken && screen.kind === "payables" && resolvedClient.payables) {
