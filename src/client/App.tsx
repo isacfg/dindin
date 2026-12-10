@@ -1,3 +1,4 @@
+import { LogOut } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MASCOT_FLAVOR_IDS,
@@ -250,6 +251,7 @@ export function App({
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferencesError, setPreferencesError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [categoryEntryCounts, setCategoryEntryCounts] = useState<
     Record<string, number>
@@ -743,13 +745,16 @@ export function App({
   };
 
   const handleSignOut = async () => {
+    if (signingOut) return;
+    setPreferencesError(null);
+    setSignOutError(null);
     setSigningOut(true);
     try {
       await resolvedAuthClient.signOut();
       clearAuthenticatedState({ resetFlavor: true });
       setScreen({ kind: "home" });
     } catch (error) {
-      setPreferencesError(error instanceof Error ? error.message : "Não foi possível sair.");
+      setSignOutError(error instanceof Error ? error.message : "Não foi possível sair.");
     } finally {
       setSigningOut(false);
     }
@@ -1524,6 +1529,25 @@ export function App({
     account?.user.email ||
     "Modo exemplo";
 
+  const signOutAction = account ? (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => void handleSignOut()}
+        disabled={signingOut}
+        className="dindin-card-frost inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold text-ink transition-opacity hover:opacity-85 disabled:opacity-60"
+      >
+        <LogOut aria-hidden="true" className="hidden size-3.5 min-[420px]:inline" strokeWidth={2} />
+        {signingOut ? "Saindo…" : "Sair"}
+      </button>
+      {signOutError && !preferencesOpen && (
+        <p role="alert" className="dindin-error-banner absolute top-full right-0 z-10 mt-2 w-56 rounded-[14px] px-3 py-2 text-sm font-medium">
+          {signOutError}
+        </p>
+      )}
+    </div>
+  ) : null;
+
   const preferencesSheet = (
     <PreferencesSheet
       open={preferencesOpen}
@@ -1536,7 +1560,7 @@ export function App({
       agentAuth={authCapabilities?.agentAuth}
       mcp={authCapabilities?.mcp}
       isSigningOut={signingOut}
-      errorMessage={preferencesError}
+      errorMessage={preferencesError ?? signOutError}
       household={household}
       isHouseholdBusy={householdBusy}
       householdError={householdError}
@@ -1551,6 +1575,7 @@ export function App({
       onClose={() => {
         setPreferencesOpen(false);
         setPreferencesError(null);
+        setSignOutError(null);
         setHouseholdError(null);
       }}
     />
@@ -1587,6 +1612,7 @@ export function App({
     return (
       <AppShell>
         <PayablesScreen
+          signOutAction={signOutAction}
           api={resolvedClient.payables}
           getMonthSummary={resolvedClient.getMonthSummary}
           token={accessToken}
@@ -1658,6 +1684,7 @@ export function App({
       return (
         <AppShell>
           <IncomeScreen
+            signOutAction={signOutAction}
             summary={monthSummary}
             cards={activeAuthCards}
             competencia={activeCompetencia}
@@ -1758,6 +1785,7 @@ export function App({
     return (
       <AppShell>
         <PanelScreen
+          signOutAction={signOutAction}
           summary={monthSummary}
           competencia={activeCompetencia}
           theme={theme}
@@ -1842,6 +1870,7 @@ export function App({
           mascotFlavor={activeFlavor}
           privateMode={!allowSignUp}
           isAuthenticated={Boolean(account)}
+          signOutAction={signOutAction}
           onToggleTheme={toggleTheme}
           onStartMonth={() =>
             account

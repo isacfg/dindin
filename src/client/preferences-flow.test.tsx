@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   InMemoryAuthAdapter,
   InMemoryStorageAdapter,
@@ -557,6 +557,39 @@ describe("Seam 2 · Preferências de Aparência, 10 Sabores do Dindin Bot e Logo
     expect(
       screen.getByRole("button", { name: /Entrar no dindin/i }),
     ).toBeInTheDocument();
+  });
+
+  it("oferece Sair no topo das telas autenticadas e permite tentar novamente", async () => {
+    const user = userEvent.setup();
+    const { apiClient, authClient, storage } = await createSeededHarness();
+    await authClient.signInWithEmail({ email: "ana@dindin.app", password: "segredo123" });
+    vi.spyOn(authClient, "signOut").mockRejectedValueOnce(new Error("Não foi possível sair."));
+
+    render(<App apiClient={apiClient} authClient={authClient} storage={storage} now={() => FIXED_NOW} />);
+
+    const signOut = () => screen.getByRole("button", { name: "Sair" });
+    await screen.findByTestId("panel-sobra-value");
+    expect(signOut()).toBeVisible();
+    const navigate = (name: string) => user.click(within(
+      screen.getByRole("navigation", { name: "Navegação principal" }),
+    ).getByRole("button", { name }));
+
+    await navigate("Renda");
+    expect(signOut()).toBeVisible();
+    await navigate("Contas a pagar");
+    expect(signOut()).toBeVisible();
+    await navigate("Início");
+    expect(signOut()).toBeVisible();
+
+    await user.click(signOut());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível sair.");
+    expect(await authClient.getSession()).not.toBeNull();
+
+    await user.click(signOut());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Sair" })).not.toBeInTheDocument());
+    expect(await authClient.getSession()).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Ver painel com exemplo/i }));
+    expect(screen.queryByRole("button", { name: "Sair" })).not.toBeInTheDocument();
   });
 
   it("exibe erro suave caso falhe ao salvar preferências na API sem alterar dados financeiros", async () => {

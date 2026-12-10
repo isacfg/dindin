@@ -18,7 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   CARD_COLORS,
   CATEGORY_FLAVORS,
@@ -69,6 +69,7 @@ export interface IncomeScreenProps {
   onPreviousCompetencia: () => void;
   onNextCompetencia: () => void;
   onOpenPreferences?: () => void;
+  signOutAction?: ReactNode;
   onOpenQuickAdd?: () => void;
   onOpenCategories?: () => void;
   onOpenCards?: () => void;
@@ -164,6 +165,7 @@ export function IncomeScreen({
   onPreviousCompetencia,
   onNextCompetencia,
   onOpenPreferences,
+  signOutAction,
   onOpenQuickAdd,
   onOpenCategories,
   onOpenCards,
@@ -524,36 +526,39 @@ export function IncomeScreen({
           className="flex items-center gap-2 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
         >
           <DindinBot flavor={mascotFlavor} theme={theme} size="mini" />
-          <span className="font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink">
+          <span className={`font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink ${signOutAction ? "max-[369px]:hidden" : ""}`}>
             dindin
           </span>
         </button>
 
-        <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
-          <button
-            type="button"
-            onClick={onPreviousCompetencia}
-            aria-label="Mês anterior"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
-          >
-            <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
-          </button>
+        <div className="flex items-center gap-1.5">
+          <div className="dindin-card-frost inline-flex h-9 items-center gap-0.5 rounded-full px-1">
+            <button
+              type="button"
+              onClick={onPreviousCompetencia}
+              aria-label="Mês anterior"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+            >
+              <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
+            </button>
 
-          <span
-            data-testid="competencia-label"
-            className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
-          >
-            {competenciaLabel}
-          </span>
+            <span
+              data-testid="competencia-label"
+              className="min-w-[78px] px-1 text-center text-[12px] font-semibold text-ink"
+            >
+              {competenciaLabel}
+            </span>
 
-          <button
-            type="button"
-            onClick={onNextCompetencia}
-            aria-label="Próximo mês"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
-          >
-            <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
-          </button>
+            <button
+              type="button"
+              onClick={onNextCompetencia}
+              aria-label="Próximo mês"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink active:scale-95"
+            >
+              <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+          </div>
+          {signOutAction}
         </div>
       </header>
 

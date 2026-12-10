@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Search, Settings2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatCurrencyBRL, parseBRLInputToCents } from "../../shared/currency.ts";
 import {
   competenciaSchema,
@@ -23,6 +23,7 @@ interface PayablesScreenProps {
   onSaved: () => void;
   onMonthChange: (month: Competencia) => void;
   onOpenPreferences: () => void;
+  signOutAction?: ReactNode;
 }
 
 const pageSize = 50;
@@ -36,7 +37,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function PayablesScreen({
-  api, getMonthSummary, token, categories, month, today, onSelectTab, onSaved, onMonthChange, onOpenPreferences,
+  api, getMonthSummary, token, categories, month, today, onSelectTab, onSaved, onMonthChange, onOpenPreferences, signOutAction,
 }: PayablesScreenProps) {
   const [entries, setEntries] = useState<PayableEntry[] | null>(null);
   const [allMonths, setAllMonths] = useState(false);
@@ -171,9 +172,12 @@ export function PayablesScreen({
     <div className="dindin-dashboard flex min-h-0 flex-1 flex-col">
       <header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-3 pt-4 pb-2 lg:px-5">
         <h1 className="font-display text-xl font-extrabold tracking-tight">Contas a pagar</h1>
-        <button type="button" aria-label="Preferências e conta" className="rounded-full bg-surface-frost p-2" onClick={onOpenPreferences}>
-          <Settings2 className="size-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" aria-label="Preferências e conta" className="rounded-full bg-surface-frost p-2" onClick={onOpenPreferences}>
+            <Settings2 className="size-4" />
+          </button>
+          {signOutAction}
+        </div>
       </header>
 
       <div className="dindin-dashboard-content dindin-payables-content flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-2 lg:px-5">

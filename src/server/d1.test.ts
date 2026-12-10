@@ -299,6 +299,9 @@ it("usa um convite de passkey uma vez e autentica com a chave cadastrada", async
     } },
   });
   expect(authenticated.status, await authenticated.clone().text()).toBe(200);
-  expect(await (await call("get-session", cookies(authenticated))).json()).toMatchObject({ user: { email } });
+  const sessionCookies = cookies(authenticated);
+  expect(await (await call("get-session", sessionCookies)).json()).toMatchObject({ user: { email } });
   expect((await call("sign-in/email", "", { email, password })).ok).toBe(false);
+  expect((await call("sign-out", sessionCookies, {})).status).toBe(200);
+  expect(await (await call("get-session", sessionCookies)).json()).toBeNull();
 }, 10_000);

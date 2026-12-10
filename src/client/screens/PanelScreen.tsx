@@ -14,7 +14,7 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   CARD_COLORS,
   CATEGORY_FLAVORS,
@@ -60,6 +60,7 @@ export interface PanelScreenProps {
   onPreviousCompetencia: () => void;
   onNextCompetencia: () => void;
   onOpenPreferences?: () => void;
+  signOutAction?: ReactNode;
   onOpenIncome?: () => void;
   onCopyPreviousIncome?: () => Promise<void> | void;
   onOpenQuickAdd?: () => void;
@@ -132,6 +133,7 @@ export function PanelScreen({
   onPreviousCompetencia,
   onNextCompetencia,
   onOpenPreferences,
+  signOutAction,
   onOpenIncome,
   onCopyPreviousIncome,
   onOpenQuickAdd,
@@ -439,7 +441,7 @@ export function PanelScreen({
           className="flex items-center gap-2 rounded-full py-1 pr-2 text-left transition-opacity hover:opacity-85 active:scale-[0.98]"
         >
           <DindinBot flavor={mascotFlavor} theme={theme} size="mini" />
-          <span className="font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink">
+          <span className={`font-display text-[20px] font-extrabold tracking-[-0.03em] text-ink ${signOutAction ? "max-[369px]:hidden" : ""}`}>
             dindin
           </span>
         </button>
@@ -486,6 +488,7 @@ export function PanelScreen({
               <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
             </button>
           </div>
+          {signOutAction}
         </div>
       </header>
 

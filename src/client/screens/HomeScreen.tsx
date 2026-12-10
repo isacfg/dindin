@@ -1,4 +1,5 @@
 import { ArrowRight, Moon, Sun } from "lucide-react";
+import type { ReactNode } from "react";
 import type { MascotFlavorId, ThemeMode } from "../../shared/index.ts";
 import { DindinBot } from "../components/DindinBot.tsx";
 import { TuboDeSobra, type TuboSegment } from "../components/TuboDeSobra.tsx";
@@ -18,6 +19,7 @@ export interface HomeScreenProps {
   mascotFlavor?: MascotFlavorId;
   privateMode?: boolean;
   isAuthenticated?: boolean;
+  signOutAction?: ReactNode;
   onToggleTheme: () => void;
   onStartMonth: () => void;
   onOpenPanel: () => void;
@@ -32,6 +34,7 @@ export function HomeScreen({
   mascotFlavor = "limao",
   privateMode = false,
   isAuthenticated = false,
+  signOutAction,
   onToggleTheme,
   onStartMonth,
   onOpenPanel,
@@ -66,6 +69,7 @@ export function HomeScreen({
             )}
           </button>
 
+          {signOutAction}
           {!isAuthenticated && <button
             type="button"
             onClick={onOpenPanel}
